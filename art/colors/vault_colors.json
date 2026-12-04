@@ -1,0 +1,215 @@
+{
+  "note": "Target colours used by tools/gen_vault_assets.py. Frame = HSV low-saturation bright mask; body = everything else.",
+  "rows": [
+    {
+      "row": 0,
+      "role": "frame",
+      "id": "iron",
+      "label": "铁框 Iron frame",
+      "hex": "#D7DADE",
+      "rgb": [
+        215,
+        218,
+        222
+      ]
+    },
+    {
+      "row": 1,
+      "role": "frame",
+      "id": "gold",
+      "label": "金框 Gold frame",
+      "hex": "#FFCD5A",
+      "rgb": [
+        255,
+        205,
+        90
+      ]
+    },
+    {
+      "row": 2,
+      "role": "frame",
+      "id": "diamond",
+      "label": "钻石框 Diamond frame",
+      "hex": "#96EBEB",
+      "rgb": [
+        150,
+        235,
+        235
+      ]
+    },
+    {
+      "row": 3,
+      "role": "frame",
+      "id": "netherite",
+      "label": "下界合金框 Netherite frame",
+      "hex": "#6E5C74",
+      "rgb": [
+        110,
+        92,
+        116
+      ]
+    },
+    {
+      "row": 4,
+      "role": "body",
+      "id": "item",
+      "label": "物品 Item body",
+      "hex": "#62709E",
+      "rgb": [
+        98,
+        112,
+        158
+      ]
+    },
+    {
+      "row": 5,
+      "role": "body",
+      "id": "andesite",
+      "label": "安山合金 Andesite body",
+      "hex": "#969E94",
+      "rgb": [
+        150,
+        158,
+        148
+      ]
+    },
+    {
+      "row": 6,
+      "role": "body",
+      "id": "copper",
+      "label": "铜 Copper body",
+      "hex": "#C87855",
+      "rgb": [
+        200,
+        120,
+        85
+      ]
+    },
+    {
+      "row": 7,
+      "role": "body",
+      "id": "brass",
+      "label": "黄铜 Brass body",
+      "hex": "#EBC35F",
+      "rgb": [
+        235,
+        195,
+        95
+      ]
+    },
+    {
+      "row": 8,
+      "role": "body",
+      "id": "sturdy",
+      "label": "坚固板 Sturdy body",
+      "hex": "#695278",
+      "rgb": [
+        105,
+        82,
+        120
+      ]
+    }
+  ],
+  "variants": [
+    {
+      "id": "iron_item_vault",
+      "frame": "iron",
+      "body": "item"
+    },
+    {
+      "id": "iron_andesite_vault",
+      "frame": "iron",
+      "body": "andesite"
+    },
+    {
+      "id": "iron_copper_vault",
+      "frame": "iron",
+      "body": "copper"
+    },
+    {
+      "id": "iron_brass_vault",
+      "frame": "iron",
+      "body": "brass"
+    },
+    {
+      "id": "iron_sturdy_vault",
+      "frame": "iron",
+      "body": "sturdy"
+    },
+    {
+      "id": "gold_item_vault",
+      "frame": "gold",
+      "body": "item"
+    },
+    {
+      "id": "gold_andesite_vault",
+      "frame": "gold",
+      "body": "andesite"
+    },
+    {
+      "id": "gold_copper_vault",
+      "frame": "gold",
+      "body": "copper"
+    },
+    {
+      "id": "gold_brass_vault",
+      "frame": "gold",
+      "body": "brass"
+    },
+    {
+      "id": "gold_sturdy_vault",
+      "frame": "gold",
+      "body": "sturdy"
+    },
+    {
+      "id": "diamond_item_vault",
+      "frame": "diamond",
+      "body": "item"
+    },
+    {
+      "id": "diamond_andesite_vault",
+      "frame": "diamond",
+      "body": "andesite"
+    },
+    {
+      "id": "diamond_copper_vault",
+      "frame": "diamond",
+      "body": "copper"
+    },
+    {
+      "id": "diamond_brass_vault",
+      "frame": "diamond",
+      "body": "brass"
+    },
+    {
+      "id": "diamond_sturdy_vault",
+      "frame": "diamond",
+      "body": "sturdy"
+    },
+    {
+      "id": "netherite_item_vault",
+      "frame": "netherite",
+      "body": "item"
+    },
+    {
+      "id": "netherite_andesite_vault",
+      "frame": "netherite",
+      "body": "andesite"
+    },
+    {
+      "id": "netherite_copper_vault",
+      "frame": "netherite",
+      "body": "copper"
+    },
+    {
+      "id": "netherite_brass_vault",
+      "frame": "netherite",
+      "body": "brass"
+    },
+    {
+      "id": "netherite_sturdy_vault",
+      "frame": "netherite",
+      "body": "sturdy"
+    }
+  ]
+}

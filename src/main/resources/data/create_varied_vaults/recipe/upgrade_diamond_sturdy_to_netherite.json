@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_varied_vaults:diamond_sturdy_vault"
+    },
+    {
+      "item": "minecraft:netherite_ingot"
+    }
+  ],
+  "result": {
+    "id": "create_varied_vaults:netherite_sturdy_vault",
+    "count": 1
+  }
+}

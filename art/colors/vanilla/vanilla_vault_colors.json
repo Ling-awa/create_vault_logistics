@@ -1,0 +1,466 @@
+{
+  "source": "Create 6.0.10 assets/create/textures/block/vault/*.png",
+  "note": "Exact opaque pixels of the 12 vanilla vault textures, sorted light to dark. role_guess is heuristic.",
+  "rows": [
+    {
+      "hex": "#BCB6AE",
+      "rgb": [
+        188,
+        182,
+        174
+      ],
+      "alpha": 255,
+      "lum": 182.7,
+      "role": "frame",
+      "total": 506,
+      "faces": {
+        "front": 117,
+        "side": 23,
+        "top": 366,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 29,
+        "medium": 218,
+        "large": 259
+      }
+    },
+    {
+      "hex": "#9F9B93",
+      "rgb": [
+        159,
+        155,
+        147
+      ],
+      "alpha": 255,
+      "lum": 155.3,
+      "role": "frame",
+      "total": 697,
+      "faces": {
+        "front": 263,
+        "side": 306,
+        "top": 128,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 39,
+        "medium": 347,
+        "large": 311
+      }
+    },
+    {
+      "hex": "#848277",
+      "rgb": [
+        132,
+        130,
+        119
+      ],
+      "alpha": 255,
+      "lum": 129.6,
+      "role": "frame",
+      "total": 856,
+      "faces": {
+        "front": 229,
+        "side": 203,
+        "top": 424,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 50,
+        "medium": 405,
+        "large": 401
+      }
+    },
+    {
+      "hex": "#696962",
+      "rgb": [
+        105,
+        105,
+        98
+      ],
+      "alpha": 255,
+      "lum": 104.5,
+      "role": "frame",
+      "total": 402,
+      "faces": {
+        "front": 184,
+        "side": 152,
+        "top": 66,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 30,
+        "medium": 172,
+        "large": 200
+      }
+    },
+    {
+      "hex": "#566B81",
+      "rgb": [
+        86,
+        107,
+        129
+      ],
+      "alpha": 255,
+      "lum": 104.1,
+      "role": "body",
+      "total": 308,
+      "faces": {
+        "front": 34,
+        "side": 0,
+        "top": 274,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 8,
+        "medium": 150,
+        "large": 150
+      }
+    },
+    {
+      "hex": "#4B5E71",
+      "rgb": [
+        75,
+        94,
+        113
+      ],
+      "alpha": 255,
+      "lum": 91.3,
+      "role": "body",
+      "total": 1705,
+      "faces": {
+        "front": 146,
+        "side": 141,
+        "top": 1418,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 44,
+        "medium": 808,
+        "large": 853
+      }
+    },
+    {
+      "hex": "#535751",
+      "rgb": [
+        83,
+        87,
+        81
+      ],
+      "alpha": 255,
+      "lum": 85.7,
+      "role": "frame",
+      "total": 315,
+      "faces": {
+        "front": 233,
+        "side": 14,
+        "top": 68,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 34,
+        "medium": 149,
+        "large": 132
+      }
+    },
+    {
+      "hex": "#495669",
+      "rgb": [
+        73,
+        86,
+        105
+      ],
+      "alpha": 255,
+      "lum": 84.6,
+      "role": "body",
+      "total": 2458,
+      "faces": {
+        "front": 418,
+        "side": 798,
+        "top": 1242,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 80,
+        "medium": 1058,
+        "large": 1320
+      }
+    },
+    {
+      "hex": "#464E61",
+      "rgb": [
+        70,
+        78,
+        97
+      ],
+      "alpha": 255,
+      "lum": 77.7,
+      "role": "body",
+      "total": 2151,
+      "faces": {
+        "front": 328,
+        "side": 927,
+        "top": 896,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 105,
+        "medium": 1030,
+        "large": 1016
+      }
+    },
+    {
+      "hex": "#44485A",
+      "rgb": [
+        68,
+        72,
+        90
+      ],
+      "alpha": 255,
+      "lum": 72.4,
+      "role": "body",
+      "total": 2260,
+      "faces": {
+        "front": 390,
+        "side": 900,
+        "top": 970,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 117,
+        "medium": 937,
+        "large": 1206
+      }
+    },
+    {
+      "hex": "#414844",
+      "rgb": [
+        65,
+        72,
+        68
+      ],
+      "alpha": 255,
+      "lum": 70.2,
+      "role": "dark",
+      "total": 1590,
+      "faces": {
+        "front": 150,
+        "side": 430,
+        "top": 6,
+        "bottom": 1004
+      },
+      "sizes": {
+        "small": 98,
+        "medium": 729,
+        "large": 763
+      }
+    },
+    {
+      "hex": "#414150",
+      "rgb": [
+        65,
+        65,
+        80
+      ],
+      "alpha": 255,
+      "lum": 66.1,
+      "role": "body",
+      "total": 1585,
+      "faces": {
+        "front": 356,
+        "side": 881,
+        "top": 348,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 60,
+        "medium": 634,
+        "large": 891
+      }
+    },
+    {
+      "hex": "#3D3C48",
+      "rgb": [
+        61,
+        60,
+        72
+      ],
+      "alpha": 255,
+      "lum": 61.1,
+      "role": "body",
+      "total": 821,
+      "faces": {
+        "front": 291,
+        "side": 370,
+        "top": 160,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 6,
+        "medium": 317,
+        "large": 498
+      }
+    },
+    {
+      "hex": "#393842",
+      "rgb": [
+        57,
+        56,
+        66
+      ],
+      "alpha": 255,
+      "lum": 56.9,
+      "role": "body",
+      "total": 781,
+      "faces": {
+        "front": 295,
+        "side": 474,
+        "top": 12,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 44,
+        "medium": 380,
+        "large": 357
+      }
+    },
+    {
+      "hex": "#303A38",
+      "rgb": [
+        48,
+        58,
+        56
+      ],
+      "alpha": 255,
+      "lum": 55.7,
+      "role": "body",
+      "total": 1086,
+      "faces": {
+        "front": 16,
+        "side": 28,
+        "top": 22,
+        "bottom": 1020
+      },
+      "sizes": {
+        "small": 64,
+        "medium": 520,
+        "large": 502
+      }
+    },
+    {
+      "hex": "#35343D",
+      "rgb": [
+        53,
+        52,
+        61
+      ],
+      "alpha": 255,
+      "lum": 52.9,
+      "role": "body",
+      "total": 529,
+      "faces": {
+        "front": 182,
+        "side": 347,
+        "top": 0,
+        "bottom": 0
+      },
+      "sizes": {
+        "small": 24,
+        "medium": 206,
+        "large": 299
+      }
+    },
+    {
+      "hex": "#313037",
+      "rgb": [
+        49,
+        48,
+        55
+      ],
+      "alpha": 255,
+      "lum": 48.7,
+      "role": "dark",
+      "total": 756,
+      "faces": {
+        "front": 122,
+        "side": 298,
+        "top": 0,
+        "bottom": 336
+      },
+      "sizes": {
+        "small": 78,
+        "medium": 448,
+        "large": 230
+      }
+    },
+    {
+      "hex": "#252F2D",
+      "rgb": [
+        37,
+        47,
+        45
+      ],
+      "alpha": 255,
+      "lum": 44.7,
+      "role": "body",
+      "total": 520,
+      "faces": {
+        "front": 0,
+        "side": 0,
+        "top": 0,
+        "bottom": 520
+      },
+      "sizes": {
+        "small": 28,
+        "medium": 236,
+        "large": 256
+      }
+    },
+    {
+      "hex": "#2B2B31",
+      "rgb": [
+        43,
+        43,
+        49
+      ],
+      "alpha": 255,
+      "lum": 43.4,
+      "role": "dark",
+      "total": 2018,
+      "faces": {
+        "front": 80,
+        "side": 107,
+        "top": 0,
+        "bottom": 1831
+      },
+      "sizes": {
+        "small": 74,
+        "medium": 1013,
+        "large": 931
+      }
+    },
+    {
+      "hex": "#25252B",
+      "rgb": [
+        37,
+        37,
+        43
+      ],
+      "alpha": 255,
+      "lum": 37.4,
+      "role": "shadow",
+      "total": 1696,
+      "faces": {
+        "front": 6,
+        "side": 1,
+        "top": 0,
+        "bottom": 1689
+      },
+      "sizes": {
+        "small": 12,
+        "medium": 739,
+        "large": 945
+      }
+    }
+  ]
+}

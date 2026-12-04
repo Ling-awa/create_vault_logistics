@@ -1,0 +1,10 @@
+row,role,id,label,hex,r,g,b
+0,frame,iron,铁框 Iron frame,#D7DADE,215,218,222
+1,frame,gold,金框 Gold frame,#FFCD5A,255,205,90
+2,frame,diamond,钻石框 Diamond frame,#96EBEB,150,235,235
+3,frame,netherite,下界合金框 Netherite frame,#6E5C74,110,92,116
+4,body,item,物品 Item body,#62709E,98,112,158
+5,body,andesite,安山合金 Andesite body,#969E94,150,158,148
+6,body,copper,铜 Copper body,#C87855,200,120,85
+7,body,brass,黄铜 Brass body,#EBC35F,235,195,95
+8,body,sturdy,坚固板 Sturdy body,#695278,105,82,120

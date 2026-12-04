@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " M ",
+    " V ",
+    " M "
+  ],
+  "key": {
+    "M": {
+      "item": "create:brass_sheet"
+    },
+    "V": {
+      "item": "create:item_vault"
+    }
+  },
+  "result": {
+    "id": "create_varied_vaults:iron_brass_vault",
+    "count": 1
+  }
+}

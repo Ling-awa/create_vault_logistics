@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "MMM",
+    "MVM",
+    "MMM"
+  ],
+  "key": {
+    "M": {
+      "item": "minecraft:gold_ingot"
+    },
+    "V": {
+      "item": "create_varied_vaults:iron_andesite_vault"
+    }
+  },
+  "result": {
+    "id": "create_varied_vaults:gold_andesite_vault",
+    "count": 1
+  }
+}
