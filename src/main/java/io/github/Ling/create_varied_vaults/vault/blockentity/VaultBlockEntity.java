@@ -726,7 +726,14 @@ public class VaultBlockEntity extends ItemVaultBlockEntity {
 
     @Override
     public void onChunkUnloaded() {
-        persistContents();
+        try {
+            persistContents();
+        } catch (Throwable failure) {
+            // Never let a side-car/table write prevent the chunk from unloading: ChunkMap will
+            // otherwise keep re-scheduling this chunk forever during world save.
+            CreateVariedVaults.LOGGER.error(
+                "[vv] failed to persist vault at {} during chunk unload", worldPosition, failure);
+        }
         super.onChunkUnloaded();
     }
 }
