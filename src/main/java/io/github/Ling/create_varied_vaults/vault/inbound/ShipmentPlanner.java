@@ -1,0 +1,115 @@
+package io.github.Ling.create_varied_vaults.vault.inbound;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshot;
+
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+
+/**
+ * 入库计划的纯计算部分：不读方块、不生成包裹，只把"物品列表 + 仓库候选"变成
+ * "地址 -> 包裹内容"。
+ *
+ * <p>排序规则（用户口径）：
+ * <pre>
+ * filter 接受
+ * -> 有容量
+ * -> 已有同 item+components（同类亲和）
+ * -> priority 大
+ * -> order 小（地址列表顺序）
+ * -> 剩余容量大
+ * </pre>
+ */
+public final class ShipmentPlanner {
+
+    /** 一个 Create 包裹最多 9 格。 */
+    public static final int PACKAGE_SLOTS = 9;
+
+    private ShipmentPlanner() {
+    }
+
+    public static ShipmentPlan plan(Level level, List<ItemStack> incoming, List<WarehouseCandidate> candidates) {
+        Map<String, List<ItemStack>> accepted = new LinkedHashMap<>();
+        List<ItemStack> unassigned = new ArrayList<>();
+
+        for (ItemStack original : incoming) {
+            if (original.isEmpty()) {
+                continue;
+            }
+            ItemStack remaining = original.copy();
+            for (WarehouseCandidate candidate : sortCandidates(level, remaining, candidates)) {
+                if (remaining.isEmpty()) {
+                    break;
+                }
+                long free = candidate.capacity().freeFor(remaining);
+                if (free <= 0) {
+                    continue;
+                }
+                int toInsert = (int) Math.min(remaining.getCount(), free);
+                long acceptedCount = candidate.capacity().insert(remaining.copyWithCount(toInsert));
+                if (acceptedCount <= 0) {
+                    continue;
+                }
+                accepted.computeIfAbsent(candidate.address(), ignored -> new ArrayList<>())
+                    .add(remaining.copyWithCount((int) acceptedCount));
+                remaining.shrink((int) acceptedCount);
+            }
+            if (!remaining.isEmpty()) {
+                unassigned.add(remaining);
+            }
+        }
+
+        Map<String, List<ShipmentPlan.PackagePlan>> packages = new LinkedHashMap<>();
+        for (Map.Entry<String, List<ItemStack>> entry : accepted.entrySet()) {
+            packages.put(entry.getKey(), pack(entry.getKey(), entry.getValue()));
+        }
+        return new ShipmentPlan(packages, List.copyOf(unassigned));
+    }
+
+    /** 按 64 分堆，再按每包 9 格切包。 */
+    private static List<ShipmentPlan.PackagePlan> pack(String address, List<ItemStack> stacks) {
+        List<ItemStack> flat = new ArrayList<>();
+        for (ItemStack stack : stacks) {
+            int remaining = stack.getCount();
+            int max = Math.max(1, stack.getMaxStackSize());
+            while (remaining > 0) {
+                int count = Math.min(remaining, max);
+                flat.add(stack.copyWithCount(count));
+                remaining -= count;
+            }
+        }
+
+        List<ShipmentPlan.PackagePlan> packages = new ArrayList<>();
+        for (int start = 0; start < flat.size(); start += PACKAGE_SLOTS) {
+            int end = Math.min(start + PACKAGE_SLOTS, flat.size());
+            packages.add(new ShipmentPlan.PackagePlan(address, List.copyOf(flat.subList(start, end))));
+        }
+        return packages;
+    }
+
+    /** 按用户规则排序候选（仅供 UI/调试显示，真正的分配仍按同一比较器）。 */
+    public static List<WarehouseCandidate> sortCandidates(Level level, ItemStack stack,
+                                                          List<WarehouseCandidate> candidates) {
+        List<WarehouseCandidate> eligible = new ArrayList<>();
+        for (WarehouseCandidate candidate : candidates) {
+            if (candidate.accepts(level, stack) && candidate.capacity().freeFor(stack) > 0) {
+                eligible.add(candidate);
+            }
+        }
+        eligible.sort(comparatorFor(stack));
+        return eligible;
+    }
+
+    private static Comparator<WarehouseCandidate> comparatorFor(ItemStack stack) {
+        return Comparator
+            .comparingInt((WarehouseCandidate candidate) -> candidate.hasItem(stack) ? 0 : 1)
+            .thenComparing(Comparator.comparingInt(WarehouseCandidate::priority).reversed())
+            .thenComparingInt(WarehouseCandidate::order)
+            .thenComparing((candidate) -> -candidate.capacity().freeFor(stack));
+    }
+}

@@ -143,3 +143,56 @@ record SendJob(
 3. 检查站和发送端口如何连接（相邻/频率/线缆）；
 4. 预留 ack 用站点回包还是超时轮询；
 5. 包裹成本/是否复用原包裹盒。
+
+
+---
+
+## P2a 规划器（已完成）
+
+`vault/inbound/ShipmentPlanner` 目前已经能脱离方块运行：
+
+- 输入：物品列表 + `WarehouseCandidate`（地址、priority、order、FilterItem、contents、容量快照）；
+- 按 `filter -> 容量 -> 同类亲和 -> priority -> order -> 剩余容量` 分配；
+- 输出：`地址 -> PackagePlan（每包最多 9 格）` + `unassigned`；
+- 单测覆盖：A 只能收一组、B 收剩余；同类亲和压过更高 priority；priority 相同按列表顺序；9 格切包；无容量留 unassigned。
+
+## UI/配置（用户已确认）
+
+### 地址
+
+- 手动输入；
+- 复用 Create `AddressEditBox` + `AddressEditBoxHelper`：
+  - 玩家背包剪贴板（`#address`）自动补全；
+  - 附近剪贴板；
+  - 相邻 Packager/Frogport 地址作为 `localAddress` 优先建议；
+- 自动发现站点地址作为候选列表，但允许手动输入未发现地址（保存但规划时跳过）。
+
+### 过滤
+
+- 每个地址一个 `FilterItem` 幽灵槽（参考 `StockKeeperCategoryMenu` 的 `InactiveItemHandlerSlot`）；
+- 空槽 = 接受全部；
+- 非空用 `FilterItemStack.of(filter).test(level, stack, false)`；
+- 过滤器不消耗、可取出。
+
+### 优先级
+
+- 数字越大越优先；
+- 数字相同按地址列表顺序（order 小的先）；
+- UI 提供上移/下移。
+
+### 并行（用户修正）
+
+- `maxWorkers` = 最多分配给该地址的入库发送机/理包机数量，**不是**在途包裹上限；
+- 每个发送口一次一个 job，交给 Frogport 后进入 `sendCooldownTicks`（默认 4 tick）再空闲；
+- 不等待包裹到达，避免长距离降低吞吐；
+- 在途数量只用于容量预留/超时/UI 状态。
+
+### 发送端口
+
+- 不做原版 Repackager 复用；新增薄发送端口：
+  - 9 格包裹缓冲；
+  - 接收 `(address, contents)`；
+  - `PackageItem.containing` + `addAddress`；
+  - 放到下方 Frogport 可抽取的容器；
+  - 端口自身不配置地址。
+- 接收侧：原版 Frogport + Packager + `VaultUnpackingHandler`。
