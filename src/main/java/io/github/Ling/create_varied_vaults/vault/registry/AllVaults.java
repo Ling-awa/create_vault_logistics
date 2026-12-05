@@ -10,9 +10,12 @@ import io.github.Ling.create_varied_vaults.vault.VaultVariants;
 import io.github.Ling.create_varied_vaults.vault.block.VaultBlock;
 import io.github.Ling.create_varied_vaults.vault.block.VaultBlockItem;
 import io.github.Ling.create_varied_vaults.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlock;
+import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.item.MissingItem;
 
 import net.minecraft.core.registries.Registries;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -40,6 +43,17 @@ public final class AllVaults {
         "missing_item", properties -> new MissingItem(properties.stacksTo(64)));
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITY_TYPES =
         DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, CreateVariedVaults.MODID);
+
+    /** 入库仓库站点：贴容器/保险库，发布地址与容量。 */
+    public static final DeferredBlock<WarehouseStationBlock> WAREHOUSE_STATION = BLOCKS.register(
+        "warehouse_station", () -> new WarehouseStationBlock(
+            BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL).noOcclusion()));
+    public static final DeferredItem<BlockItem> WAREHOUSE_STATION_ITEM = ITEMS.register(
+        "warehouse_station", () -> new BlockItem(WAREHOUSE_STATION.get(), new Item.Properties()));
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<WarehouseStationBlockEntity>>
+        WAREHOUSE_STATION_BE = BLOCK_ENTITY_TYPES.register("warehouse_station",
+            () -> BlockEntityType.Builder.of(WarehouseStationBlockEntity::new, WAREHOUSE_STATION.get())
+                .build(null));
 
     private static final Map<VaultVariant, DeferredBlock<VaultBlock>> BLOCKS_BY_VARIANT = new LinkedHashMap<>();
     private static final Map<VaultVariant, DeferredItem<VaultBlockItem>> ITEMS_BY_VARIANT = new LinkedHashMap<>();

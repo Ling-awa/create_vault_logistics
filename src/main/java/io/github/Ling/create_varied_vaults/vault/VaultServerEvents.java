@@ -41,5 +41,6 @@ public final class VaultServerEvents {
     @SubscribeEvent
     static void onServerStopped(ServerStoppedEvent event) {
         VaultDataStores.onServerStopped();
+        io.github.Ling.create_varied_vaults.vault.inbound.InboundNetwork.clearAll();
     }
 }

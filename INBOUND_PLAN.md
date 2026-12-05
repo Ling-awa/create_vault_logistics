@@ -196,3 +196,24 @@ record SendJob(
   - 放到下方 Frogport 可抽取的容器；
   - 端口自身不配置地址。
 - 接收侧：原版 Frogport + Packager + `VaultUnpackingHandler`。
+
+
+---
+
+## P1a 仓库站点（最小版本，已完成）
+
+- 新方块 `create_varied_vaults:warehouse_station`（仓库站点），已放入创造页；
+- 自动扫描相邻方块：
+  - 优先 `CapacityProvider`（我们的任意保险库，含整个多方块容量）；
+  - 否则普通 `IItemHandler`（箱子/桶等）；
+- 地址：
+  - P1 用 Create 剪贴板右键设置：取第一条非空文本，可带前导 `#`；
+  - 地址存入 BE NBT，并注册到 `InboundNetwork`（按维度 + 地址去重）；
+  - 右键空手显示当前地址；
+- 发布：
+  - `WarehouseAdvertisement(address, dimension, pos, contents, capacity, loaded, version)`；
+  - `contents` 用于同类亲和，`capacity` 是 `CapacitySnapshot` 副本；
+- 站点拆除/卸载会从 `InboundNetwork` 注销；服务器停止清空注册表；
+- 完整 `AddressEditBox` + 过滤槽 GUI 仍在 P5；P1 先用剪贴板验证数据链路。
+
+**验证**：`gradlew build` 绿、76 单测、自检 PASS（创造页 24 格含站点）。
