@@ -46,7 +46,7 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
 
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        int y = topPos;
+        int y = topPos - 5;
         AllGuiTextures.STOCK_KEEPER_CATEGORY_HEADER.render(graphics, leftPos, y);
         y += AllGuiTextures.STOCK_KEEPER_CATEGORY_HEADER.getHeight();
         AllGuiTextures.STOCK_KEEPER_CATEGORY_EDIT.render(graphics, leftPos, y);
@@ -54,10 +54,10 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
         AllGuiTextures.STOCK_KEEPER_CATEGORY_FOOTER.render(graphics, leftPos, y);
 
         Component title = Component.translatable("block.create_varied_vaults.warehouse_station");
-        graphics.drawString(font, title, leftPos + 96 - font.width(title) / 2, topPos + 4, 0x3D3C48, false);
+        graphics.drawString(font, title, leftPos + 96 - font.width(title) / 2, topPos - 1, 0x3D3C48, false);
 
         graphics.renderItem(new ItemStack(io.github.Ling.create_varied_vaults.vault.registry.AllVaults.WAREHOUSE_STATION_ITEM.get()),
-            leftPos + 20, topPos + 22);
+            leftPos + 17, topPos + 25);
     }
 
     @Override
