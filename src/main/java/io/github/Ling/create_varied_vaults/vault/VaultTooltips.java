@@ -14,7 +14,8 @@ public final class VaultTooltips {
         return switch (variant.function()) {
             case ITEM -> Component.translatable("create_varied_vaults.tooltip.item", variant.slotsPerBlock()).getString();
             case ANDESITE -> Component.translatable("create_varied_vaults.tooltip.andesite").getString();
-            case COPPER -> Component.translatable("create_varied_vaults.tooltip.copper", variant.fluidCapacityMb()).getString();
+            case COPPER -> Component.translatable("create_varied_vaults.tooltip.copper",
+                variant.fluidCapacityBuckets()).getString();
             case BRASS -> Component.translatable("create_varied_vaults.tooltip.brass", variant.brassTypes()).getString();
             case STURDY -> Component.translatable("create_varied_vaults.tooltip.sturdy", variant.sturdyBudget()).getString();
         };

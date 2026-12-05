@@ -59,6 +59,11 @@ public record VaultVariant(VaultFunction function, VaultTier tier) {
         return 20_000 * tier.multiplier();
     }
 
+    /** 提示文案用的桶数（1 B = 1,000 mB）。 */
+    public int fluidCapacityBuckets() {
+        return fluidCapacityMb() / 1_000;
+    }
+
     private static int baseSlotsPerBlock() {
         return AllConfigs.server().logistics.vaultCapacity.get();
     }
