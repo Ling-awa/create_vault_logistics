@@ -60,7 +60,8 @@ public final class VaultDrops {
                 continue;
             }
             VaultStorage storage = VaultStorages.create(pending.variant);
-            storage.load(record.payload(), pending.level.registryAccess());
+            storage.load(io.github.Ling.create_varied_vaults.vault.data.VaultTemplateStores.of(pending.level)
+                .decode(record.payload()), pending.level.registryAccess());
             storage.dropContents(pending.level, pending.pos);
             store.delete(pending.uuid);
         }

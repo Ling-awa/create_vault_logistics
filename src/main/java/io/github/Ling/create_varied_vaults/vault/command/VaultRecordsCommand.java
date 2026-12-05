@@ -181,7 +181,8 @@ public final class VaultRecordsCommand {
         }
         vault.ensureContents();
         VaultStorage temp = VaultStorages.create(variant);
-        temp.load(record.payload().copy(), level.registryAccess());
+        temp.load(io.github.Ling.create_varied_vaults.vault.data.VaultTemplateStores.of(level)
+            .decode(record.payload().copy()), level.registryAccess());
         vault.replaceContents(temp);
         store.delete(uuid);
         final BlockPos placedPos = pos;

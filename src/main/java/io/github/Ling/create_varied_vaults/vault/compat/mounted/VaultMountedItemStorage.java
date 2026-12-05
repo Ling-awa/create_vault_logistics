@@ -119,7 +119,8 @@ public class VaultMountedItemStorage extends MountedItemStorage implements IItem
             store.put(record);
         }
         VaultStorage loaded = VaultStorages.create(resolvedVariant);
-        loaded.load(record.payload(), level.registryAccess());
+        loaded.load(io.github.Ling.create_varied_vaults.vault.data.VaultTemplateStores.of(level)
+            .decode(record.payload()), level.registryAccess());
         loaded.setChangeListener(() -> persist(loaded));
         storage = loaded;
         return storage;
