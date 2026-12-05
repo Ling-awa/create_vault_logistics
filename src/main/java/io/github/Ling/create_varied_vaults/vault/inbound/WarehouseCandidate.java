@@ -38,6 +38,10 @@ public record WarehouseCandidate(String address, int priority, int order, ItemSt
         return false;
     }
 
+    public boolean hasFilter() {
+        return !filter.isEmpty();
+    }
+
     public boolean accepts(Level level, ItemStack stack) {
         if (filter.isEmpty()) {
             return true;

@@ -36,7 +36,7 @@ class ShipmentPlannerTest {
     }
 
     @Test
-    void existingSameItemBeatsHigherPriority() {
+    void affinityBeatsHigherPriorityWhenNoFilters() {
         WarehouseCandidate highPriorityEmpty = new WarehouseCandidate(
             "A", 100, 0, ItemStack.EMPTY, List.of(), CapacitySnapshots.sturdy(400));
         WarehouseCandidate lowerPriorityWithStone = new WarehouseCandidate(
@@ -95,3 +95,4 @@ class ShipmentPlannerTest {
         assertEquals(64, plan.unassigned().get(0).getCount());
     }
 }
+

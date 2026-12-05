@@ -449,3 +449,16 @@ record SendJob(
 - `maxWorkers` 仍默认 1，未暴露到本次 UI。
 
 **验证**：构建绿、79 单测、服务端自检 PASS；客户端启动无 UI 注册异常。
+
+
+### P4 过滤/回退顺序修正
+
+- 用户规则：
+  1. 先看“有过滤”的仓库，过滤接受才进入候选；
+  2. 有过滤候选中优先已有同类物品，再按 priority/order；
+  3. 所有有过滤仓库都不接受时，才回退到“无过滤”仓库；
+  4. 回退组内同样优先已有同类物品，再按 priority/order。
+- `ShipmentPlanner.sortCandidates` 现在把 filtered / unfiltered 分成两组，
+  组内使用 hasItem -> priority -> order -> free capacity 排序，filtered 整组优先。
+- 这样木板会被 B 的白名单优先接走，而不是因为 A 已有木板就被 A 的亲和要求抢走；
+  去皮木在 B 过滤拒绝后，回退到无过滤的 A。

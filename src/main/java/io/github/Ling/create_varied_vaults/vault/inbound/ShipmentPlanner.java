@@ -95,21 +95,34 @@ public final class ShipmentPlanner {
     /** 按用户规则排序候选（仅供 UI/调试显示，真正的分配仍按同一比较器）。 */
     public static List<WarehouseCandidate> sortCandidates(Level level, ItemStack stack,
                                                           List<WarehouseCandidate> candidates) {
-        List<WarehouseCandidate> eligible = new ArrayList<>();
+        List<WarehouseCandidate> filtered = new ArrayList<>();
+        List<WarehouseCandidate> unfiltered = new ArrayList<>();
         for (WarehouseCandidate candidate : candidates) {
-            if (candidate.accepts(level, stack) && candidate.capacity().freeFor(stack) > 0) {
-                eligible.add(candidate);
+            if (candidate.capacity().freeFor(stack) <= 0) {
+                continue;
+            }
+            if (candidate.hasFilter()) {
+                if (candidate.accepts(level, stack)) {
+                    filtered.add(candidate);
+                }
+            } else {
+                unfiltered.add(candidate);
             }
         }
-        eligible.sort(comparatorFor(stack));
-        return eligible;
+        Comparator<WarehouseCandidate> comparator = affinityThenPriority(stack);
+        filtered.sort(comparator);
+        unfiltered.sort(comparator);
+        filtered.addAll(unfiltered);
+        return filtered;
     }
 
-    private static Comparator<WarehouseCandidate> comparatorFor(ItemStack stack) {
+    /** 有过滤的组优先；组内先看已有同类物品，再看优先级/顺序。 */
+    private static Comparator<WarehouseCandidate> affinityThenPriority(ItemStack stack) {
         return Comparator
             .comparingInt((WarehouseCandidate candidate) -> candidate.hasItem(stack) ? 0 : 1)
             .thenComparing(Comparator.comparingInt(WarehouseCandidate::priority).reversed())
             .thenComparingInt(WarehouseCandidate::order)
             .thenComparing((candidate) -> -candidate.capacity().freeFor(stack));
     }
+
 }
