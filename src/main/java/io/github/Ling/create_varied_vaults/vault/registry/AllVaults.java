@@ -13,6 +13,9 @@ import io.github.Ling.create_varied_vaults.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlock;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockItem;
+import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlock;
+import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlockItem;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlock;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockItem;
@@ -68,6 +71,16 @@ public final class AllVaults {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<InboundCheckpointBlockEntity>>
         INBOUND_CHECKPOINT_BE = BLOCK_ENTITY_TYPES.register("inbound_checkpoint",
             () -> BlockEntityType.Builder.of(InboundCheckpointBlockEntity::new, INBOUND_CHECKPOINT.get())
+                .build(null));
+
+    public static final DeferredBlock<SendPortBlock> SEND_PORT = BLOCKS.register(
+        "send_port", () -> new SendPortBlock(
+            BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL).noOcclusion()));
+    public static final DeferredItem<BlockItem> SEND_PORT_ITEM = ITEMS.register(
+        "send_port", () -> new SendPortBlockItem(SEND_PORT.get(), new Item.Properties()));
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<SendPortBlockEntity>>
+        SEND_PORT_BE = BLOCK_ENTITY_TYPES.register("send_port",
+            () -> BlockEntityType.Builder.of(SendPortBlockEntity::new, SEND_PORT.get())
                 .build(null));
 
     private static final Map<VaultVariant, DeferredBlock<VaultBlock>> BLOCKS_BY_VARIANT = new LinkedHashMap<>();

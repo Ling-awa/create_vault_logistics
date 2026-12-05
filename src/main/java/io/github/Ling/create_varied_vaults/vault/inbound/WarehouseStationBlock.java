@@ -1,6 +1,7 @@
 package io.github.Ling.create_varied_vaults.vault.inbound;
 
 import com.simibubi.create.AllBlocks;
+import com.simibubi.create.AllShapes;
 import com.simibubi.create.content.equipment.clipboard.ClipboardEntry;
 import com.simibubi.create.foundation.block.IBE;
 import com.mojang.serialization.MapCodec;
@@ -37,7 +38,6 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public class WarehouseStationBlock extends FaceAttachedHorizontalDirectionalBlock
     implements IBE<WarehouseStationBlockEntity> {
 
-    private static final VoxelShape SHAPE = Block.box(2, 0, 2, 14, 14, 14);
     public static final MapCodec<WarehouseStationBlock> CODEC = simpleCodec(WarehouseStationBlock::new);
 
     public WarehouseStationBlock(Properties properties) {
@@ -102,7 +102,7 @@ public class WarehouseStationBlock extends FaceAttachedHorizontalDirectionalBloc
 
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return SHAPE;
+        return AllShapes.STOCK_LINK.get(getConnectedDirection(state));
     }
 
     @Override

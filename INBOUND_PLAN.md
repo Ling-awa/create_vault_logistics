@@ -278,3 +278,32 @@ record SendJob(
 - 目标容器仍通过该方块的 `CapacityProvider` / `IItemHandler` 读取容量和内容。
 
 **验证**：构建绿、自检 PASS。
+
+
+---
+
+## P3 发送端口 + 最小发货（已完成）
+
+- 新方块 `create_varied_vaults:send_port`：
+  - 无地址；
+  - 必须绑定物流网络频率才能放置；
+  - 9 格包裹缓冲，只接受 `PackageItem`；
+  - `ItemHandler.BLOCK` 暴露缓冲，Frogport 从它下方抽取包裹；
+- `SendPortBlockEntity.enqueue(address, contents)`：
+  - `PackageItem.containing` + `addAddress`；
+  - 放进自己的缓冲；
+- `InboundNetwork` 增加同频率的发送端口注册表；
+- 检查站：
+  - 空手右键 = 打印方案；
+  - **潜行 + 空手右键 = 最小发货**：
+    - 只有全部物品都分配成功、且端口空位足够才执行；
+    - 从相邻中转仓库抽出源包裹；
+    - 每个方案包裹 `enqueue` 到同频率端口；
+    - P3 不做容量预留/并行调度，失败回滚不完整，P4 补。
+
+## 碰撞箱
+
+- 仓库站点：`AllShapes.STOCK_LINK.get(connectedDirection)`，和 Stock Link 一致；
+- 检查站：`AllShapes.STOCK_TICKER`，和 Stock Ticker 一致。
+
+**验证**：构建绿、76 单测、自检 PASS（创造页 26 格）。

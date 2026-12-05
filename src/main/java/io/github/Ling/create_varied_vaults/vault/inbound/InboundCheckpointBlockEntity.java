@@ -3,6 +3,7 @@ package io.github.Ling.create_varied_vaults.vault.inbound;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
@@ -99,18 +100,129 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
         if (level == null || level.isClientSide) {
             return;
         }
+        ShipmentPlan plan = buildPlan(player);
+        if (plan == null) {
+            return;
+        }
+        player.displayClientMessage(Component.translatable(
+            "create_varied_vaults.checkpoint.plan_header", plan.packageCount()), false);
+        for (var entry : plan.packagesByAddress().entrySet()) {
+            for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
+                StringBuilder line = new StringBuilder(entry.getKey()).append(": ");
+                for (ItemStack stack : pkg.contents()) {
+                    line.append(stack.getHoverName().getString())
+                        .append(" x").append(stack.getCount()).append("  ");
+                }
+                player.displayClientMessage(Component.literal(line.toString()), false);
+            }
+        }
+        if (!plan.unassigned().isEmpty()) {
+            player.displayClientMessage(Component.translatable(
+                "create_varied_vaults.checkpoint.unassigned", plan.unassigned().size()), false);
+        }
+    }
+
+    /**
+     * P3 最小发货：只有在所有物品都能分配、且所有发送端口都有空位时才执行。
+     * 真正的容量预留/并行调度留给 P4。
+     */
+    public void dispatch(Player player) {
+        if (level == null || level.isClientSide) {
+            return;
+        }
+        ShipmentPlan plan = buildPlan(player);
+        if (plan == null) {
+            return;
+        }
+        if (!plan.unassigned().isEmpty()) {
+            player.displayClientMessage(Component.translatable(
+                "create_varied_vaults.checkpoint.no_capacity"), true);
+            return;
+        }
+        List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
+        if (ports.isEmpty()) {
+            player.displayClientMessage(Component.translatable(
+                "create_varied_vaults.checkpoint.no_send_ports"), true);
+            return;
+        }
+        int packages = plan.packageCount();
+        int freeSlots = 0;
+        for (SendPortBlockEntity port : ports) {
+            for (int slot = 0; slot < port.buffer().getSlots(); slot++) {
+                if (port.buffer().getStackInSlot(slot).isEmpty()) {
+                    freeSlots++;
+                }
+            }
+        }
+        if (freeSlots < packages) {
+            player.displayClientMessage(Component.translatable(
+                "create_varied_vaults.checkpoint.no_send_space"), true);
+            return;
+        }
+
+        IItemHandler transit = targetHandler();
+        if (transit == null) {
+            player.displayClientMessage(Component.translatable(
+                "create_varied_vaults.checkpoint.no_packages"), true);
+            return;
+        }
+        List<ItemStack> sourceBoxes = new ArrayList<>();
+        for (int slot = 0; slot < transit.getSlots(); slot++) {
+            ItemStack box = transit.getStackInSlot(slot);
+            if (PackageItem.isPackage(box)) {
+                ItemStack extracted = transit.extractItem(slot, 1, false);
+                if (!extracted.isEmpty()) {
+                    sourceBoxes.add(extracted);
+                }
+            }
+        }
+
+        int sent = 0;
+        boolean failed = false;
+        for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
+            for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
+                boolean enqueued = false;
+                for (SendPortBlockEntity port : ports) {
+                    if (port.enqueue(entry.getKey(), pkg.contents())) {
+                        enqueued = true;
+                        sent++;
+                        break;
+                    }
+                }
+                if (!enqueued) {
+                    failed = true;
+                    break;
+                }
+            }
+            if (failed) {
+                break;
+            }
+        }
+
+        if (failed) {
+            for (ItemStack box : sourceBoxes) {
+                net.neoforged.neoforge.items.ItemHandlerHelper.insertItemStacked(transit, box, false);
+            }
+            player.displayClientMessage(Component.translatable(
+                "create_varied_vaults.checkpoint.send_failed"), true);
+            return;
+        }
+        player.displayClientMessage(Component.translatable(
+            "create_varied_vaults.checkpoint.sent", sent), true);
+    }
+
+    private ShipmentPlan buildPlan(Player player) {
         if (frequency == null) {
             player.displayClientMessage(Component.translatable(
                 "create_varied_vaults.checkpoint.no_frequency"), true);
-            return;
+            return null;
         }
         List<ItemStack> incoming = readIncoming();
         if (incoming.isEmpty()) {
             player.displayClientMessage(Component.translatable(
                 "create_varied_vaults.checkpoint.no_packages"), true);
-            return;
+            return null;
         }
-
         List<WarehouseStationBlockEntity> stations = InboundNetwork.stations(level, frequency);
         stations.sort(Comparator.comparing(WarehouseStationBlockEntity::address));
         List<WarehouseCandidate> candidates = new ArrayList<>();
@@ -131,26 +243,9 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
         if (candidates.isEmpty()) {
             player.displayClientMessage(Component.translatable(
                 "create_varied_vaults.checkpoint.no_stations"), true);
-            return;
+            return null;
         }
-
-        ShipmentPlan plan = ShipmentPlanner.plan(level, incoming, candidates);
-        player.displayClientMessage(Component.translatable(
-            "create_varied_vaults.checkpoint.plan_header", plan.packageCount()), false);
-        for (var entry : plan.packagesByAddress().entrySet()) {
-            for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
-                StringBuilder line = new StringBuilder(entry.getKey()).append(": ");
-                for (ItemStack stack : pkg.contents()) {
-                    line.append(stack.getHoverName().getString())
-                        .append(" x").append(stack.getCount()).append("  ");
-                }
-                player.displayClientMessage(Component.literal(line.toString()), false);
-            }
-        }
-        if (!plan.unassigned().isEmpty()) {
-            player.displayClientMessage(Component.translatable(
-                "create_varied_vaults.checkpoint.unassigned", plan.unassigned().size()), false);
-        }
+        return ShipmentPlanner.plan(level, incoming, candidates);
     }
 
     @Override

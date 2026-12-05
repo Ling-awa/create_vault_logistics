@@ -19,6 +19,8 @@ public final class InboundNetwork {
 
     private static final Map<ResourceKey<Level>, Map<UUID, Map<String, WarehouseStationBlockEntity>>> STATIONS =
         new HashMap<>();
+    private static final Map<ResourceKey<Level>, Map<UUID, java.util.Set<SendPortBlockEntity>>> SEND_PORTS =
+        new HashMap<>();
 
     private InboundNetwork() {
     }
@@ -95,5 +97,49 @@ public final class InboundNetwork {
 
     public static void clearAll() {
         STATIONS.clear();
+        SEND_PORTS.clear();
+    }
+
+    public static boolean registerSendPort(SendPortBlockEntity port) {
+        if (!(port.getLevel() instanceof ServerLevel level) || port.frequency() == null) {
+            return false;
+        }
+        SEND_PORTS
+            .computeIfAbsent(level.dimension(), ignored -> new HashMap<>())
+            .computeIfAbsent(port.frequency(), ignored -> new java.util.HashSet<>())
+            .add(port);
+        return true;
+    }
+
+    public static void unregisterSendPort(SendPortBlockEntity port) {
+        if (!(port.getLevel() instanceof ServerLevel level) || port.frequency() == null) {
+            return;
+        }
+        Map<UUID, java.util.Set<SendPortBlockEntity>> byFrequency = SEND_PORTS.get(level.dimension());
+        if (byFrequency == null) {
+            return;
+        }
+        java.util.Set<SendPortBlockEntity> ports = byFrequency.get(port.frequency());
+        if (ports != null) {
+            ports.remove(port);
+            if (ports.isEmpty()) {
+                byFrequency.remove(port.frequency());
+            }
+        }
+        if (byFrequency.isEmpty()) {
+            SEND_PORTS.remove(level.dimension());
+        }
+    }
+
+    public static List<SendPortBlockEntity> sendPorts(Level level, UUID frequency) {
+        if (level.isClientSide || frequency == null) {
+            return List.of();
+        }
+        Map<UUID, java.util.Set<SendPortBlockEntity>> byFrequency = SEND_PORTS.get(level.dimension());
+        if (byFrequency == null) {
+            return List.of();
+        }
+        java.util.Set<SendPortBlockEntity> ports = byFrequency.get(frequency);
+        return ports == null ? List.of() : new ArrayList<>(ports);
     }
 }

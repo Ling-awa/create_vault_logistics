@@ -43,5 +43,10 @@ public final class VaultCapabilities {
                 );
             }
         }
+        event.registerBlockEntity(
+            Capabilities.ItemHandler.BLOCK,
+            AllVaults.SEND_PORT_BE.get(),
+            (port, side) -> port.buffer()
+        );
     }
 }

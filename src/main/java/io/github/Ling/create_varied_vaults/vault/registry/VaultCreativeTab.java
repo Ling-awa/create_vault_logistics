@@ -67,6 +67,7 @@ public final class VaultCreativeTab {
                 output.accept(VaultUpgradeKits.NETHERITE.get());
                 output.accept(AllVaults.WAREHOUSE_STATION_ITEM.get());
                 output.accept(AllVaults.INBOUND_CHECKPOINT_ITEM.get());
+                output.accept(AllVaults.SEND_PORT_ITEM.get());
             })
             .build());
 
