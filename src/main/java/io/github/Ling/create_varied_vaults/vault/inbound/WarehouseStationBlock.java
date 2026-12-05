@@ -84,18 +84,16 @@ public class WarehouseStationBlock extends FaceAttachedHorizontalDirectionalBloc
     /** 站点必须贴在实心方块上；所贴方块就是它的目标容器。 */
     @Override
     public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
-        Direction supportDirection = getConnectedDirection(state);
-        BlockPos supportPos = pos.relative(supportDirection);
-        BlockState support = level.getBlockState(supportPos);
-        return !support.isAir()
-            && support.isFaceSturdy(level, supportPos, supportDirection.getOpposite());
+        // getConnectedDirection() points *outward*; its opposite is the support.
+        return canAttach(level, pos, getConnectedDirection(state).getOpposite());
     }
 
     @Override
     public BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                   net.minecraft.world.level.LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
-        if (direction == getConnectedDirection(state)) {
-            return canSurvive(state, level, pos) ? state : Blocks.AIR.defaultBlockState();
+        if (direction == getConnectedDirection(state).getOpposite()
+            && !canSurvive(state, level, pos)) {
+            return Blocks.AIR.defaultBlockState();
         }
         return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
     }

@@ -1,3 +1,3 @@
 {
-  "parent": "create_varied_vaults:block/send_port"
+  "parent": "create:block/repackager/item"
 }

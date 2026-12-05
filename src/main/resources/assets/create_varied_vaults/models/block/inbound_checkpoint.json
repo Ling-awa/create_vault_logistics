@@ -1,3 +1,4 @@
 {
-  "parent": "create:block/stock_ticker"
+  "parent": "create:block/stock_ticker",
+  "render_type": "minecraft:cutout_mipped"
 }

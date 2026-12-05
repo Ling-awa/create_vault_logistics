@@ -307,3 +307,14 @@ record SendJob(
 - 检查站：`AllShapes.STOCK_TICKER`，和 Stock Ticker 一致。
 
 **验证**：构建绿、76 单测、自检 PASS（创造页 26 格）。
+
+
+### P3 修复
+
+- `getConnectedDirection()` 在 MC 里指向**外侧**，支撑方块是它的 opposite；之前站点目标/支撑方向用反了，导致“贴在空气上”。已修正：
+  - `canSurvive` / `updateShape` 用 opposite 作为支撑方向；
+  - 站点目标方块 = `pos.relative(connectedDirection.getOpposite())`；
+- 仓库站点物品模型改回 Create 原版 `stock_link/block_vertical`；
+- 发送端口物品模型改为 `repackager/item`；
+- 检查站/发送端口 block model 增加 `render_type: minecraft:cutout_mipped`，修复透明部分变黑；
+- 碰撞箱沿用 Stock Link / Stock Ticker。

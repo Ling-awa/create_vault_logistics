@@ -97,7 +97,8 @@ public class WarehouseStationBlockEntity extends BlockEntity {
     }
 
     private BlockPos targetPos() {
-        return worldPosition.relative(WarehouseStationBlock.connectedDirection(getBlockState()));
+        // Connected direction points outward; the attached block is opposite it.
+        return worldPosition.relative(WarehouseStationBlock.connectedDirection(getBlockState()).getOpposite());
     }
 
     private BlockEntity target() {
@@ -109,7 +110,7 @@ public class WarehouseStationBlockEntity extends BlockEntity {
             return null;
         }
         BlockPos target = targetPos();
-        Direction side = WarehouseStationBlock.connectedDirection(getBlockState()).getOpposite();
+        Direction side = WarehouseStationBlock.connectedDirection(getBlockState());
         IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, target, side);
         return handler != null ? handler
             : level.getCapability(Capabilities.ItemHandler.BLOCK, target, null);
