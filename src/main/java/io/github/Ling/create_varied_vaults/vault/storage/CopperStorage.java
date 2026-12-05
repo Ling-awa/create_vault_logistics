@@ -68,7 +68,8 @@ public final class CopperStorage extends VaultStorage implements IFluidHandler {
     public void load(CompoundTag payload, HolderLookup.Provider registries) {
         FluidStack loaded = FluidStack.EMPTY;
         if (payload.get("Fluid") instanceof CompoundTag fluidTag) {
-            loaded = FluidStack.parseOptional(registries, fluidTag);
+            loaded = io.github.Ling.create_varied_vaults.vault.data.MissingFluidHelper
+                .parseOrPlaceholder(registries, fluidTag);
             if (loaded.getAmount() > capacity) {
                 loaded = loaded.copyWithAmount(capacity);
             }

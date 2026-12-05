@@ -1,4 +1,4 @@
-# Create: Varied Vaults —— 实施方案 v1.36
+# Create: Varied Vaults —— 实施方案 v1.37
 
 > 状态：**P0–P3 已完成；P4 已完成；P5 起步**——19 个变体 + 侧车存储 + 自有创造页 + 坚固板计件额度
 > + 黄铜类型表（真实数量）+ 铜流体槽（最小优先抽取、同种合并显示）+ 打包机卸货处理器 + 22 条配方与解锁进度
@@ -2437,3 +2437,29 @@ Sturdy Count 保留、模板表占位；构建/自检 PASS。
   需要重新加载/再次经过存储加载路径（或以后再加扫描命令）。
 - 占位物本身是普通物品，可被管道/玩家搬运；它的 `Original` 数据必须一起保留。
 - 如果原 NBT 的 components 也损坏，占位物只能保留原始字节，无法还原成可用物品。
+
+
+---
+
+## 14.1 缺失模组流体的兜底（v1.37）
+
+**问题**：铜保险库只存 {@code FluidStack}；fluid id 解析失败时 `FluidStack.parseOptional` 给空，旧代码会静默把槽清空。
+
+**做法**：不注册新流体，用一个**带 CustomData 的水 FluidStack** 作为占位载体：
+
+```text
+CustomData.Original: { id: "removed_mod:fluid", amount: 1, components: {...} }
+```
+
+- 占位流体保留原数量；水只是载体，真实身份在 CustomData；
+- 铜槽加载时 `MissingFluidHelper.parseOrPlaceholder`，未知 fluid 改成占位水；
+- 模组回来后 `resolve` 把占位水还原成原流体和原 components；
+- 普通水/已知流体不受影响；占位水的 components 非空，所以不会和真水 `isSameFluidSameComponents` 合并；
+- 拆铜方块仍然按既定语义让流体消失（不尝试把流体变成物品）。
+
+**测试**：64 条单测，新增未知流体占位、已知流体还原、CopperStorage 保存/重载、真实水不受影响。
+
+**边界**：
+
+- 占位水被管道抽走后就是带 CustomData 的水；离开铜槽后没有自动还原路径；
+- 如果以后要更"像流体的占位物"，可以注册专用 `missing_fluid` + 颜色/贴图；当前水载体是为了不引入新流体注册和渲染。
