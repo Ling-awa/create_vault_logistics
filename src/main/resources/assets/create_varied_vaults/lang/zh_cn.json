@@ -26,6 +26,7 @@
   "create_varied_vaults.upgrade.wrong_tier": "这个升级工具不能用于该保险库（等级不对）",
   "item.create_varied_vaults.diamond_vault_upgrade_kit": "钻石升级工具",
   "item.create_varied_vaults.gold_vault_upgrade_kit": "金升级工具",
+  "item.create_varied_vaults.missing_item": "缺失物品",
   "item.create_varied_vaults.netherite_vault_upgrade_kit": "下界合金升级工具",
   "itemGroup.create_varied_vaults.varied_vaults": "机械动力：多元保险库"
 }

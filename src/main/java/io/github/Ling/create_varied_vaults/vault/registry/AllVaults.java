@@ -10,6 +10,7 @@ import io.github.Ling.create_varied_vaults.vault.VaultVariants;
 import io.github.Ling.create_varied_vaults.vault.block.VaultBlock;
 import io.github.Ling.create_varied_vaults.vault.block.VaultBlockItem;
 import io.github.Ling.create_varied_vaults.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.item.MissingItem;
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.item.Item;
@@ -34,6 +35,9 @@ public final class AllVaults {
 
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(CreateVariedVaults.MODID);
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(CreateVariedVaults.MODID);
+    /** 缺失模组物品的占位物；不放进创造页，只在旧内容缺 id 时出现。 */
+    public static final DeferredItem<MissingItem> MISSING_ITEM = ITEMS.registerItem(
+        "missing_item", properties -> new MissingItem(properties.stacksTo(64)));
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITY_TYPES =
         DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, CreateVariedVaults.MODID);
 

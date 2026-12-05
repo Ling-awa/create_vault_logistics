@@ -184,8 +184,8 @@ public final class SturdyStorage extends VaultStorage {
             int slot = 0;
             for (int i = 0; i < list.size() && slot < getSlots(); i++) {
                 CompoundTag encoded = list.getCompound(i);
-                ItemStack prototype = ItemStack.parse(registries, encoded.getCompound(TAG_ITEM))
-                    .orElse(ItemStack.EMPTY);
+                ItemStack prototype = io.github.Ling.create_varied_vaults.vault.data.MissingItemHelper
+                    .parseOrPlaceholder(registries, encoded.getCompound(TAG_ITEM), false);
                 int count = encoded.getInt(TAG_COUNT);
                 if (prototype.isEmpty() || count <= 0) {
                     continue;
@@ -204,6 +204,7 @@ public final class SturdyStorage extends VaultStorage {
         // 旧格式：ItemStackHandler 的 Size + Items[{Slot, Item}]；仍然读，避免旧存档丢内容。
         CompoundTag legacy = payload.copy();
         legacy.putInt("Size", budget);
+        io.github.Ling.create_varied_vaults.vault.data.MissingItemHelper.rewriteLegacyItems(legacy, registries);
         deserializeNBT(registries, legacy);
         usedCache = -1;
     }

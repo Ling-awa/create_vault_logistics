@@ -219,7 +219,8 @@ public final class BrassStorage extends VaultStorage {
             if (slot < 0 || slot >= types || entries[slot] != null) {
                 continue;
             }
-            ItemStack prototype = ItemStack.parseOptional(registries, entryTag.getCompound("Item"));
+            ItemStack prototype = io.github.Ling.create_varied_vaults.vault.data.MissingItemHelper
+                .parseOrPlaceholder(registries, entryTag.getCompound("Item"), false);
             if (prototype.isEmpty()) {
                 continue;
             }
@@ -229,8 +230,10 @@ public final class BrassStorage extends VaultStorage {
     }
 
     private void importItemSlots(CompoundTag payload, HolderLookup.Provider registries) {
+        CompoundTag rewritten = io.github.Ling.create_varied_vaults.vault.data.MissingItemHelper
+            .rewriteLegacyItems(payload.copy(), registries);
         ItemStackHandler legacy = new ItemStackHandler(0);
-        legacy.deserializeNBT(registries, payload.copy());
+        legacy.deserializeNBT(registries, rewritten);
         for (int slot = 0; slot < legacy.getSlots(); slot++) {
             absorb(legacy.getStackInSlot(slot));
         }

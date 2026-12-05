@@ -1,4 +1,4 @@
-# Create: Varied Vaults —— 实施方案 v1.35
+# Create: Varied Vaults —— 实施方案 v1.36
 
 > 状态：**P0–P3 已完成；P4 已完成；P5 起步**——19 个变体 + 侧车存储 + 自有创造页 + 坚固板计件额度
 > + 黄铜类型表（真实数量）+ 铜流体槽（最小优先抽取、同种合并显示）+ 打包机卸货处理器 + 22 条配方与解锁进度
@@ -2407,3 +2407,33 @@ plot 区块不可确认 → `EMPTY_DUPLICATE`，是第二层风险。
 - 只保留一代 `.bak`；最新一代模板若在写当前文件后、下一次备份前损坏，仍可能丢失引用；
 - 跨维度表目录是全局的（controller UUID 全局唯一），但记录仍按维度存放；
 - 全局（跨 controller）模板表未做。
+
+
+---
+
+## 14. v1.36 缺失模组物品的占位物（2026-12-05）
+
+**问题**：记录里保存的是 item id + components；卸载模组后 id 解析失败，
+旧逻辑会在反序列化时静默跳过，内容等于丢失。
+
+**兜底**：新增隐藏物品 `create_varied_vaults:missing_item`（不放进创造页）。
+
+- 未知 ItemStack 的**原始完整 NBT** 存进占位物的
+  `CustomData.Original`（id + components，count 固定 1）；
+- 物品槽/旧 `Items` 格式：占位物 count = 原 stack count，`PreserveCount=true`；
+- Sturdy 的 `Entries`、黄铜类型表、模板表：占位物 count=1，数量由
+  `Count` / `Amount` / 外层引用表达，`PreserveCount=false`；
+- 模组回来后，存储加载时 `resolve` 会把占位物还原成原物品；解析失败继续保留占位物；
+- `ItemSlotStorage` / `SturdyStorage` 旧 `Items` 在交给 `ItemStackHandler` 前先改写，
+  避免原版 handler 静默丢未知 id；
+- 模板表里的未知模板同样以占位物保存，记录引用不变。
+
+**自检/单测**：60 条单测，覆盖未知 id 占位、已知 id 还原、旧 Items 改写、
+Sturdy Count 保留、模板表占位；构建/自检 PASS。
+
+**边界**：
+
+- 已经被玩家/管道取出的占位物，不会因为服务器运行中装载模组而自动变回原物品；
+  需要重新加载/再次经过存储加载路径（或以后再加扫描命令）。
+- 占位物本身是普通物品，可被管道/玩家搬运；它的 `Original` 数据必须一起保留。
+- 如果原 NBT 的 components 也损坏，占位物只能保留原始字节，无法还原成可用物品。

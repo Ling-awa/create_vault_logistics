@@ -26,6 +26,7 @@
   "create_varied_vaults.upgrade.wrong_tier": "This kit cannot upgrade that vault (wrong tier)",
   "item.create_varied_vaults.diamond_vault_upgrade_kit": "Diamond Vault Upgrade Kit",
   "item.create_varied_vaults.gold_vault_upgrade_kit": "Gold Vault Upgrade Kit",
+  "item.create_varied_vaults.missing_item": "Missing Item",
   "item.create_varied_vaults.netherite_vault_upgrade_kit": "Netherite Vault Upgrade Kit",
   "itemGroup.create_varied_vaults.varied_vaults": "Create: Varied Vaults"
 }

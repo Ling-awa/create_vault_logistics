@@ -105,7 +105,8 @@ public final class ItemTemplateTable {
             if (count <= 0 || !entry.contains(TAG_ITEM, Tag.TAG_COMPOUND)) {
                 continue;
             }
-            ItemStack stack = ItemStack.parse(registries, entry.getCompound(TAG_ITEM)).orElse(ItemStack.EMPTY);
+            ItemStack stack = MissingItemHelper.parseOrPlaceholder(
+                registries, entry.getCompound(TAG_ITEM), false);
             if (stack.isEmpty()) {
                 continue;
             }
@@ -177,7 +178,8 @@ public final class ItemTemplateTable {
         for (int i = 0; i < list.size(); i++) {
             CompoundTag encoded = list.getCompound(i);
             int templateId = encoded.getInt(TAG_ID);
-            ItemStack stack = ItemStack.parse(registries, encoded.getCompound(TAG_ITEM)).orElse(ItemStack.EMPTY);
+            ItemStack stack = MissingItemHelper.parseOrPlaceholder(
+                registries, encoded.getCompound(TAG_ITEM), false);
             if (stack.isEmpty() || templateId < 0 || table.templates.containsKey(templateId)) {
                 continue;
             }

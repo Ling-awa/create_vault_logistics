@@ -48,6 +48,7 @@ public final class ItemSlotStorage extends VaultStorage {
         if (!tag.contains("Size")) {
             tag.putInt("Size", getSlots());
         }
+        io.github.Ling.create_varied_vaults.vault.data.MissingItemHelper.rewriteLegacyItems(tag, registries);
         deserializeNBT(registries, tag);
     }
 
