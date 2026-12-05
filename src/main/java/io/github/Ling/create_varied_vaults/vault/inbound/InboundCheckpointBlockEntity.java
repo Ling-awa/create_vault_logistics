@@ -2,6 +2,7 @@ package io.github.Ling.create_varied_vaults.vault.inbound;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -32,6 +33,7 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
 
     private UUID frequency;
     private Direction targetDirection;
+    private final ReservationLedger reservations = new ReservationLedger();
 
     public InboundCheckpointBlockEntity(BlockPos pos, BlockState state) {
         super(AllVaults.INBOUND_CHECKPOINT_BE.get(), pos, state);
@@ -157,6 +159,36 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
             return;
         }
 
+        // P4: 先为所有包裹预留容量，再允许抽源包裹/入队。
+        long now = level.getGameTime();
+        reservations.releaseExpired(now);
+        List<Long> reservationIds = new ArrayList<>();
+        for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
+            for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
+                reservationIds.add(reservations.reserve(
+                    entry.getKey(), pkg.contents(), now, ReservationLedger.DEFAULT_TTL_TICKS));
+            }
+        }
+
+        // 默认每地址最多一个发送端口；不同地址尽量用不同端口并行。
+        Map<String, SendPortBlockEntity> portByAddress = new HashMap<>();
+        for (String address : plan.packagesByAddress().keySet()) {
+            SendPortBlockEntity chosen = null;
+            for (SendPortBlockEntity port : ports) {
+                if (!portByAddress.containsValue(port) && port.hasRoom()) {
+                    chosen = port;
+                    break;
+                }
+            }
+            if (chosen == null) {
+                releaseReservations(reservationIds);
+                player.displayClientMessage(Component.translatable(
+                    "create_varied_vaults.checkpoint.no_send_space"), true);
+                return;
+            }
+            portByAddress.put(address, chosen);
+        }
+
         IItemHandler transit = targetHandler();
         if (transit == null) {
             player.displayClientMessage(Component.translatable(
@@ -177,19 +209,13 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
         int sent = 0;
         boolean failed = false;
         for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
+            SendPortBlockEntity port = portByAddress.get(entry.getKey());
             for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
-                boolean enqueued = false;
-                for (SendPortBlockEntity port : ports) {
-                    if (port.enqueue(entry.getKey(), pkg.contents())) {
-                        enqueued = true;
-                        sent++;
-                        break;
-                    }
-                }
-                if (!enqueued) {
+                if (port == null || !port.enqueue(entry.getKey(), pkg.contents())) {
                     failed = true;
                     break;
                 }
+                sent++;
             }
             if (failed) {
                 break;
@@ -197,6 +223,7 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
         }
 
         if (failed) {
+            releaseReservations(reservationIds);
             for (ItemStack box : sourceBoxes) {
                 net.neoforged.neoforge.items.ItemHandlerHelper.insertItemStacked(transit, box, false);
             }
@@ -206,6 +233,12 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
         }
         player.displayClientMessage(Component.translatable(
             "create_varied_vaults.checkpoint.sent", sent), true);
+    }
+
+    private void releaseReservations(List<Long> ids) {
+        for (long id : ids) {
+            reservations.release(id);
+        }
     }
 
     private ShipmentPlan buildPlan(Player player) {
@@ -234,7 +267,7 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
                 order++,
                 ItemStack.EMPTY,
                 station.contents(),
-                station.capacitySnapshot()
+                reservations.adjust(station.address(), station.capacitySnapshot())
             ));
         }
         if (candidates.isEmpty()) {

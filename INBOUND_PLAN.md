@@ -363,3 +363,29 @@ record SendJob(
   - `inbound_checkpoint` -> `RenderType.cutoutMipped()`
   - `send_port` -> `RenderType.cutoutMipped()`
 - 发送端口的 PackagerRenderer 仍然保留；它负责托盘/舱门/heldBox 动画。
+
+
+---
+
+## P4a 容量预留 + 多地址并行（已完成）
+
+- 新增 `ReservationLedger`：
+  - `reserve(address, contents, now, ttl)` 返回 token；
+  - `adjust(address, actualCapacity)` 用“把预留物品插回容量副本”的方式扣减空位；
+  - `releaseExpired(now)` / `release(token)`；
+  - 默认 TTL 600 tick（30s）。
+- 检查站：
+  - `buildPlan` 使用扣掉预留后的容量；
+  - `dispatch` 先为所有方案包裹 reserve，再选端口入队；
+  - 入队失败会释放本次全部预留并回滚源包裹；
+  - 默认每个地址最多一个发送端口，不同地址尽量用不同端口并行。
+- 测试：`ReservationLedgerTest`（扣减、释放、过期、地址隔离）；总计 79 个单测。
+- 构建、自检 PASS。
+
+### P4 尚未完成
+
+- 每地址 `priority` / `FilterItem` 配置（目前统一 priority=0、filter 空）；
+- `maxWorkers` 可配置（目前每地址 1 个端口）；
+- 0.2s 发送冷却/节流；
+- 到达 ack（目前只靠 TTL 释放预留）；
+- 检查站/站点配置 GUI。
