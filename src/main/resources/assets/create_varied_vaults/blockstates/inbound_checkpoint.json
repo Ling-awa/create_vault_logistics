@@ -1,7 +1,7 @@
 {
   "variants": {
     "": {
-      "model": "create:block/stock_ticker"
+      "model": "create_varied_vaults:block/inbound_checkpoint"
     }
   }
 }

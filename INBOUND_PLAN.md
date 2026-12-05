@@ -318,3 +318,22 @@ record SendJob(
 - 发送端口物品模型改为 `repackager/item`；
 - 检查站/发送端口 block model 增加 `render_type: minecraft:cutout_mipped`，修复透明部分变黑；
 - 碰撞箱沿用 Stock Link / Stock Ticker。
+
+
+---
+
+## P3 发送端口改为 Packager 动画
+
+- `SendPortBlockEntity` 改为继承 Create `PackagerBlockEntity`：
+  - 复用打包机托盘/手臂姿态、`AnimationTicks`、`AllSoundEvents.PACKAGER`、铁活板门音效；
+  - 检查站 job 只进入 `queuedExitingPackages`；
+  - 动画结束后包裹进入 `heldBox`，此时 Frogport 才能抽取，玩家右键才能取到物品栏；
+  - `attemptToSend` 清空，不再从目标容器自动打包。
+- `SendPortBlock` 继承 `PackagerBlock`：
+  - 使用原版 Packager 的 facing/powered/linked 状态、模型、右键取包；
+  - blockstate 直接使用 `create:block/packager/*` 模型；
+  - ItemHandler capability 暴露 `inventory`（heldBox）。
+- 修 `getConnectedDirection`：它指外侧，支撑/目标是 opposite；站点不再贴空气。
+- 仓库站点物品模型改回 `stock_link/block_vertical`；
+- 检查站 blockstate 改为引用我们自己的 wrapper 模型，wrapper 设置 `render_type: minecraft:cutout`；
+- 发送端口改用 Packager 模型，托盘自带 cutout。

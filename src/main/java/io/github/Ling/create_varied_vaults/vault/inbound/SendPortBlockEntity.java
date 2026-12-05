@@ -9,33 +9,21 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.items.ItemHandlerHelper;
 import net.neoforged.neoforge.items.ItemStackHandler;
 
+import com.simibubi.create.content.logistics.BigItemStack;
 import com.simibubi.create.content.logistics.box.PackageItem;
+import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 
 /**
- * 入库发送端口：无地址，接收检查站给的 (address, contents)，生成带地址包裹放进自己的
- * 9 格缓冲。把它放在 Frogport 下方，Frogport 会从这里的 ItemHandler 抽取包裹。
+ * 入库发送端口：继承 Create 的 PackagerBlockEntity，拥有同样的托盘/手臂动画、
+ * 打包音效和 heldBox 输出。检查站把 job 放进 queuedExitingPackages，动画结束后
+ * 包裹才会出现在 heldBox，Frogport 才能抽取，玩家才能右键取走。
  */
-public class SendPortBlockEntity extends BlockEntity {
-
-    public static final int BUFFER_SLOTS = 9;
+public class SendPortBlockEntity extends PackagerBlockEntity {
 
     private UUID frequency;
-    private final ItemStackHandler buffer = new ItemStackHandler(BUFFER_SLOTS) {
-        @Override
-        public boolean isItemValid(int slot, ItemStack stack) {
-            return PackageItem.isPackage(stack);
-        }
-
-        @Override
-        protected void onContentsChanged(int slot) {
-            setChanged();
-        }
-    };
 
     public SendPortBlockEntity(BlockPos pos, BlockState state) {
         super(AllVaults.SEND_PORT_BE.get(), pos, state);
@@ -45,20 +33,15 @@ public class SendPortBlockEntity extends BlockEntity {
         return frequency;
     }
 
-    public ItemStackHandler buffer() {
-        return buffer;
-    }
-
+    /** 队列里最多排多少个待打包包裹；真正的 9 格物品内容仍由 PackageItem 限制。 */
     public boolean hasRoom() {
-        for (int slot = 0; slot < buffer.getSlots(); slot++) {
-            if (buffer.getStackInSlot(slot).isEmpty()) {
-                return true;
-            }
-        }
-        return false;
+        return heldBox.isEmpty() && queuedExitingPackages.size() < 16;
     }
 
-    /** 生成一个带地址包裹；contents 最多 9 格。供 P4 调度器调用。 */
+    /**
+     * 检查站 job 入口：只负责把“待打包包裹”放进队列；动画由父类 tick 驱动，
+     * 动画结束后 heldBox 才会出现，Frogport/玩家才能取走。
+     */
     public boolean enqueue(String address, List<ItemStack> contents) {
         if (address == null || address.isBlank() || contents.isEmpty() || !hasRoom()) {
             return false;
@@ -67,11 +50,8 @@ public class SendPortBlockEntity extends BlockEntity {
         if (box.isEmpty()) {
             return false;
         }
-        ItemStack remainder = ItemHandlerHelper.insertItemStacked(buffer, box, true);
-        if (!remainder.isEmpty()) {
-            return false;
-        }
-        ItemHandlerHelper.insertItemStacked(buffer, box, false);
+        queuedExitingPackages.add(new BigItemStack(box, 1));
+        notifyUpdate();
         return true;
     }
 
@@ -95,21 +75,22 @@ public class SendPortBlockEntity extends BlockEntity {
         return box;
     }
 
+    /** 不按红石/目标容器自动打包；只接受检查站 enqueue。 */
     @Override
-    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.saveAdditional(tag, registries);
-        if (frequency != null) {
-            tag.putUUID("Freq", frequency);
-        }
-        tag.put("Buffer", buffer.serializeNBT(registries));
+    public void attemptToSend(List<com.simibubi.create.content.logistics.packager.PackagingRequest> queuedRequests) {
     }
 
     @Override
-    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.loadAdditional(tag, registries);
-        frequency = tag.hasUUID("Freq") ? tag.getUUID("Freq") : null;
-        if (tag.contains("Buffer")) {
-            buffer.deserializeNBT(registries, tag.getCompound("Buffer"));
+    protected void read(CompoundTag compound, HolderLookup.Provider registries, boolean clientPacket) {
+        super.read(compound, registries, clientPacket);
+        frequency = compound.hasUUID("Freq") ? compound.getUUID("Freq") : null;
+    }
+
+    @Override
+    protected void write(CompoundTag compound, HolderLookup.Provider registries, boolean clientPacket) {
+        super.write(compound, registries, clientPacket);
+        if (frequency != null) {
+            compound.putUUID("Freq", frequency);
         }
     }
 
@@ -122,10 +103,10 @@ public class SendPortBlockEntity extends BlockEntity {
     }
 
     @Override
-    public void setRemoved() {
+    public void invalidate() {
         if (level != null && !level.isClientSide) {
             InboundNetwork.unregisterSendPort(this);
         }
-        super.setRemoved();
+        super.invalidate();
     }
 }

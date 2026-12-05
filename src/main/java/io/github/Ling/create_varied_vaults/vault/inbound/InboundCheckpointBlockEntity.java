@@ -148,11 +148,8 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
         int packages = plan.packageCount();
         int freeSlots = 0;
         for (SendPortBlockEntity port : ports) {
-            for (int slot = 0; slot < port.buffer().getSlots(); slot++) {
-                if (port.buffer().getStackInSlot(slot).isEmpty()) {
-                    freeSlots++;
-                }
-            }
+            freeSlots += Math.max(0, 16 - port.queuedExitingPackages.size()
+                - (port.heldBox.isEmpty() ? 0 : 1));
         }
         if (freeSlots < packages) {
             player.displayClientMessage(Component.translatable(
