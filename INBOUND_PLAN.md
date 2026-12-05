@@ -236,3 +236,30 @@ record SendJob(
 - `advertisement` 带上 `network = freqId`。
 
 **验证**：构建绿、76 单测、自检 PASS。
+
+
+---
+
+## P2b 检查站方块（最小版本，已完成）
+
+- 新方块 `create_varied_vaults:inbound_checkpoint`（入库检查站），创造页第 25 格；
+- 和仓库站点一样用 `LogisticallyLinkedBlockItem`：
+  - 先在 Stock Link 上绑定频率，未绑定不允许放置；
+  - 只查询同 frequency 的 `InboundNetwork` 站点；
+- 自动找相邻 `IItemHandler` 作为**中转仓库**；
+- 空手右键：
+  1. 读取中转仓库里所有 `PackageItem` 的内容（不消耗包裹）；
+  2. 拉取同频率站点 contents + capacity；
+  3. 调用 `ShipmentPlanner`；
+  4. 在聊天栏打印“地址 -> 包裹内容”方案；
+- 不生成包裹、不发送；P3 才接发送端口；
+- 外观暂用 `create:block/stock_ticker`。
+
+**P2 当前限制**：
+
+- 站点 priority 尚未配置，统一 0，按地址排序；
+- 过滤/并行/在途/预留尚未接；
+- 检查站没有 GUI，只用聊天栏输出；
+- 检查站目标固定为第一个相邻物品容器，不能选择。
+
+**验证**：构建绿、76 单测、自检 PASS（创造页 25 格）。

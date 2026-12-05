@@ -10,6 +10,9 @@ import io.github.Ling.create_varied_vaults.vault.VaultVariants;
 import io.github.Ling.create_varied_vaults.vault.block.VaultBlock;
 import io.github.Ling.create_varied_vaults.vault.block.VaultBlockItem;
 import io.github.Ling.create_varied_vaults.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlock;
+import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockItem;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlock;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockItem;
@@ -54,6 +57,17 @@ public final class AllVaults {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<WarehouseStationBlockEntity>>
         WAREHOUSE_STATION_BE = BLOCK_ENTITY_TYPES.register("warehouse_station",
             () -> BlockEntityType.Builder.of(WarehouseStationBlockEntity::new, WAREHOUSE_STATION.get())
+                .build(null));
+
+    public static final DeferredBlock<InboundCheckpointBlock> INBOUND_CHECKPOINT = BLOCKS.register(
+        "inbound_checkpoint", () -> new InboundCheckpointBlock(
+            BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL).noOcclusion()));
+    public static final DeferredItem<BlockItem> INBOUND_CHECKPOINT_ITEM = ITEMS.register(
+        "inbound_checkpoint", () -> new InboundCheckpointBlockItem(
+            INBOUND_CHECKPOINT.get(), new Item.Properties()));
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<InboundCheckpointBlockEntity>>
+        INBOUND_CHECKPOINT_BE = BLOCK_ENTITY_TYPES.register("inbound_checkpoint",
+            () -> BlockEntityType.Builder.of(InboundCheckpointBlockEntity::new, INBOUND_CHECKPOINT.get())
                 .build(null));
 
     private static final Map<VaultVariant, DeferredBlock<VaultBlock>> BLOCKS_BY_VARIANT = new LinkedHashMap<>();
