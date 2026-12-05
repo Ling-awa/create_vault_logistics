@@ -337,3 +337,17 @@ record SendJob(
 - 仓库站点物品模型改回 `stock_link/block_vertical`；
 - 检查站 blockstate 改为引用我们自己的 wrapper 模型，wrapper 设置 `render_type: minecraft:cutout`；
 - 发送端口改用 Packager 模型，托盘自带 cutout。
+
+
+### P3 渲染修复
+
+- 发送端口黑屏/无动画的根因：它使用 Packager 方块模型，但缺失 Create 的
+  `PackagerRenderer`（托盘/舱门/heldBox 都是 BER 渲染，不在 block model 里）。
+- 新增 `SendPortRenderer`：
+  - 复制 PackagerRenderer 的 hatch/tray/heldBox 渲染；
+  - 始终走 fallback，不依赖 Flywheel 的 PackagerVisual（我们的 BE 类型没有 visual）；
+  - 固定使用普通 Packager 托盘；
+  - 动画、托盘位置和 heldBox 显示与 Packager 一致。
+- 发送端口 blockstate/item 改用 Create `packager` 资产。
+- 检查站 blockstate 已指向自己的 wrapper 模型，wrapper 上设置 `render_type: cutout`。
+- 验证：构建、自检 PASS。
