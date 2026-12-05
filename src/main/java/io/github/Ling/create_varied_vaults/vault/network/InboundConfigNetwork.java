@@ -62,8 +62,9 @@ public final class InboundConfigNetwork {
                 }
                 CheckpointAddressSettings old = checkpoint.addressSettings(address);
                 ItemStack filter = ItemStack.parseOptional(level.registryAccess(), entry.getCompound("Filter"));
+                int maxWorkers = entry.contains("MaxWorkers") ? entry.getInt("MaxWorkers") : old.maxWorkers();
                 checkpoint.setAddressSettings(address, new CheckpointAddressSettings(
-                    0, old.maxWorkers(), filter, old.enabled(), entry.getInt("Order")));
+                    0, Math.max(1, maxWorkers), filter, old.enabled(), entry.getInt("Order")));
             }
             checkpoint.sync();
         });

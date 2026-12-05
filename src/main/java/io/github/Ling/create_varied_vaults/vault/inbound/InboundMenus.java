@@ -38,6 +38,7 @@ public final class InboundMenus {
                     buffer.writeUtf(address);
                     ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer,
                         checkpoint.addressSettings(address).filter());
+                    buffer.writeVarInt(checkpoint.addressSettings(address).maxWorkers());
                 }
             }
         });

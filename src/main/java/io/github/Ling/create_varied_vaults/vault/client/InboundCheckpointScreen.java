@@ -8,6 +8,8 @@ import com.simibubi.create.foundation.gui.AllGuiTextures;
 import com.simibubi.create.foundation.gui.AllIcons;
 import com.simibubi.create.foundation.gui.menu.AbstractSimiContainerScreen;
 import com.simibubi.create.foundation.gui.widget.IconButton;
+import com.simibubi.create.foundation.gui.widget.Label;
+import com.simibubi.create.foundation.gui.widget.ScrollInput;
 
 import io.github.Ling.create_varied_vaults.vault.inbound.CheckpointAddressSettings;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointMenu;
@@ -25,15 +27,17 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-/** 澶嶇敤浠撳偍鍒嗙被 UI 鐨勬鏌ョ珯閰嶇疆鐣岄潰锛氬湴鍧€鍗＄墖 + 杩囨护缂栬緫鍙犲眰銆?*/
+/** 婢跺秶鏁ゆ禒鎾冲亶閸掑棛琚?UI 閻ㄥ嫭顥呴弻銉х彲闁板秶鐤嗛悾宀勬桨閿涙艾婀撮崸鈧崡锛勫 + 鏉╁洦鎶ょ紓鏍帆閸欑姴鐪伴妴?*/
 public class InboundCheckpointScreen extends AbstractSimiContainerScreen<InboundCheckpointMenu> {
 
     private final List<Entry> entries = new ArrayList<>();
     private IconButton confirmButton;
     private IconButton editorConfirm;
+    private ScrollInput maxWorkersInput;
+    private Label maxWorkersLabel;
     private int editing = -1;
 
-    private record Entry(String address, ItemStack filter) {
+    private record Entry(String address, ItemStack filter, int maxWorkers) {
     }
 
     public InboundCheckpointScreen(InboundCheckpointMenu menu, Inventory inv, Component title) {
@@ -41,12 +45,12 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         menu.slotsActive = false;
         if (!menu.clientAddresses().isEmpty()) {
             for (InboundCheckpointMenu.AddressView view : menu.clientAddresses()) {
-                entries.add(new Entry(view.address(), view.filter().copy()));
+                entries.add(new Entry(view.address(), view.filter().copy(), view.maxWorkers()));
             }
         } else if (menu.contentHolder != null) {
             for (String address : menu.contentHolder.addresses()) {
                 CheckpointAddressSettings settings = menu.contentHolder.addressSettings(address);
-                entries.add(new Entry(address, settings.filter().copy()));
+                entries.add(new Entry(address, settings.filter().copy(), settings.maxWorkers()));
             }
         }
     }
@@ -74,6 +78,18 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         editorConfirm = new IconButton(leftPos + 36 + 131, topPos + 59, AllIcons.I_CONFIRM);
         editorConfirm.withCallback(this::stopEditing);
         addRenderableWidget(editorConfirm);
+
+        maxWorkersLabel = new Label(leftPos + 110, topPos + 57, Component.empty()).withShadow();
+        maxWorkersInput = new ScrollInput(leftPos + 50, topPos + 53, 82, 18)
+            .withRange(1, 11)
+            .titled(Component.translatable("create_varied_vaults.gui.max_workers").plainCopy())
+            .writingTo(maxWorkersLabel)
+            .calling(value -> entries.set(editing,
+                new Entry(entries.get(editing).address(), entries.get(editing).filter(), value)));
+        maxWorkersInput.setState(entries.get(editing).maxWorkers());
+        maxWorkersInput.onChanged();
+        addRenderableWidget(maxWorkersInput);
+        addRenderableWidget(maxWorkersLabel);
     }
 
     private void stopEditing() {
@@ -81,9 +97,12 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
             return;
         }
         Entry old = entries.get(editing);
-        entries.set(editing, new Entry(old.address(), menu.proxyInventory.getStackInSlot(0).copy()));
+        int workers = maxWorkersInput == null ? old.maxWorkers() : maxWorkersInput.getState();
+        entries.set(editing, new Entry(old.address(), menu.proxyInventory.getStackInSlot(0).copy(), workers));
         editing = -1;
         menu.slotsActive = false;
+        maxWorkersInput = null;
+        maxWorkersLabel = null;
         init();
     }
 
@@ -115,9 +134,11 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         AllGuiTextures.STOCK_KEEPER_CATEGORY_FOOTER.render(graphics, leftPos, editY);
         renderPlayerInventory(graphics, leftPos + 10, topPos + 88);
 
-        Component editorTitle = Component.translatable("gui.stock_ticker.category_editor");
+        Component editorTitle = Component.translatable("create_varied_vaults.gui.checkpoint_editor");
         graphics.drawString(font, editorTitle,
             leftPos + 96 - font.width(editorTitle) / 2, topPos - 1, 0x3D3C48, false);
+        graphics.drawString(font, Component.translatable("create_varied_vaults.gui.max_workers"),
+            leftPos + 50, topPos + 57, 0x555555, false);
         graphics.drawString(font, entries.get(editing).address(), leftPos + 47, topPos + 28, 0xEEEEEE, false);
     }
 
@@ -196,7 +217,8 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
     public void removed() {
         if (editing >= 0) {
             Entry old = entries.get(editing);
-            entries.set(editing, new Entry(old.address(), menu.proxyInventory.getStackInSlot(0).copy()));
+            int workers = maxWorkersInput == null ? old.maxWorkers() : maxWorkersInput.getState();
+            entries.set(editing, new Entry(old.address(), menu.proxyInventory.getStackInSlot(0).copy(), workers));
         }
         if (menu.contentHolder != null && minecraft != null && minecraft.level != null) {
             CompoundTag config = new CompoundTag();
@@ -206,6 +228,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
                 CompoundTag tag = new CompoundTag();
                 tag.putString("Address", entry.address());
                 tag.putInt("Order", i);
+                tag.putInt("MaxWorkers", entry.maxWorkers());
                 tag.put("Filter", entry.filter().saveOptional(minecraft.level.registryAccess()));
                 list.add(tag);
             }
@@ -216,4 +239,5 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         super.removed();
     }
 }
+
 

@@ -462,3 +462,15 @@ record SendJob(
   组内使用 hasItem -> priority -> order -> free capacity 排序，filtered 整组优先。
 - 这样木板会被 B 的白名单优先接走，而不是因为 A 已有木板就被 A 的亲和要求抢走；
   去皮木在 B 过滤拒绝后，回退到无过滤的 A。
+
+
+### P5b 并行数输入
+
+- 检查站编辑叠层 footer 增加 Create `ScrollInput`：
+  - 范围 1..10，滚轮/Shift 调整；
+  - 标题“并行数”，数字标签显示当前值；
+  - 写入当前地址的 `maxWorkers`。
+- 配置包新增 `MaxWorkers`；
+- 服务端应用时保留旧 enabled/maxWorkers 兼容，读取新值；
+- 菜单打开数据也带上 maxWorkers，首次打开即正确。
+- 编辑器标题改用我们自己的语言键，不再显示原始 `gui.stock_ticker.category_editor`。

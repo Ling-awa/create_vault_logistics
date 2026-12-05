@@ -30,7 +30,7 @@ public class InboundCheckpointMenu extends MenuBase<InboundCheckpointBlockEntity
     public ItemStackHandler proxyInventory;
     private List<AddressView> clientAddresses = List.of();
 
-    public record AddressView(String address, ItemStack filter) {
+    public record AddressView(String address, ItemStack filter, int maxWorkers) {
     }
 
     public List<AddressView> clientAddresses() {
@@ -60,7 +60,8 @@ public class InboundCheckpointMenu extends MenuBase<InboundCheckpointBlockEntity
         for (int i = 0; i < count; i++) {
             String address = data.readUtf();
             ItemStack filter = ItemStack.OPTIONAL_STREAM_CODEC.decode(data);
-            views.add(new AddressView(address, filter));
+            int maxWorkers = data.readVarInt();
+            views.add(new AddressView(address, filter, maxWorkers));
         }
         clientAddresses = List.copyOf(views);
         return Minecraft.getInstance().level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint
