@@ -24,6 +24,8 @@ import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 public class SendPortBlockEntity extends PackagerBlockEntity {
 
     private UUID frequency;
+    private String assignedAddress;
+    private long lastEnqueueTick;
 
     public SendPortBlockEntity(BlockPos pos, BlockState state) {
         super(AllVaults.SEND_PORT_BE.get(), pos, state);
@@ -33,9 +35,31 @@ public class SendPortBlockEntity extends PackagerBlockEntity {
         return frequency;
     }
 
+    public String assignedAddress() {
+        return assignedAddress;
+    }
+
+    public boolean hasActiveWork() {
+        return !heldBox.isEmpty() || !queuedExitingPackages.isEmpty();
+    }
+
     /** 队列里最多排多少个待打包包裹；真正的 9 格物品内容仍由 PackageItem 限制。 */
     public boolean hasRoom() {
         return heldBox.isEmpty() && queuedExitingPackages.size() < 16;
+    }
+
+    /** 检查站调度用：冷却、地址占用、队列空间。 */
+    public boolean canAccept(String address, long now) {
+        if (address == null || address.isBlank() || !hasRoom()) {
+            return false;
+        }
+        if (assignedAddress != null && !assignedAddress.equals(address)) {
+            return false;
+        }
+        if (assignedAddress != null && hasActiveWork()) {
+            return true;
+        }
+        return now - lastEnqueueTick >= 4;
     }
 
     /**
@@ -46,13 +70,26 @@ public class SendPortBlockEntity extends PackagerBlockEntity {
         if (address == null || address.isBlank() || contents.isEmpty() || !hasRoom()) {
             return false;
         }
+        if (assignedAddress != null && !assignedAddress.equals(address) && hasActiveWork()) {
+            return false;
+        }
         ItemStack box = createPackage(address, contents);
         if (box.isEmpty()) {
             return false;
         }
+        assignedAddress = address;
+        lastEnqueueTick = level == null ? 0 : level.getGameTime();
         queuedExitingPackages.add(new BigItemStack(box, 1));
         notifyUpdate();
         return true;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (level != null && !level.isClientSide && !hasActiveWork()) {
+            assignedAddress = null;
+        }
     }
 
     public static ItemStack createPackage(String address, List<ItemStack> contents) {
@@ -84,6 +121,8 @@ public class SendPortBlockEntity extends PackagerBlockEntity {
     protected void read(CompoundTag compound, HolderLookup.Provider registries, boolean clientPacket) {
         super.read(compound, registries, clientPacket);
         frequency = compound.hasUUID("Freq") ? compound.getUUID("Freq") : null;
+        assignedAddress = compound.contains("AssignedAddress") ? compound.getString("AssignedAddress") : null;
+        lastEnqueueTick = compound.getLong("LastEnqueueTick");
     }
 
     @Override
@@ -92,6 +131,10 @@ public class SendPortBlockEntity extends PackagerBlockEntity {
         if (frequency != null) {
             compound.putUUID("Freq", frequency);
         }
+        if (assignedAddress != null) {
+            compound.putString("AssignedAddress", assignedAddress);
+        }
+        compound.putLong("LastEnqueueTick", lastEnqueueTick);
     }
 
     @Override

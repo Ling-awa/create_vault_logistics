@@ -389,3 +389,25 @@ record SendJob(
 - 0.2s 发送冷却/节流；
 - 到达 ack（目前只靠 TTL 释放预留）；
 - 检查站/站点配置 GUI。
+
+
+## P4b 地址配置 / maxWorkers / 冷却（已完成核心）
+
+- `CheckpointAddressSettings`：
+  - priority（默认 0）；
+  - maxWorkers（默认 1）；
+  - FilterItem（默认空）；
+  - enabled；
+  - order（同优先级列表顺序）。
+- 检查站：
+  - 设置持久化到 NBT；
+  - 规划时使用 priority/order/filter；
+  - 发货时按 maxWorkers 选择端口；
+  - 已有同地址工作的端口优先复用；
+  - 空闲端口有 4 tick（0.2s）的 enqueue 冷却。
+- `SendPortBlockEntity`：
+  - 记录 assignedAddress / lastEnqueueTick；
+  - 一个端口同时只服务一个地址；
+  - 地址工作完成后自动释放。
+- 设置目前只有 API，GUI/命令仍在 P5；默认 priority=0、maxWorkers=1、filter 空。
+- 到达 ack 尚未实现，预留仍靠 600 tick TTL 释放。
