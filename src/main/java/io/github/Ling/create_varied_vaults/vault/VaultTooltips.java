@@ -1,0 +1,28 @@
+package io.github.Ling.create_varied_vaults.vault;
+
+import com.simibubi.create.infrastructure.config.AllConfigs;
+
+import net.minecraft.network.chat.Component;
+
+/** 物品提示文案（PLAN §16）。只在客户端 ItemDescription 里转成 Create 风格的行。 */
+public final class VaultTooltips {
+
+    private VaultTooltips() {
+    }
+
+    public static String summary(VaultVariant variant) {
+        return switch (variant.function()) {
+            case ITEM -> Component.translatable("create_varied_vaults.tooltip.item", variant.slotsPerBlock()).getString();
+            case ANDESITE -> Component.translatable("create_varied_vaults.tooltip.andesite").getString();
+            case COPPER -> Component.translatable("create_varied_vaults.tooltip.copper", variant.fluidCapacityMb()).getString();
+            case BRASS -> Component.translatable("create_varied_vaults.tooltip.brass", variant.brassTypes()).getString();
+            case STURDY -> Component.translatable("create_varied_vaults.tooltip.sturdy", variant.sturdyBudget()).getString();
+        };
+    }
+
+    /** 原版 {@code create:item_vault} 的说明，容量来自 Create 的服务端配置。 */
+    public static String summaryCreateItemVault() {
+        return Component.translatable("create_varied_vaults.tooltip.item",
+            AllConfigs.server().logistics.vaultCapacity.get()).getString();
+    }
+}

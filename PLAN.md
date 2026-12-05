@@ -1,4 +1,4 @@
-# Create: Varied Vaults —— 实施方案 v1.38
+# Create: Varied Vaults —— 实施方案 v1.39
 
 > 状态：**P0–P3 已完成；P4 已完成；P5 起步**——19 个变体 + 侧车存储 + 自有创造页 + 坚固板计件额度
 > + 黄铜类型表（真实数量）+ 铜流体槽（最小优先抽取、同种合并显示）+ 打包机卸货处理器 + 22 条配方与解锁进度
@@ -2499,3 +2499,27 @@ Jade、Create 打包机、仓库管理员（Stock Keeper）、Stock Ticker、AE2
 - `getStackInSlot` 的数量可能 >64（与黄铜一致），按 64 假设的第三方模组需要验证；
 - Create 打包机/仓库管理员按每次查询重新读槽，已在本模组自检覆盖打包机卸货；
 - 组合 handler 的槽号会随各部件类型数变化。
+
+
+---
+
+## 16. v1.39 保险库物品描述（2026-12-05）
+
+**需求**：给 19 个本模组保险库物品和原版 `create:item_vault` 加 Create 风格的 Shift 描述。
+
+**实现**：
+
+- 描述文案在 `VaultTooltips`：
+  - item：`每个保险库可以存放 %s 组物品。`
+  - andesite：`类似物品保险库，但是可以连接得更长。`
+  - copper：`每个保险库可以存放一种流体最多 %s B，适合混合存储流体。`
+  - brass：`每个保险库可以存放 %s 种物品，每种物品都可以存几乎无限多。适合存放大量相同物品。`
+  - sturdy：`每个保险库可以存放 %s 件任意物品，适合存储大量不同的不可堆叠物品。`
+- X 来自 `VaultVariant` 的每方块数值：item/andesite 组数、copper mB、brass 类型数、sturdy 件数；
+- 原版 `create:item_vault` 的 X 来自 Create 服务端配置 `vaultCapacity`；
+- 客户端 `VaultTooltipEvents` 用 Create 的 `ItemDescription.Builder` +
+  `FontHelper.Palette.STANDARD_CREATE` 生成提示，和护目镜等 Create 物品一致：
+  平时显示“按住 Shift 查看描述”，按住 Shift 才展开摘要；
+- 遵守 Create 客户端 `tooltips` 开关；不装 Create 客户端类不会在服务端加载。
+
+**验证**：66 单测、构建绿、自检 PASS；客户端实际 Shift 提示需要进游戏确认。
