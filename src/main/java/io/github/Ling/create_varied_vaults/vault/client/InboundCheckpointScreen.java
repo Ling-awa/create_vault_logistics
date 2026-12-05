@@ -166,6 +166,40 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
     @Override
     protected void renderForeground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderForeground(graphics, mouseX, mouseY, partialTick);
+        if (editing < 0) {
+            int hovered = cardAt(mouseX, mouseY);
+            if (hovered >= 0) {
+                renderCardTooltip(graphics, entries.get(hovered), mouseX, mouseY);
+            }
+        }
+    }
+
+    private int cardAt(double mouseX, double mouseY) {
+        int x = (int) mouseX - (leftPos + 7);
+        int y = (int) mouseY - (topPos + 25);
+        if (x < 0 || x >= 154 || y < 0) {
+            return -1;
+        }
+        int index = y / 20;
+        if (index < 0 || index >= entries.size() || index >= 4 || y % 20 >= 18) {
+            return -1;
+        }
+        return index;
+    }
+
+    private void renderCardTooltip(GuiGraphics graphics, Entry entry, int mouseX, int mouseY) {
+        List<Component> tooltip = new ArrayList<>();
+        tooltip.add(Component.translatable("create_varied_vaults.gui.filter")
+            .withStyle(ChatFormatting.GRAY));
+        if (entry.filter().isEmpty()) {
+            tooltip.add(Component.translatable("create_varied_vaults.gui.filter_none")
+                .withStyle(ChatFormatting.DARK_GRAY));
+        } else {
+            tooltip.addAll(Screen.getTooltipFromItem(minecraft, entry.filter()));
+        }
+        tooltip.add(Component.translatable("create_varied_vaults.gui.parallel_count", entry.maxWorkers())
+            .withStyle(ChatFormatting.GRAY));
+        graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
     }
 
     @Override

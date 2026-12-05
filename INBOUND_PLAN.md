@@ -474,3 +474,13 @@ record SendJob(
 - 服务端应用时保留旧 enabled/maxWorkers 兼容，读取新值；
 - 菜单打开数据也带上 maxWorkers，首次打开即正确。
 - 编辑器标题改用我们自己的语言键，不再显示原始 `gui.stock_ticker.category_editor`。
+
+
+### P5c 卡片悬停提示
+
+- 鼠标悬停地址卡片时显示：
+  - 过滤标题；
+  - 空过滤显示“无过滤”；
+  - 非空过滤直接使用 `Screen.getTooltipFromItem` 的 FilterItem tooltip（与 Create 过滤器显示一致）；
+  - 并行数。
+- 点击区域仍只覆盖卡片左侧，不包含上下箭头。
