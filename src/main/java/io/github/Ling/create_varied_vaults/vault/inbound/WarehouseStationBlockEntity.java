@@ -34,7 +34,6 @@ public class WarehouseStationBlockEntity extends BlockEntity {
     private static final int ADDRESS_MAX = 64;
     private String address = "";
     private UUID frequency;
-    private Direction targetDirection;
     private long version;
 
     public WarehouseStationBlockEntity(BlockPos pos, BlockState state) {
@@ -92,84 +91,39 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         if (level.isClientSide || level.getGameTime() % 20 != 0) {
             return;
         }
-        station.refreshTarget();
         if (!station.address.isBlank()) {
             InboundNetwork.register(station);
         }
     }
 
-    private void refreshTarget() {
-        if (targetDirection != null) {
-            if (isUsableTarget(targetDirection)) {
-                return;
-            }
-            targetDirection = null;
-        }
-        Direction found = findTarget();
-        if (found != null) {
-            targetDirection = found;
-            version++;
-            setChanged();
-        }
+    private BlockPos targetPos() {
+        return worldPosition.relative(WarehouseStationBlock.connectedDirection(getBlockState()));
     }
 
-    private boolean isUsableTarget(Direction direction) {
-        return targetAt(direction) instanceof CapacityProvider || itemHandlerAt(direction) != null;
+    private BlockEntity target() {
+        return level == null ? null : level.getBlockEntity(targetPos());
     }
 
-    private Direction findTarget() {
+    private IItemHandler targetHandler() {
         if (level == null) {
             return null;
         }
-        // First pass: our vaults / any capacity provider.
-        for (Direction direction : Direction.values()) {
-            BlockEntity be = level.getBlockEntity(worldPosition.relative(direction));
-            if (be instanceof CapacityProvider && be != this) {
-                return direction;
-            }
-        }
-        // Second pass: any item handler.
-        for (Direction direction : Direction.values()) {
-            if (itemHandlerAt(direction) != null) {
-                return direction;
-            }
-        }
-        return null;
-    }
-
-    private BlockEntity targetAt(Direction direction) {
-        return level == null ? null : level.getBlockEntity(worldPosition.relative(direction));
-    }
-
-    private IItemHandler itemHandlerAt(Direction direction) {
-        if (level == null) {
-            return null;
-        }
-        BlockPos target = worldPosition.relative(direction);
-        IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, target, direction.getOpposite());
-        if (handler == null) {
-            handler = level.getCapability(Capabilities.ItemHandler.BLOCK, target, null);
-        }
-        return handler;
+        BlockPos target = targetPos();
+        Direction side = WarehouseStationBlock.connectedDirection(getBlockState()).getOpposite();
+        IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, target, side);
+        return handler != null ? handler
+            : level.getCapability(Capabilities.ItemHandler.BLOCK, target, null);
     }
 
     public CapacitySnapshot capacitySnapshot() {
         if (level == null || level.isClientSide) {
             return CapacitySnapshots.empty();
         }
-        if (targetDirection != null) {
-            BlockEntity target = targetAt(targetDirection);
-            if (target instanceof CapacityProvider provider) {
-                return provider.capacitySnapshot();
-            }
+        BlockEntity target = target();
+        if (target instanceof CapacityProvider provider) {
+            return provider.capacitySnapshot();
         }
-        for (Direction direction : Direction.values()) {
-            BlockEntity target = targetAt(direction);
-            if (target instanceof CapacityProvider provider) {
-                return provider.capacitySnapshot();
-            }
-        }
-        IItemHandler handler = targetDirection == null ? null : itemHandlerAt(targetDirection);
+        IItemHandler handler = targetHandler();
         return handler == null ? CapacitySnapshots.empty() : CapacitySnapshots.forItemHandler(handler);
     }
 
@@ -178,19 +132,16 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         if (level == null || level.isClientSide) {
             return stacks;
         }
-        if (targetDirection != null) {
-            BlockEntity target = targetAt(targetDirection);
-            if (target instanceof VaultBlockEntity vault) {
-                VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
-                    ? resolved : vault;
-                for (VaultBlockEntity part : controller.parts()) {
-                    IItemHandler handler = part.getInventoryOfBlock();
-                    appendNonEmpty(handler, stacks);
-                }
-                return stacks;
+        BlockEntity target = target();
+        if (target instanceof VaultBlockEntity vault) {
+            VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
+                ? resolved : vault;
+            for (VaultBlockEntity part : controller.parts()) {
+                appendNonEmpty(part.getInventoryOfBlock(), stacks);
             }
+            return stacks;
         }
-        IItemHandler handler = targetDirection == null ? null : itemHandlerAt(targetDirection);
+        IItemHandler handler = targetHandler();
         if (handler != null) {
             appendNonEmpty(handler, stacks);
         }
@@ -226,9 +177,6 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         if (frequency != null) {
             tag.putUUID("Freq", frequency);
         }
-        if (targetDirection != null) {
-            tag.putString("Target", targetDirection.getName());
-        }
         tag.putLong("Version", version);
     }
 
@@ -237,7 +185,6 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         super.loadAdditional(tag, registries);
         address = tag.getString("Address");
         frequency = tag.hasUUID("Freq") ? tag.getUUID("Freq") : null;
-        targetDirection = tag.contains("Target") ? Direction.byName(tag.getString("Target")) : null;
         version = tag.getLong("Version");
     }
 

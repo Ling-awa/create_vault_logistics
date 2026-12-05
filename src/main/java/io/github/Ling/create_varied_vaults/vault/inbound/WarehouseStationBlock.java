@@ -1,39 +1,56 @@
 package io.github.Ling.create_varied_vaults.vault.inbound;
 
-import java.util.List;
-
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.equipment.clipboard.ClipboardEntry;
 import com.simibubi.create.foundation.block.IBE;
+import com.mojang.serialization.MapCodec;
 
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.EntityBlock;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * 仓库站点：贴在容器/保险库上，发布地址 + 容量。
- *
- * <p>P1 用剪贴板设置地址：手持 Create 剪贴板右键，取第一条非空文本作为地址
- * （可带前导 {@code #}）。正式 GUI 在 P5 接入 AddressEditBox。
+ * 仓库站点：像 Stock Link 一样贴在方块面上，有 floor / ceiling / wall 姿态。
+ * 它读取所贴方块的容量，而不是在周围随便找一个容器。
  */
-public class WarehouseStationBlock extends Block implements IBE<WarehouseStationBlockEntity> {
+public class WarehouseStationBlock extends FaceAttachedHorizontalDirectionalBlock
+    implements IBE<WarehouseStationBlockEntity> {
+
+    private static final VoxelShape SHAPE = Block.box(2, 0, 2, 14, 14, 14);
+    public static final MapCodec<WarehouseStationBlock> CODEC = simpleCodec(WarehouseStationBlock::new);
 
     public WarehouseStationBlock(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    protected MapCodec<? extends FaceAttachedHorizontalDirectionalBlock> codec() {
+        return CODEC;
+    }
+
+    public static Direction connectedDirection(BlockState state) {
+        return getConnectedDirection(state);
     }
 
     @Override
@@ -42,25 +59,50 @@ public class WarehouseStationBlock extends Block implements IBE<WarehouseStation
     }
 
     @Override
-    public net.minecraft.world.level.block.entity.BlockEntityType<? extends WarehouseStationBlockEntity>
-    getBlockEntityType() {
+    public BlockEntityType<? extends WarehouseStationBlockEntity> getBlockEntityType() {
         return AllVaults.WAREHOUSE_STATION_BE.get();
     }
 
     @Override
-    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
-        return new WarehouseStationBlockEntity(pos, state);
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+        builder.add(FACE, FACING);
     }
 
     @Override
-    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state,
-                                                                  BlockEntityType<T> type) {
-        return level.isClientSide ? null
-            : (tickLevel, pos, tickState, blockEntity) -> {
-                if (blockEntity instanceof WarehouseStationBlockEntity station) {
-                    WarehouseStationBlockEntity.tick(tickLevel, pos, tickState, station);
-                }
-            };
+    public BlockState getStateForPlacement(BlockPlaceContext context) {
+        BlockState placed = super.getStateForPlacement(context);
+        if (placed == null) {
+            return null;
+        }
+        // Match Stock Link: ceiling placement faces the player, not away.
+        if (placed.getValue(FACE) == AttachFace.CEILING) {
+            placed = placed.setValue(FACING, placed.getValue(FACING).getOpposite());
+        }
+        return placed;
+    }
+
+    /** 站点必须贴在实心方块上；所贴方块就是它的目标容器。 */
+    @Override
+    public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+        Direction supportDirection = getConnectedDirection(state);
+        BlockPos supportPos = pos.relative(supportDirection);
+        BlockState support = level.getBlockState(supportPos);
+        return !support.isAir()
+            && support.isFaceSturdy(level, supportPos, supportDirection.getOpposite());
+    }
+
+    @Override
+    public BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
+                                  net.minecraft.world.level.LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+        if (direction == getConnectedDirection(state)) {
+            return canSurvive(state, level, pos) ? state : Blocks.AIR.defaultBlockState();
+        }
+        return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
+    }
+
+    @Override
+    public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return SHAPE;
     }
 
     @Override
@@ -111,8 +153,7 @@ public class WarehouseStationBlock extends Block implements IBE<WarehouseStation
         if (!AllBlocks.CLIPBOARD.isIn(stack)) {
             return "";
         }
-        List<List<ClipboardEntry>> pages = ClipboardEntry.readAll(stack);
-        for (List<ClipboardEntry> page : pages) {
+        for (java.util.List<ClipboardEntry> page : ClipboardEntry.readAll(stack)) {
             for (ClipboardEntry entry : page) {
                 if (entry.checked || entry.text == null) {
                     continue;

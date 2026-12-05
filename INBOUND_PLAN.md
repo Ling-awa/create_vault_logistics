@@ -203,9 +203,9 @@ record SendJob(
 ## P1a 仓库站点（最小版本，已完成）
 
 - 新方块 `create_varied_vaults:warehouse_station`（仓库站点），已放入创造页；
-- 自动扫描相邻方块：
-  - 优先 `CapacityProvider`（我们的任意保险库，含整个多方块容量）；
-  - 否则普通 `IItemHandler`（箱子/桶等）；
+- 像 Stock Link 一样**面贴附**，有 floor / ceiling / wall 姿态；
+  - 只读取它**贴着的那一个方块**，不再扫描周围容器；
+  - 优先 `CapacityProvider`（我们的任意保险库，含整个多方块容量），否则普通 `IItemHandler`；
 - 地址：
   - P1 用 Create 剪贴板右键设置：取第一条非空文本，可带前导 `#`；
   - 地址存入 BE NBT，并注册到 `InboundNetwork`（按维度 + 地址去重）；
@@ -263,3 +263,18 @@ record SendJob(
 - 检查站目标固定为第一个相邻物品容器，不能选择。
 
 **验证**：构建绿、76 单测、自检 PASS（创造页 25 格）。
+
+
+---
+
+## P1c 面贴附姿态（已完成）
+
+- `warehouse_station` 改为 `FaceAttachedHorizontalDirectionalBlock`：
+  - 有 `face=floor/ceiling/wall` + `facing` 姿态；
+  - 只支持贴在实心方块面上；目标方块 = 它贴着的方块，不再扫描周围；
+  - 支持方块被拆时站点掉落；
+- blockstate 使用 Stock Link 的 12 种姿态旋转；
+- 物品模型改用 Stock Link 横向模型；
+- 目标容器仍通过该方块的 `CapacityProvider` / `IItemHandler` 读取容量和内容。
+
+**验证**：构建绿、自检 PASS。
