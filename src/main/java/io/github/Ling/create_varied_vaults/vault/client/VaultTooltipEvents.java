@@ -7,6 +7,7 @@ import io.github.Ling.create_varied_vaults.CreateVariedVaults;
 import io.github.Ling.create_varied_vaults.vault.VaultTooltips;
 import io.github.Ling.create_varied_vaults.vault.block.VaultBlock;
 import io.github.Ling.create_varied_vaults.vault.block.VaultBlockItem;
+import io.github.Ling.create_varied_vaults.vault.upgrade.VaultUpgradeKitItem;
 
 import net.createmod.catnip.lang.FontHelper;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -40,6 +41,8 @@ public final class VaultTooltipEvents {
         String summary = null;
         if (stack.getItem() instanceof VaultBlockItem item && item.getBlock() instanceof VaultBlock vault) {
             summary = VaultTooltips.summary(vault.variant());
+        } else if (stack.getItem() instanceof VaultUpgradeKitItem) {
+            summary = VaultTooltips.summaryUpgradeKit();
         } else if (CREATE_ITEM_VAULT.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()))) {
             summary = VaultTooltips.summaryCreateItemVault();
         }

@@ -25,4 +25,9 @@ public final class VaultTooltips {
         return Component.translatable("create_varied_vaults.tooltip.item",
             AllConfigs.server().logistics.vaultCapacity.get()).getString();
     }
+
+    /** 三件升级工具共用一段说明。 */
+    public static String summaryUpgradeKit() {
+        return Component.translatable("create_varied_vaults.tooltip.upgrade_kit").getString();
+    }
 }
