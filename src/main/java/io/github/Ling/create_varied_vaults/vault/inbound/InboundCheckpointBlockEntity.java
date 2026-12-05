@@ -19,6 +19,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -31,15 +32,14 @@ import net.neoforged.neoforge.items.ItemStackHandler;
 import com.simibubi.create.content.logistics.box.PackageItem;
 
 /**
- * 入库检查站：读取相邻中转仓库里的包裹，查询同频率站点，运行 ShipmentPlanner。
- * P2 只打印计划，不生成/发送包裹。
- */
+ * 鍏ュ簱妫€鏌ョ珯锛氳鍙栫浉閭讳腑杞粨搴撻噷鐨勫寘瑁癸紝鏌ヨ鍚岄鐜囩珯鐐癸紝杩愯 ShipmentPlanner銆? * P2 鍙墦鍗拌鍒掞紝涓嶇敓鎴?鍙戦€佸寘瑁广€? */
 public class InboundCheckpointBlockEntity extends BlockEntity {
 
     private UUID frequency;
     private Direction targetDirection;
     private final ReservationLedger reservations = new ReservationLedger();
-    private final Map<String, CheckpointAddressSettings> addressSettings = new LinkedHashMap<>();
+    private final Map<String, CheckpointAddressSettings> addressConfigs = new LinkedHashMap<>();
+    private final List<String> clientStations = new ArrayList<>();
 
     public InboundCheckpointBlockEntity(BlockPos pos, BlockState state) {
         super(AllVaults.INBOUND_CHECKPOINT_BE.get(), pos, state);
@@ -49,17 +49,72 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
         return frequency;
     }
 
-    /** P5 GUI/命令会调用；P4 默认 priority=0、maxWorkers=1、filter 空。 */
+    /** P5 GUI/鍛戒护浼氳皟鐢紱P4 榛樿 priority=0銆乵axWorkers=1銆乫ilter 绌恒€?*/
     public void setAddressSettings(String address, CheckpointAddressSettings settings) {
         if (address == null || address.isBlank() || settings == null) {
             return;
         }
-        addressSettings.put(address, settings);
+        addressConfigs.put(address, settings);
         setChanged();
     }
 
     public CheckpointAddressSettings addressSettings(String address) {
-        return addressSettings.getOrDefault(address, CheckpointAddressSettings.defaults(0));
+        return addressConfigs.getOrDefault(address, CheckpointAddressSettings.defaults(0));
+    }
+
+    /** 瀹㈡埛绔?鏈嶅姟绔兘鑳借锛涙湇鍔＄瀹炴椂浠庣綉缁滃彇锛屽鎴风鐢ㄥ悓姝ヨ繃鏉ョ殑鍦板潃鍒楄〃銆?*/
+    public List<String> addresses() {
+        if (level == null || level.isClientSide) {
+            return List.copyOf(clientStations);
+        }
+        List<String> result = new ArrayList<>();
+        for (WarehouseStationBlockEntity station : InboundNetwork.stations(level, frequency)) {
+            if (!station.address().isBlank()) {
+                result.add(station.address());
+            }
+        }
+        result.sort(Comparator.comparingInt(this::orderOf).thenComparing(String::compareTo));
+        return result;
+    }
+
+    private int orderOf(String address) {
+        CheckpointAddressSettings settings = addressConfigs.get(address);
+        return settings == null ? Integer.MAX_VALUE : settings.order();
+    }
+
+    public void moveAddress(String address, int delta) {
+        List<String> ordered = new ArrayList<>(addresses());
+        int index = ordered.indexOf(address);
+        if (index < 0) {
+            return;
+        }
+        int next = Math.max(0, Math.min(ordered.size() - 1, index + delta));
+        if (next == index) {
+            return;
+        }
+        ordered.remove(index);
+        ordered.add(next, address);
+        for (int i = 0; i < ordered.size(); i++) {
+            String current = ordered.get(i);
+            CheckpointAddressSettings old = addressSettings(current);
+            addressConfigs.put(current,
+                new CheckpointAddressSettings(old.priority(), old.maxWorkers(), old.filter(), old.enabled(), i));
+        }
+        sync();
+    }
+
+    public void setFilter(String address, ItemStack filter) {
+        CheckpointAddressSettings old = addressSettings(address);
+        addressConfigs.put(address, new CheckpointAddressSettings(
+            old.priority(), old.maxWorkers(), filter, old.enabled(), old.order()));
+        sync();
+    }
+
+    public void sync() {
+        setChanged();
+        if (level != null) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        }
     }
 
     private IItemHandler targetHandler() {
@@ -94,7 +149,7 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
             : level.getCapability(Capabilities.ItemHandler.BLOCK, target, null);
     }
 
-    /** 读取每个包裹的内容并展平；不消耗包裹。 */
+    /** 璇诲彇姣忎釜鍖呰９鐨勫唴瀹瑰苟灞曞钩锛涗笉娑堣€楀寘瑁广€?*/
     public List<ItemStack> readIncoming() {
         List<ItemStack> incoming = new ArrayList<>();
         IItemHandler handler = targetHandler();
@@ -144,9 +199,7 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
     }
 
     /**
-     * P3 最小发货：只有在所有物品都能分配、且所有发送端口都有空位时才执行。
-     * 真正的容量预留/并行调度留给 P4。
-     */
+     * P3 鏈€灏忓彂璐э細鍙湁鍦ㄦ墍鏈夌墿鍝侀兘鑳藉垎閰嶃€佷笖鎵€鏈夊彂閫佺鍙ｉ兘鏈夌┖浣嶆椂鎵嶆墽琛屻€?     * 鐪熸鐨勫閲忛鐣?骞惰璋冨害鐣欑粰 P4銆?     */
     public void dispatch(Player player) {
         if (level == null || level.isClientSide) {
             return;
@@ -178,7 +231,7 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
             return;
         }
 
-        // P4: 先为所有包裹预留容量，再允许抽源包裹/入队。
+        // P4: 鍏堜负鎵€鏈夊寘瑁归鐣欏閲忥紝鍐嶅厑璁告娊婧愬寘瑁?鍏ラ槦銆
         long now = level.getGameTime();
         reservations.releaseExpired(now);
         List<Long> reservationIds = new ArrayList<>();
@@ -189,8 +242,7 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
             }
         }
 
-        // 每个地址最多分配 settings.maxWorkers 个发送端口；已有同地址工作的端口优先。
-        // 关键：端口在整个调度批次内不能同时分配给两个地址，否则第二个地址会 enqueue 失败。
+        // 姣忎釜鍦板潃鏈€澶氬垎閰?settings.maxWorkers 涓彂閫佺鍙ｏ紱宸叉湁鍚屽湴鍧€宸ヤ綔鐨勭鍙ｄ紭鍏堛€?        // 鍏抽敭锛氱鍙ｅ湪鏁翠釜璋冨害鎵规鍐呬笉鑳藉悓鏃跺垎閰嶇粰涓や釜鍦板潃锛屽惁鍒欑浜屼釜鍦板潃浼?enqueue 澶辫触銆
         Map<String, List<SendPortBlockEntity>> portsByAddress = new HashMap<>();
         Set<SendPortBlockEntity> usedPorts = new HashSet<>();
         for (String address : plan.packagesByAddress().keySet()) {
@@ -304,7 +356,7 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
             if (address.isBlank() || station.isRemoved()) {
                 continue;
             }
-            CheckpointAddressSettings settings = addressSettings.get(address);
+            CheckpointAddressSettings settings = addressConfigs.get(address);
             if (settings != null && !settings.enabled()) {
                 continue;
             }
@@ -330,6 +382,26 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
     }
 
     @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        CompoundTag tag = saveWithoutMetadata(registries);
+        if (level != null && !level.isClientSide) {
+            ListTag stationTag = new ListTag();
+            for (String address : addresses()) {
+                CompoundTag entry = new CompoundTag();
+                entry.putString("Address", address);
+                stationTag.add(entry);
+            }
+            tag.put("ClientStations", stationTag);
+        }
+        return tag;
+    }
+
+    @Override
+    public ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         if (frequency != null) {
@@ -339,7 +411,7 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
             tag.putString("Target", targetDirection.getName());
         }
         ListTag settingsTag = new ListTag();
-        for (Map.Entry<String, CheckpointAddressSettings> entry : addressSettings.entrySet()) {
+        for (Map.Entry<String, CheckpointAddressSettings> entry : addressConfigs.entrySet()) {
             CompoundTag settings = new CompoundTag();
             settings.putString("Address", entry.getKey());
             settings.putInt("Priority", entry.getValue().priority());
@@ -357,7 +429,8 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
         super.loadAdditional(tag, registries);
         frequency = tag.hasUUID("Freq") ? tag.getUUID("Freq") : null;
         targetDirection = tag.contains("Target") ? Direction.byName(tag.getString("Target")) : null;
-        addressSettings.clear();
+        addressConfigs.clear();
+        clientStations.clear();
         ListTag settingsTag = tag.getList("AddressSettings", Tag.TAG_COMPOUND);
         for (int i = 0; i < settingsTag.size(); i++) {
             CompoundTag settings = settingsTag.getCompound(i);
@@ -365,7 +438,7 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
             if (address.isBlank()) {
                 continue;
             }
-            addressSettings.put(address, new CheckpointAddressSettings(
+            addressConfigs.put(address, new CheckpointAddressSettings(
                 settings.getInt("Priority"),
                 Math.max(1, settings.getInt("MaxWorkers")),
                 ItemStack.parseOptional(registries, settings.getCompound("Filter")),
@@ -373,5 +446,14 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
                 settings.getInt("Order")
             ));
         }
+        ListTag stationTag = tag.getList("ClientStations", Tag.TAG_COMPOUND);
+        for (int i = 0; i < stationTag.size(); i++) {
+            String address = stationTag.getCompound(i).getString("Address");
+            if (!address.isBlank()) {
+                clientStations.add(address);
+            }
+        }
     }
 }
+
+

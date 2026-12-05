@@ -31,6 +31,7 @@
   "create_varied_vaults.checkpoint.send_failed": "发送失败，源包裹已保留",
   "create_varied_vaults.checkpoint.sent": "已向物流网络发送 %s 个包裹",
   "create_varied_vaults.checkpoint.unassigned": "未分配堆叠：%s",
+  "create_varied_vaults.gui.checkpoint_filter": "该仓库的过滤",
   "create_varied_vaults.send_port.no_frequency": "请先在物流网络上绑定频率，再放置发送端口",
   "create_varied_vaults.station.address_duplicate": "地址 %s 已被其他站点使用",
   "create_varied_vaults.station.address_set": "站点地址已设为 %s",

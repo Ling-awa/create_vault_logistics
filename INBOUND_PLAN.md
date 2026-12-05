@@ -422,3 +422,30 @@ record SendJob(
 - 修复：整个调度批次维护 `Set<SendPortBlockEntity> usedPorts`，
   一个端口只能分配给一个地址批次；不同地址会选不同端口并行。
 - 这是 P4 maxWorkers/多地址并行的回归修复。
+
+
+---
+
+## P5a 仓储分类 UI（已开始并接通）
+
+- 检查站：
+  - 复用 `STOCK_KEEPER_CATEGORY_*` 贴图；
+  - 地址卡片列表，顺序即优先级；
+  - 上/下移动；
+  - 点击卡片进入过滤编辑叠层（FilterItem 槽 + 只读地址）；
+  - 没有新建/删除；
+  - 关闭时把过滤和顺序保存到检查站。
+- 仓库站点：
+  - 同一套编辑叠层风格；
+  - 站点物品图标 + 可编辑地址 EditBox；
+  - 关闭时保存地址。
+- 菜单/界面：
+  - 注册 `INBOUND_CHECKPOINT_MENU` / `WAREHOUSE_STATION_MENU`；
+  - 检查站右键打开配置；潜行右键仍执行发货；
+  - 站点空手右键打开地址编辑；
+  - 配置通过 `InboundConfigNetwork` 保存；
+  - BE 通过 update tag 同步地址列表/设置到客户端。
+- 删除 X 不绘制（裁剪 entry 贴图右侧），新建行不绘制。
+- `maxWorkers` 仍默认 1，未暴露到本次 UI。
+
+**验证**：构建绿、79 单测、服务端自检 PASS；客户端启动无 UI 注册异常。

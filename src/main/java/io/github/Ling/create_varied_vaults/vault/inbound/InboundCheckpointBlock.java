@@ -52,7 +52,7 @@ public class InboundCheckpointBlock extends Block implements IBE<InboundCheckpoi
             if (player.isShiftKeyDown()) {
                 checkpoint.dispatch(player);
             } else {
-                checkpoint.printPlan(player);
+                InboundMenus.openCheckpoint(player, checkpoint);
             }
         }
         return InteractionResult.SUCCESS;

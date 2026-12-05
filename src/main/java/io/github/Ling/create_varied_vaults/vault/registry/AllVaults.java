@@ -13,6 +13,8 @@ import io.github.Ling.create_varied_vaults.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlock;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockItem;
+import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointMenu;
+import io.github.Ling.create_varied_vaults.vault.inbound.InboundStationMenu;
 import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlock;
 import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlockItem;
@@ -22,6 +24,7 @@ import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockIt
 import io.github.Ling.create_varied_vaults.vault.item.MissingItem;
 
 import net.minecraft.core.registries.Registries;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.SoundType;
@@ -29,6 +32,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -50,6 +54,17 @@ public final class AllVaults {
         "missing_item", properties -> new MissingItem(properties.stacksTo(64)));
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITY_TYPES =
         DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, CreateVariedVaults.MODID);
+    public static final DeferredRegister<MenuType<?>> MENUS =
+        DeferredRegister.create(Registries.MENU, CreateVariedVaults.MODID);
+
+    public static final DeferredHolder<MenuType<?>, MenuType<InboundCheckpointMenu>> INBOUND_CHECKPOINT_MENU =
+        MENUS.register("inbound_checkpoint", () -> IMenuTypeExtension.create(
+            (id, inventory, data) -> new InboundCheckpointMenu(
+                AllVaults.INBOUND_CHECKPOINT_MENU.get(), id, inventory, data)));
+    public static final DeferredHolder<MenuType<?>, MenuType<InboundStationMenu>> WAREHOUSE_STATION_MENU =
+        MENUS.register("warehouse_station", () -> IMenuTypeExtension.create(
+            (id, inventory, data) -> new InboundStationMenu(
+                AllVaults.WAREHOUSE_STATION_MENU.get(), id, inventory, data)));
 
     /** 入库仓库站点：贴容器/保险库，发布地址与容量。 */
     public static final DeferredBlock<WarehouseStationBlock> WAREHOUSE_STATION = BLOCKS.register(
@@ -111,6 +126,7 @@ public final class AllVaults {
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
         BLOCK_ENTITY_TYPES.register(modEventBus);
+        MENUS.register(modEventBus);
     }
 
     /** 变体 → 方块实体类型（联通、能力、自检都走这里）。 */

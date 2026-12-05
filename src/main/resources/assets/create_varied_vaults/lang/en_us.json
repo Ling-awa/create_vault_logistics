@@ -31,6 +31,7 @@
   "create_varied_vaults.checkpoint.send_failed": "Sending failed; source packages were kept",
   "create_varied_vaults.checkpoint.sent": "Sent %s packages to the logistics network",
   "create_varied_vaults.checkpoint.unassigned": "Unassigned stacks: %s",
+  "create_varied_vaults.gui.checkpoint_filter": "Filter for this warehouse",
   "create_varied_vaults.send_port.no_frequency": "Tune this send port to a logistics network before placing it",
   "create_varied_vaults.station.address_duplicate": "Address %s is already used by another station",
   "create_varied_vaults.station.address_set": "Station address set to %s",

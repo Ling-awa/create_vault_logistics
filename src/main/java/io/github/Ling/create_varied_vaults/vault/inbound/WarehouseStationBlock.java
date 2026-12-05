@@ -133,7 +133,7 @@ public class WarehouseStationBlock extends FaceAttachedHorizontalDirectionalBloc
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
                                                BlockHitResult hitResult) {
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof WarehouseStationBlockEntity station) {
-            showCurrentAddress(player, station);
+            InboundMenus.openStation(player, station);
         }
         return InteractionResult.SUCCESS;
     }

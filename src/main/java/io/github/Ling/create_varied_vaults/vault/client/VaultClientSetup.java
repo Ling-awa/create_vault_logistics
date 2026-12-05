@@ -23,6 +23,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
+import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 
 /**
  * 客户端：给每个变体的**所有方块状态模型**套上连接纹理包装器。
@@ -52,6 +53,12 @@ public final class VaultClientSetup {
      * Create 的 Packager / Stock Ticker 都在 Registrate 里做了 addLayer(cutoutMipped)。
      * 不注册的话透明像素会被 solid 渲染成黑色。
      */
+    @SubscribeEvent
+    static void registerScreens(RegisterMenuScreensEvent event) {
+        event.register(AllVaults.INBOUND_CHECKPOINT_MENU.get(), InboundCheckpointScreen::new);
+        event.register(AllVaults.WAREHOUSE_STATION_MENU.get(), InboundStationScreen::new);
+    }
+
     @SubscribeEvent
     static void registerBlockRenderLayers(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {

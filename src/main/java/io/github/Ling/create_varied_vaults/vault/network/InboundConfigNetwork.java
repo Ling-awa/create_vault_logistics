@@ -1,0 +1,119 @@
+package io.github.Ling.create_varied_vaults.vault.network;
+
+import io.github.Ling.create_varied_vaults.CreateVariedVaults;
+import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.inbound.CheckpointAddressSettings;
+import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+
+/** 检查站/站点 UI 的保存包。 */
+@EventBusSubscriber(modid = CreateVariedVaults.MODID)
+public final class InboundConfigNetwork {
+
+    private static final double MAX_DISTANCE_SQR = 8 * 8;
+
+    private InboundConfigNetwork() {
+    }
+
+    @SubscribeEvent
+    static void register(RegisterPayloadHandlersEvent event) {
+        PayloadRegistrar registrar = event.registrar("1");
+        registrar.playToServer(CheckpointConfigPayload.TYPE, CheckpointConfigPayload.STREAM_CODEC,
+            InboundConfigNetwork::handleCheckpoint);
+        registrar.playToServer(StationAddressPayload.TYPE, StationAddressPayload.STREAM_CODEC,
+            InboundConfigNetwork::handleStation);
+    }
+
+    private static void handleCheckpoint(CheckpointConfigPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            ServerLevel level = player.serverLevel();
+            if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(payload.pos())) > MAX_DISTANCE_SQR) {
+                return;
+            }
+            if (!(level.getBlockEntity(payload.pos()) instanceof InboundCheckpointBlockEntity checkpoint)) {
+                return;
+            }
+            ListTag list = payload.config().getList("Addresses", Tag.TAG_COMPOUND);
+            for (int i = 0; i < list.size(); i++) {
+                CompoundTag entry = list.getCompound(i);
+                String address = entry.getString("Address");
+                if (address.isBlank()) {
+                    continue;
+                }
+                CheckpointAddressSettings old = checkpoint.addressSettings(address);
+                ItemStack filter = ItemStack.parseOptional(level.registryAccess(), entry.getCompound("Filter"));
+                checkpoint.setAddressSettings(address, new CheckpointAddressSettings(
+                    0, old.maxWorkers(), filter, old.enabled(), entry.getInt("Order")));
+            }
+            checkpoint.sync();
+        });
+    }
+
+    private static void handleStation(StationAddressPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            ServerLevel level = player.serverLevel();
+            if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(payload.pos())) > MAX_DISTANCE_SQR) {
+                return;
+            }
+            if (!(level.getBlockEntity(payload.pos()) instanceof WarehouseStationBlockEntity station)) {
+                return;
+            }
+            station.setAddress(payload.address());
+        });
+    }
+
+    public record CheckpointConfigPayload(BlockPos pos, CompoundTag config) implements CustomPacketPayload {
+        public static final Type<CheckpointConfigPayload> TYPE =
+            new Type<>(CreateVariedVaults.asResource("inbound_checkpoint_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, CheckpointConfigPayload> STREAM_CODEC =
+            StreamCodec.composite(
+                BlockPos.STREAM_CODEC, CheckpointConfigPayload::pos,
+                ByteBufCodecs.COMPOUND_TAG, CheckpointConfigPayload::config,
+                CheckpointConfigPayload::new
+            );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record StationAddressPayload(BlockPos pos, String address) implements CustomPacketPayload {
+        public static final Type<StationAddressPayload> TYPE =
+            new Type<>(CreateVariedVaults.asResource("warehouse_station_address"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, StationAddressPayload> STREAM_CODEC =
+            StreamCodec.composite(
+                BlockPos.STREAM_CODEC, StationAddressPayload::pos,
+                ByteBufCodecs.STRING_UTF8, StationAddressPayload::address,
+                StationAddressPayload::new
+            );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+}
