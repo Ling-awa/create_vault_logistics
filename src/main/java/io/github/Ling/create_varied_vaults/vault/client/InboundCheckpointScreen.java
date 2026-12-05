@@ -240,9 +240,15 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (editing >= 0 && (keyCode == 256 || keyCode == 257)) {
-            stopEditing();
-            return true;
+        if (editing >= 0) {
+            boolean escape = keyCode == 256;
+            boolean enter = keyCode == 257;
+            boolean inventoryKey = minecraft.options.keyInventory.isActiveAndMatches(
+                com.mojang.blaze3d.platform.InputConstants.getKey(keyCode, scanCode));
+            if (escape || enter || inventoryKey) {
+                stopEditing();
+                return true;
+            }
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
