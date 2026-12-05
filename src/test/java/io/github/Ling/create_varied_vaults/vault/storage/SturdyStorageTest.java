@@ -4,7 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -101,6 +105,66 @@ class SturdyStorageTest {
         assertEquals(64, loaded.usedUnits());
         assertTrue(insertAcross(loaded, new ItemStack(Items.COBBLESTONE, 1)).getCount() == 1,
             "读进来的记录已经占满额度");
+    }
+
+    @Test
+    void deduplicatesIdenticalComplexStacksOnDisk() {
+        HolderLookup.Provider registries = StorageTestSupport.registries();
+        SturdyStorage storage = new SturdyStorage(BUDGET);
+        ItemStack namedSword = new ItemStack(Items.DIAMOND_SWORD);
+        namedSword.set(DataComponents.CUSTOM_NAME, Component.literal("same sturdy stack"));
+        for (int slot = 0; slot < 100; slot++) {
+            assertTrue(storage.insertItem(slot, namedSword.copy(), false).isEmpty());
+        }
+        assertEquals(100, storage.usedUnits());
+
+        CompoundTag payload = storage.save(registries);
+        ListTag entries = payload.getList("Entries", Tag.TAG_COMPOUND);
+        assertEquals(1, entries.size(), "100 份相同 components 的物品应该只写一条 NBT");
+        assertEquals(100, entries.getCompound(0).getInt("Count"));
+
+        SturdyStorage loaded = new SturdyStorage(BUDGET);
+        loaded.load(payload, registries);
+        assertEquals(100, loaded.usedUnits());
+        assertEquals(100, count(loaded, Items.DIAMOND_SWORD),
+            "读回后应该仍然有 100 把，而不是一条 Count=100 被当成一份");
+    }
+
+    @Test
+    void differentComponentsStaySeparate() {
+        HolderLookup.Provider registries = StorageTestSupport.registries();
+        SturdyStorage storage = new SturdyStorage(BUDGET);
+        ItemStack first = new ItemStack(Items.DIAMOND_SWORD);
+        first.set(DataComponents.CUSTOM_NAME, Component.literal("first"));
+        ItemStack second = new ItemStack(Items.DIAMOND_SWORD);
+        second.set(DataComponents.CUSTOM_NAME, Component.literal("second"));
+        assertTrue(storage.insertItem(0, first, false).isEmpty());
+        assertTrue(storage.insertItem(1, second, false).isEmpty());
+
+        CompoundTag payload = storage.save(registries);
+        assertEquals(2, payload.getList("Entries", Tag.TAG_COMPOUND).size(),
+            "components 不同的物品不能合并成同一条");
+        SturdyStorage loaded = new SturdyStorage(BUDGET);
+        loaded.load(payload, registries);
+        assertEquals(2, loaded.usedUnits());
+        assertEquals(2, count(loaded, Items.DIAMOND_SWORD));
+    }
+
+    @Test
+    void legacySlotPayloadStillLoads() {
+        HolderLookup.Provider registries = StorageTestSupport.registries();
+        CompoundTag legacy = new CompoundTag();
+        legacy.putInt("Size", BUDGET);
+        ListTag items = new ListTag();
+        CompoundTag entry = new CompoundTag();
+        entry.putInt("Slot", 3);
+        items.add(new ItemStack(Items.COBBLESTONE, 64).save(registries, entry));
+        legacy.put("Items", items);
+
+        SturdyStorage loaded = new SturdyStorage(BUDGET);
+        loaded.load(legacy, registries);
+        assertEquals(64, loaded.usedUnits(), legacy.toString());
+        assertEquals(64, count(loaded, Items.COBBLESTONE));
     }
 
     // ------------------------------------------------------------------ helpers

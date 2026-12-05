@@ -1,4 +1,4 @@
-# Create: Varied Vaults —— 实施方案 v1.33
+# Create: Varied Vaults —— 实施方案 v1.34
 
 > 状态：**P0–P3 已完成；P4 已完成；P5 起步**——19 个变体 + 侧车存储 + 自有创造页 + 坚固板计件额度
 > + 黄铜类型表（真实数量）+ 铜流体槽（最小优先抽取、同种合并显示）+ 打包机卸货处理器 + 22 条配方与解锁进度
@@ -2341,3 +2341,29 @@ plot 区块不可确认 → `EMPTY_DUPLICATE`，是第二层风险。
 | 禁止搬运的公开开关 | `api/contraption/ContraptionMovementSetting.java` | 37 |
 | Create 的创造页 | `AllCreativeModeTabs.java` | 64, 72 |
 | 创造页排序实现（含 `withTabsBefore` 语义） | NeoForge `common/CreativeModeTabRegistry.java` | 191-223 |
+
+
+---
+
+## 12. v1.34 坚固板存档去重（2026-12-05）
+
+**问题**：坚固板是"只数件数、不看类型"的存储，旧实现用 2,000 个槽位的 `ItemStackHandler` 保存；
+2,000 本**相同**的复杂 NBT 书会占 2,000 个槽、写成 2,000 份完整 NBT，文件巨大。
+
+**实现**（`SturdyStorage`）：
+
+- 运行时仍是普通槽位视图，保证 Create 管道/打包机的 `IItemHandler` 语义不变；
+- 存档时按 `ItemStack.isSameItemSameComponents` 聚合为 `Entries: [{Item, Count}]`，
+  相同 item+components 只写一份 NBT；
+- 读档时按 `getMaxStackSize()` 重新展开到槽位；旧 `Items[{Slot, Item}]` 格式仍可读；
+- 掉落也先聚合再 `dropStack`，相同的 2,000 本书不会变成 2,000 个实体；
+- 不同 components 的物品绝不合并（单测覆盖）。
+
+**结果**：
+
+- 2,000 本相同复杂书：旧格式 2,000 份 NBT → 新格式 1 份 + Count=2000；
+- 2,000 件**不同**复杂物品：仍要 2,000 份 NBT，这是 AE2 Omni Cells 也没有绕开的字节数；
+- 单测 50 条、自检 PASS。
+
+**未做**：运行时 map + 虚拟槽位（只省内存/类型数，不减少唯一 NBT，风险大于收益）；
+若以后要省 2,000 个槽位引用，可在此基础上再做。
