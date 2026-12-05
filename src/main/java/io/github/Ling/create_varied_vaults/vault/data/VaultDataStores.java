@@ -72,6 +72,8 @@ public final class VaultDataStores {
 
     /** 把所有脏记录落盘（普通记录 + 创造快照）；返回本次真正写出去的条数。 */
     public static int flushAll() {
+        // 模板表必须先于引用它的记录落盘，否则崩溃/重载后记录会指向不存在的模板。
+        int templates = VaultTemplateStores.flushAll();
         int written = 0;
         for (VaultDataStore store : STORES.values()) {
             written += store.flush();
@@ -79,13 +81,14 @@ public final class VaultDataStores {
         for (VaultDataStore store : CREATIVE_STORES.values()) {
             written += store.flush();
         }
-        return written;
+        return templates + written;
     }
 
     /** 服务器停止时清掉内存引用（磁盘上是持久数据，不需要也不应该在这里删）。 */
     public static void onServerStopped() {
         STORES.clear();
         CREATIVE_STORES.clear();
+        VaultTemplateStores.onServerStopped();
     }
 
     private static Path rootFor(Level level) {

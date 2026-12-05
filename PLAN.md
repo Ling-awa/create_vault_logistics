@@ -1,4 +1,4 @@
-# Create: Varied Vaults —— 实施方案 v1.34
+# Create: Varied Vaults —— 实施方案 v1.35
 
 > 状态：**P0–P3 已完成；P4 已完成；P5 起步**——19 个变体 + 侧车存储 + 自有创造页 + 坚固板计件额度
 > + 黄铜类型表（真实数量）+ 铜流体槽（最小优先抽取、同种合并显示）+ 打包机卸货处理器 + 22 条配方与解锁进度
@@ -2367,3 +2367,43 @@ plot 区块不可确认 → `EMPTY_DUPLICATE`，是第二层风险。
 
 **未做**：运行时 map + 虚拟槽位（只省内存/类型数，不减少唯一 NBT，风险大于收益）；
 若以后要省 2,000 个槽位引用，可在此基础上再做。
+
+
+---
+
+## 13. v1.35 每个 controller 的物品模板表（2026-12-05）
+
+**范围**：只做每个多方块 controller 一张模板表，不做全存档全局表。
+
+**数据**：
+
+- `world/data/create_varied_vaults/templates/<controller-record-uuid>.dat`
+- 同名 `.dat.bak` 是上一代备份；
+- 记录 payload 不再内联同一份 Item NBT，而是
+  `{TemplateTable: uuid, Templates: [{Template: id, Count: n}]}`；
+- 表里 `Templates: [{Id, Item}]` 每个唯一 `item+components` 一份。
+
+**写入/恢复**：
+
+1. `VaultBlockEntity.persistContents()` 在 flush 时把 sturdy 的 `Entries` 交给 controller 表
+   `intern`，同一份复杂 NBT 只进表一次；
+2. `VaultDataStores.flushAll()` 先 flush 模板表，再 flush 引用它的记录；
+3. 表文件原子写：`.dat.tmp` → 旧 `.dat` 复制成 `.dat.bak` → 原子替换；
+4. 读取时当前 `.dat` 损坏就回退 `.dat.bak`；从备份恢复的表会重新写回当前文件，
+   且不会用损坏内容覆盖 `.bak`；
+5. 找不到模板时保留 `Template` 引用并告警，不静默删除记录。
+
+**查找成本**：`intern` 用哈希桶 + `isSameItemAndComponents` 精确比较，O(1) 平均；
+分配发生在 flush 的唯一物品上，不在 `insertItem` 的每件物品上。
+
+**自检/单测**：
+
+- 55 条单测：模板去重、不同 components 不合并、表 save/load、encode/decode、损坏回退 `.bak`；
+- 端到端自检断言记录确实被模板编码、表文件存在、第二次新增模板后 `.bak` 存在；PASS。
+
+**未做/边界**：
+
+- 模板表没有自动 GC：controller 升级/拆分会留下旧表，后续需要 `/variedvaults` 扫描或手动清理；
+- 只保留一代 `.bak`；最新一代模板若在写当前文件后、下一次备份前损坏，仍可能丢失引用；
+- 跨维度表目录是全局的（controller UUID 全局唯一），但记录仍按维度存放；
+- 全局（跨 controller）模板表未做。

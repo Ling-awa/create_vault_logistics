@@ -12,15 +12,18 @@ import com.simibubi.create.foundation.ICapabilityProvider;
 import com.simibubi.create.foundation.blockEntity.behaviour.inventory.VersionedInventoryWrapper;
 import com.simibubi.create.foundation.utility.SameSizeCombinedInvWrapper;
 
+import io.github.Ling.create_varied_vaults.CreateVariedVaults;
 import io.github.Ling.create_varied_vaults.vault.VaultDrops;
 import io.github.Ling.create_varied_vaults.vault.VaultVariant;
 import io.github.Ling.create_varied_vaults.vault.block.VaultBlock;
 import io.github.Ling.create_varied_vaults.vault.compat.VaultSubLevelCompat;
+import io.github.Ling.create_varied_vaults.vault.data.ItemTemplateTable;
 import io.github.Ling.create_varied_vaults.vault.data.VaultDataStore;
 import io.github.Ling.create_varied_vaults.vault.data.VaultDataStores;
 import io.github.Ling.create_varied_vaults.vault.data.VaultKind;
 import io.github.Ling.create_varied_vaults.vault.data.VaultOwner;
 import io.github.Ling.create_varied_vaults.vault.data.VaultRecord;
+import io.github.Ling.create_varied_vaults.vault.data.VaultTemplateStores;
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 import io.github.Ling.create_varied_vaults.vault.storage.CombinedFluidVaultHandler;
 import io.github.Ling.create_varied_vaults.vault.storage.VaultStorage;
@@ -76,6 +79,8 @@ public class VaultBlockEntity extends ItemVaultBlockEntity {
 
     private UUID vaultId;
     private UUID subLevelId;
+    /** 该记录当前引用的 controller 模板表；旧记录/非坚固板为 null。 */
+    private UUID templateTableId;
     private boolean pendingSnapshot;
 
     /** 拆方块时是否掉落方块物品本身。创造模式破坏不掉（与原版一致），只掉内容物。 */
@@ -285,8 +290,20 @@ public class VaultBlockEntity extends ItemVaultBlockEntity {
         }
         loading = true;
         try {
+            CompoundTag actual = payload;
+            templateTableId = null;
+            if (variant.kind() == VaultKind.STURDY
+                && payload.contains(ItemTemplateTable.TAG_TABLE, net.minecraft.nbt.Tag.TAG_INT_ARRAY)) {
+                templateTableId = payload.getUUID(ItemTemplateTable.TAG_TABLE);
+                actual = VaultTemplateStores.of(level).decode(payload);
+                if (actual == payload) {
+                    CreateVariedVaults.LOGGER.warn(
+                        "[vv] sturdy vault at {} references missing template table {}; contents stay unresolved",
+                        worldPosition, templateTableId);
+                }
+            }
             // 槽位数/种类数/额度的权威值来自变体，不是 NBT 里的旧 Size（PLAN §7.5）。
-            storage.load(payload, level.registryAccess());
+            storage.load(actual, level.registryAccess());
         } finally {
             loading = false;
         }
@@ -301,7 +318,20 @@ public class VaultBlockEntity extends ItemVaultBlockEntity {
         if (record == null) {
             return;
         }
-        store.put(record.withPayload(storage.save(level.registryAccess())));
+
+        CompoundTag payload = storage.save(level.registryAccess());
+        if (variant.kind() == VaultKind.STURDY) {
+            UUID tableId = templateTableId;
+            if (getControllerBE() instanceof VaultBlockEntity controller && controller.getVaultId() != null) {
+                tableId = controller.getVaultId();
+            }
+            if (tableId != null) {
+                ItemTemplateTable table = VaultTemplateStores.of(level).getOrCreate(tableId);
+                payload = table.encode(payload, level.registryAccess());
+                templateTableId = tableId;
+            }
+        }
+        store.put(record.withPayload(payload));
     }
 
     private VaultOwner owner() {

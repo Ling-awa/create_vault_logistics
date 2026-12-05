@@ -13,6 +13,7 @@ import io.github.Ling.create_varied_vaults.vault.data.VaultDataStores;
 import io.github.Ling.create_varied_vaults.vault.data.VaultKind;
 import io.github.Ling.create_varied_vaults.vault.data.VaultOwner;
 import io.github.Ling.create_varied_vaults.vault.data.VaultRecord;
+import io.github.Ling.create_varied_vaults.vault.data.VaultTemplateStores;
 import io.github.Ling.create_varied_vaults.vault.data.VaultTier;
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 import io.github.Ling.create_varied_vaults.vault.storage.VaultStorage;
@@ -176,6 +177,7 @@ public class VaultUpgradeKitItem extends Item {
                 plans.add(new Plan(pos, be.getBlockState(), oldId, oldPayload, vanilla, record.uuid()));
             }
             // 新记录先落盘，再换方块；进程在换块中途被杀时最多多几条孤儿记录，不会丢内容。
+            VaultTemplateStores.of(level).flush();
             store.flush();
 
             VaultUpgradeGuard.begin(positions);
@@ -193,6 +195,7 @@ public class VaultUpgradeKitItem extends Item {
                     store.delete(plan.oldRecordId());
                 }
             }
+            VaultTemplateStores.of(level).flush();
             store.flush();
         } catch (Throwable failure) {
             rollback(level, store, plans, registries);
@@ -246,6 +249,7 @@ public class VaultUpgradeKitItem extends Item {
             }
             store.delete(plan.newRecordId());
         }
+        VaultTemplateStores.of(level).flush();
         store.flush();
         CreateVariedVaults.LOGGER.warn("[vv] upgrade rolled back; old records were kept");
     }

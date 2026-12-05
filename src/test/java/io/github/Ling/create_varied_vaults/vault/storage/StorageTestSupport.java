@@ -9,14 +9,14 @@ import net.minecraft.server.Bootstrap;
  * 单测的最小环境：把原版注册表 bootstrap 起来，才能 new {@code ItemStack(Items.X)}、才能走
  * {@code ItemStack.save} 的 codec。只做一次（注册表是全局的）。
  */
-final class StorageTestSupport {
+public final class StorageTestSupport {
 
     private static HolderLookup.Provider registries;
 
     private StorageTestSupport() {
     }
 
-    static HolderLookup.Provider registries() {
+    public static HolderLookup.Provider registries() {
         if (registries == null) {
             Bootstrap.bootStrap();
             registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);

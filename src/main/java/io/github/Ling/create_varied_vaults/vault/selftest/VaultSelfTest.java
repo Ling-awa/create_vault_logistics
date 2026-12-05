@@ -736,8 +736,25 @@ public final class VaultSelfTest {
         if (record == null || record.slots() != 1200) {
             return fail("sturdy record is missing or has the wrong capacity");
         }
+        if (!record.payload().contains(
+                io.github.Ling.create_varied_vaults.vault.data.ItemTemplateTable.TAG_TABLE,
+                net.minecraft.nbt.Tag.TAG_INT_ARRAY)
+            || !record.payload().contains(
+                io.github.Ling.create_varied_vaults.vault.data.ItemTemplateTable.TAG_TEMPLATES,
+                net.minecraft.nbt.Tag.TAG_LIST)
+            || record.payload().contains("Entries")) {
+            return fail("sturdy record was not encoded against a controller template table");
+        }
+        UUID tableId = record.payload().getUUID(
+            io.github.Ling.create_varied_vaults.vault.data.ItemTemplateTable.TAG_TABLE);
+        java.nio.file.Path tableFile = io.github.Ling.create_varied_vaults.vault.data.VaultTemplateStores
+            .of(level).root().resolve(tableId + ".dat");
+        if (!java.nio.file.Files.isRegularFile(tableFile)) {
+            return fail("sturdy template table file is missing: " + tableFile);
+        }
         SturdyStorage reloaded = new SturdyStorage(1200);
-        reloaded.load(record.payload(), level.registryAccess());
+        reloaded.load(io.github.Ling.create_varied_vaults.vault.data.VaultTemplateStores.of(level)
+            .decode(record.payload()), level.registryAccess());
         if (reloaded.usedUnits() != 1200) {
             return fail("reloaded sturdy record holds " + reloaded.usedUnits() + " items, expected 1200");
         }
@@ -749,6 +766,24 @@ public final class VaultSelfTest {
             return fail("sturdy after extraction: used=" + sturdy.usedUnits()
                 + " comparator=" + be.comparatorLevel() + ", expected 560 / 7");
         }
+
+        // 新增一个不同的模板 -> 下次 flush 应把旧表复制成 .bak。
+        ItemStack backupProbe = new ItemStack(Items.DIAMOND_SWORD);
+        backupProbe.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+            net.minecraft.network.chat.Component.literal("template-backup-probe"));
+        if (!sturdy.insertItem(0, backupProbe, false).isEmpty()) {
+            return fail("sturdy rejected the template backup probe");
+        }
+        VaultDataStores.flushAll();
+        java.nio.file.Path tableBackup = tableFile.resolveSibling(tableId + ".dat.bak");
+        if (!java.nio.file.Files.isRegularFile(tableBackup)) {
+            return fail("sturdy template table backup is missing: " + tableBackup);
+        }
+        sturdy.extractItem(0, 1, false);
+        if (sturdy.usedUnits() != 560) {
+            return fail("sturdy backup probe was not removed cleanly");
+        }
+        CreateVariedVaults.LOGGER.info("[selftest] sturdy template table + backup written");
         CreateVariedVaults.LOGGER.info("[selftest] sturdy: budget 1200 exact, comparator 15 -> 7 after 640 extracted");
 
         breakVault(level, pos);
