@@ -103,10 +103,18 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         }
 
         graphics.fillGradient(0, 0, width, height, -1072689136, -804253680);
-        AllGuiTextures.STOCK_KEEPER_CATEGORY_EDIT.render(graphics, leftPos, topPos - 5);
+        int editY = topPos - 5;
+        AllGuiTextures.STOCK_KEEPER_CATEGORY_HEADER.render(graphics, leftPos, editY);
+        editY += AllGuiTextures.STOCK_KEEPER_CATEGORY_HEADER.getHeight();
+        AllGuiTextures.STOCK_KEEPER_CATEGORY_EDIT.render(graphics, leftPos, editY);
+        editY += AllGuiTextures.STOCK_KEEPER_CATEGORY_EDIT.getHeight();
+        AllGuiTextures.STOCK_KEEPER_CATEGORY_FOOTER.render(graphics, leftPos, editY);
         renderPlayerInventory(graphics, leftPos + 10, topPos + 88);
-        Component editorTitle = Component.translatable("create_varied_vaults.gui.checkpoint_filter");
-        graphics.drawString(font, editorTitle, leftPos + 96 - font.width(editorTitle) / 2, topPos - 1, 0x3D3C48, false);
+
+        Component editorTitle = Component.translatable("gui.stock_ticker.category_editor");
+        graphics.drawString(font, editorTitle,
+            leftPos + 96 - font.width(editorTitle) / 2, topPos - 1, 0x3D3C48, false);
+        graphics.drawString(font, entries.get(editing).address(), leftPos + 47, topPos + 28, 0xEEEEEE, false);
     }
 
     private void renderCards(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -133,12 +141,6 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
     @Override
     protected void renderForeground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderForeground(graphics, mouseX, mouseY, partialTick);
-        if (editing >= 0) {
-            graphics.drawString(font, entries.get(editing).address(), leftPos + 47, topPos + 28, 0xEEEEEE, false);
-            graphics.renderComponentTooltip(font, List.of(
-                Component.translatable("create_varied_vaults.gui.checkpoint_filter").withStyle(ChatFormatting.GRAY)
-            ), mouseX, mouseY);
-        }
     }
 
     @Override
