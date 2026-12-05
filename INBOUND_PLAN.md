@@ -351,3 +351,15 @@ record SendJob(
 - 发送端口 blockstate/item 改用 Create `packager` 资产。
 - 检查站 blockstate 已指向自己的 wrapper 模型，wrapper 上设置 `render_type: cutout`。
 - 验证：构建、自检 PASS。
+
+
+### P3 渲染层修复（真正根因）
+
+- Create 的 Packager / Stock Ticker 不仅使用模型 render_type，还在方块注册时调用
+  `addLayer(() -> RenderType::cutoutMipped)`。
+- 只写 model JSON 的 `render_type` 不够；方块还必须注册 **chunk render layer**，
+  否则透明像素会走 solid 渲染成黑色。
+- `VaultClientSetup.registerBlockRenderLayers(FMLClientSetupEvent)` 现在给：
+  - `inbound_checkpoint` -> `RenderType.cutoutMipped()`
+  - `send_port` -> `RenderType.cutoutMipped()`
+- 发送端口的 PackagerRenderer 仍然保留；它负责托盘/舱门/heldBox 动画。
