@@ -9,6 +9,9 @@ import net.minecraft.world.level.block.Block;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.ItemStackHandler;
 
+import io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshot;
+import io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshots;
+
 /**
  * 一个方块的**内容物**，三种实现对应三种功能（PLAN §4.2 / §4.3）：
  *
@@ -74,6 +77,14 @@ public abstract class VaultStorage extends ItemStackHandler {
     public abstract CompoundTag save(HolderLookup.Provider registries);
 
     public abstract void load(CompoundTag payload, HolderLookup.Provider registries);
+
+    /**
+     * 给入库检查站/站点用的容量快照。普通槽位存储默认按标准槽位模拟；
+     * 黄铜/坚固板会重写成自己的类型/件数语义。
+     */
+    public CapacitySnapshot capacitySnapshot() {
+        return CapacitySnapshots.forItemHandler(this);
+    }
 
     /** 流体存储（铜）返回自己；其余类型没有流体能力。 */
     public IFluidHandler asFluidHandler() {

@@ -78,6 +78,12 @@ public final class SturdyStorage extends VaultStorage {
     }
 
     @Override
+    public io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshot capacitySnapshot() {
+        return io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshots
+            .sturdy(budget - usedUnits());
+    }
+
+    @Override
     public int getSlots() {
         // 每个类型一个可见槽；额度没满时再给一个空槽接收新类型。
         return entries.size() + (usedUnits() < budget ? 1 : 0);

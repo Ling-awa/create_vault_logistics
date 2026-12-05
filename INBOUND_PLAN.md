@@ -1,0 +1,145 @@
+# Inbound Checkpoint — 开发路线（工作文档）
+
+> `PLAN.md` 是整个模组的历史设计/决策记录，内容多但**不会影响开发**；日常开发以本文件为准，
+> 需要背景时再回查 `PLAN.md` 的对应小节。
+>
+> 分支：`feature/inbound-checkpoint`
+
+## 目标
+
+让中转仓库里的包裹经过入库检查站：
+
+1. 读取包裹内容；
+2. 查询各仓库站点的**剩余可插入容量**；
+3. 按优先级 + 同类亲和 + 容量拆包/并包；
+4. 生成带目标地址的包裹；
+5. 通过发送端口交给 Frogport 网络；
+6. 目标仓库用原版 Packager 拆包入库；
+7. 失败可退回，不吞包。
+
+## 非目标（第一版）
+
+- 不做全服中央物流调度；
+- 不做跨维度远程查询；
+- 不做流体包裹（铜保险库单独处理）；
+- 不做自动改配方/合成；
+- 不依赖 mixin，不修改 Create 的 Repackager。
+
+## 架构
+
+```text
+[仓库站点] --address/capacity--> [检查站] --job--> [发送端口] --> Frogport
+       ^                                                    |
+       |                                                    v
+       +---------------- 原版 Packager <---------------- 目标 Frogport
+```
+
+- **仓库站点**：贴容器/保险库，发布地址、内容摘要、容量；可选预留。
+- **检查站**：读中转包裹，规划并拆包，分配 job。
+- **发送端口**：无地址；接收 `(address, contents)`，生成 `PackageItem`，放到下方
+  Frogport 能抽取的缓冲。
+- **接收侧**：Frogport + 原版 Packager，使用我们的 `VaultUnpackingHandler`。
+
+## 阶段
+
+### P0 容量 API（已完成）
+
+- `vault/capacity/CapacitySnapshot`
+  - 可变模拟器：`insert(stack)` 返回接受数量，`copy()` 独立推演；
+- `CapacityProvider`：
+  - `VaultBlockEntity` 实现，聚合整个多方块；
+- 实现：
+  - 普通物品槽：标准堆叠模拟；
+  - 坚固板：剩余件数，任意物品；
+  - 黄铜：已有类型几乎无限，新类型消耗类型位；
+  - 铜：物品容量为 0；
+  - 通用 `IItemHandler`：槽位副本模拟。
+- 测试：`CapacitySnapshotTest`（物品槽、坚固板、黄铜类型位、组合、铜）。
+
+### P1 仓库站点
+
+- 新方块/方块实体：
+  - 贴容器/保险库；
+  - 地址（玩家配置）；
+  - 发布 `address -> contents + capacity + version + loaded`；
+  - 注册到仓储网络（按 frequency）。
+- 第一版先做“被动摘要”：检查站可在同一服务端读取。
+- 预留/ack 如果复杂度高，放到 P4。
+
+### P2 检查站（只规划，不发货）
+
+- 读中转仓库包裹（`PackageItem.getContents`）；
+- 展平为 `(ItemStack, count)`；
+- 查询站点容量快照；
+- 输出 `ShipmentPlan`：
+  - 每个目标地址的包裹列表；
+  - 每个包裹最多 9 格；
+  - 同类亲和优先，其次优先级/容量。
+- 先写日志/UI，不生成实体包裹。
+
+### P3 发送端口
+
+- 新方块：
+  - 9 格包裹缓冲；
+  - 接收检查站 job；
+  - `PackageItem.containing` + `addAddress`；
+  - 放入下方容器，让 Frogport 抽取。
+- 不做地址配置；地址完全来自 job。
+
+### P4 并行、预留、失败处理
+
+- 每个地址 `maxParallel`（默认 1）；
+- 空闲发送端口分配；
+- `reserve(address, contents)` / `release(token)`；
+- 在途 token、TTL、失败退回；
+- 同类亲和 + 优先级 + 容量匹配。
+
+### P5 UI/收尾
+
+- 检查站界面：站点列表、优先级、并行数、在途数；
+- 站点界面：地址、容量、连接状态；
+- 配方/模型/贴图/语言；
+- 失败提示/日志；
+- 性能：缓存、版本号、只在变化时更新。
+
+## 关键数据契约
+
+```java
+record WarehouseAdvertisement(
+    String address,
+    ResourceKey<Level> dimension,
+    BlockPos pos,
+    long version,
+    boolean loaded,
+    InventorySummary contents,
+    CapacitySnapshot capacity
+);
+
+record SendJob(
+    String address,
+    List<ItemStack> contents,
+    Reservation reservation
+);
+```
+
+- 容量快照必须**可复制**，检查站只在副本上做分配；
+- 地址唯一；站点拆除/区块卸载要注销/标记；
+- 发送端口不保存地址。
+
+## 第一版验收
+
+- [ ] 物品/安山/黄铜/坚固板/铜的容量 API 正确；
+- [ ] 一个站点能发布地址 + 容量；
+- [ ] 一个检查站能把一个三物品包裹拆成两个地址；
+- [ ] 一个发送端口能生成带地址包裹并被 Frogport 抽走；
+- [ ] 目标仓库满时包裹退回/保留，不消失；
+- [ ] 多个发送端口并行时不会超卖（至少默认 1 个在途）；
+- [ ] 单测 + 自检不回归。
+
+## 待定
+
+1. 站点用 `BlockCapability` 还是直接 `BlockEntity` 查询；
+2. 站点是一个多方块一个，还是允许每个部件一个；
+3. 检查站和发送端口如何连接（相邻/频率/线缆）；
+4. 预留 ack 用站点回包还是超时轮询；
+5. 包裹成本/是否复用原包裹盒。

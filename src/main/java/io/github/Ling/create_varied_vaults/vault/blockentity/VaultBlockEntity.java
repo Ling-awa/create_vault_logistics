@@ -17,6 +17,9 @@ import io.github.Ling.create_varied_vaults.vault.VaultDrops;
 import io.github.Ling.create_varied_vaults.vault.VaultVariant;
 import io.github.Ling.create_varied_vaults.vault.block.VaultBlock;
 import io.github.Ling.create_varied_vaults.vault.compat.VaultSubLevelCompat;
+import io.github.Ling.create_varied_vaults.vault.capacity.CapacityProvider;
+import io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshot;
+import io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshots;
 import io.github.Ling.create_varied_vaults.vault.data.ItemTemplateTable;
 import io.github.Ling.create_varied_vaults.vault.data.VaultDataStore;
 import io.github.Ling.create_varied_vaults.vault.data.VaultDataStores;
@@ -58,7 +61,7 @@ import net.neoforged.neoforge.items.ItemStackHandler;
  * {@code large} 状态这些逻辑跟"内容物存哪"无关，白拿。代价是父类有几处只认原版方块的静态判定，
  * 必须逐个覆盖（{@link #removeController}、{@link #notifyMultiUpdated}）。
  */
-public class VaultBlockEntity extends ItemVaultBlockEntity {
+public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityProvider {
 
     /** 侧车记录的键。方块 NBT 里只有这一个 16 字节的东西（加连接信息）。 */
     public static final String NBT_VAULT_ID = "VaultId";
@@ -150,6 +153,20 @@ public class VaultBlockEntity extends ItemVaultBlockEntity {
     public VaultStorage storage() {
         ensureContents();
         return storage;
+    }
+
+    /** 多方块整体的容量快照；入库站点贴在任意部件上都能拿到完整容量。 */
+    @Override
+    public CapacitySnapshot capacitySnapshot() {
+        VaultBlockEntity controller = getControllerBE() instanceof VaultBlockEntity resolved ? resolved : this;
+        if (controller.variant.kind() == VaultKind.COPPER) {
+            return CapacitySnapshots.empty();
+        }
+        List<CapacitySnapshot> parts = new ArrayList<>();
+        for (VaultBlockEntity part : controller.parts()) {
+            parts.add(part.storage().capacitySnapshot());
+        }
+        return CapacitySnapshots.composite(parts);
     }
 
     public VaultVariant variant() {

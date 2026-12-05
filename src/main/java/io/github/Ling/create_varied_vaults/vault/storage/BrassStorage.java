@@ -177,6 +177,22 @@ public final class BrassStorage extends VaultStorage {
         return types;
     }
 
+    @Override
+    public io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshot capacitySnapshot() {
+        java.util.List<ItemStack> prototypes = new java.util.ArrayList<>();
+        java.util.List<Integer> amounts = new java.util.ArrayList<>();
+        int used = 0;
+        for (Entry entry : entries) {
+            if (entry != null) {
+                prototypes.add(entry.prototype);
+                amounts.add(entry.amount);
+                used++;
+            }
+        }
+        return io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshots
+            .brass(prototypes, amounts, types - used);
+    }
+
     // ------------------------------------------------------------------ 存盘
 
     @Override

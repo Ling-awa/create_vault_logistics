@@ -49,6 +49,12 @@ public final class CopperStorage extends VaultStorage implements IFluidHandler {
     }
 
     @Override
+    public io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshot capacitySnapshot() {
+        // 铜只存流体；物品包裹不能进铜保险库。
+        return io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshots.empty();
+    }
+
+    @Override
     public IFluidHandler asFluidHandler() {
         return this;
     }
