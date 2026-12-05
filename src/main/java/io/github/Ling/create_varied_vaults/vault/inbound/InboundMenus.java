@@ -4,6 +4,7 @@ import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -31,6 +32,13 @@ public final class InboundMenus {
             @Override
             public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
                 buffer.writeBlockPos(checkpoint.getBlockPos());
+                java.util.List<String> addresses = checkpoint.addresses();
+                buffer.writeVarInt(addresses.size());
+                for (String address : addresses) {
+                    buffer.writeUtf(address);
+                    ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer,
+                        checkpoint.addressSettings(address).filter());
+                }
             }
         });
     }
@@ -55,6 +63,7 @@ public final class InboundMenus {
             @Override
             public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
                 buffer.writeBlockPos(station.getBlockPos());
+                buffer.writeUtf(station.address());
             }
         });
     }

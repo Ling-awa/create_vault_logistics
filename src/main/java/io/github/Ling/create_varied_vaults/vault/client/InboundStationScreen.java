@@ -35,7 +35,8 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
         addressBox.setBordered(false);
         addressBox.setTextColor(0xEEEEEE);
         addressBox.setMaxLength(64);
-        addressBox.setValue(menu.contentHolder == null ? "" : menu.contentHolder.address());
+        addressBox.setValue(menu.initialAddress().isBlank() && menu.contentHolder != null
+            ? menu.contentHolder.address() : menu.initialAddress());
         addressBox.setFocused(false);
         addRenderableWidget(addressBox);
 

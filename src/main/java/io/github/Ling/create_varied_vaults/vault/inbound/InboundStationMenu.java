@@ -13,6 +13,12 @@ import net.minecraft.world.item.ItemStack;
 /** 仓库站点配置界面：只编辑地址，没有物品槽。 */
 public class InboundStationMenu extends MenuBase<WarehouseStationBlockEntity> {
 
+    private String initialAddress = "";
+
+    public String initialAddress() {
+        return initialAddress;
+    }
+
     public InboundStationMenu(MenuType<?> type, int id, Inventory inv, RegistryFriendlyByteBuf data) {
         super(type, id, inv, data);
     }
@@ -28,6 +34,7 @@ public class InboundStationMenu extends MenuBase<WarehouseStationBlockEntity> {
     @Override
     protected WarehouseStationBlockEntity createOnClient(RegistryFriendlyByteBuf data) {
         BlockPos pos = data.readBlockPos();
+        initialAddress = data.readUtf();
         return Minecraft.getInstance().level.getBlockEntity(pos) instanceof WarehouseStationBlockEntity station
             ? station : null;
     }

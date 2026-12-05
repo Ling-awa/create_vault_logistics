@@ -39,7 +39,11 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
     public InboundCheckpointScreen(InboundCheckpointMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
         menu.slotsActive = false;
-        if (menu.contentHolder != null) {
+        if (!menu.clientAddresses().isEmpty()) {
+            for (InboundCheckpointMenu.AddressView view : menu.clientAddresses()) {
+                entries.add(new Entry(view.address(), view.filter().copy()));
+            }
+        } else if (menu.contentHolder != null) {
             for (String address : menu.contentHolder.addresses()) {
                 CheckpointAddressSettings settings = menu.contentHolder.addressSettings(address);
                 entries.add(new Entry(address, settings.filter().copy()));

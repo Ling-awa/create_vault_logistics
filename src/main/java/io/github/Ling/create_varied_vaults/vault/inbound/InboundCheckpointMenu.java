@@ -2,6 +2,9 @@ package io.github.Ling.create_varied_vaults.vault.inbound;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.simibubi.create.content.logistics.filter.FilterItem;
 import com.simibubi.create.foundation.gui.menu.MenuBase;
 
@@ -25,6 +28,14 @@ public class InboundCheckpointMenu extends MenuBase<InboundCheckpointBlockEntity
 
     public boolean slotsActive;
     public ItemStackHandler proxyInventory;
+    private List<AddressView> clientAddresses = List.of();
+
+    public record AddressView(String address, ItemStack filter) {
+    }
+
+    public List<AddressView> clientAddresses() {
+        return List.copyOf(clientAddresses);
+    }
 
     public InboundCheckpointMenu(MenuType<?> type, int id, Inventory inv, RegistryFriendlyByteBuf data) {
         super(type, id, inv, data);
@@ -44,6 +55,14 @@ public class InboundCheckpointMenu extends MenuBase<InboundCheckpointBlockEntity
     @Override
     protected InboundCheckpointBlockEntity createOnClient(RegistryFriendlyByteBuf data) {
         BlockPos pos = data.readBlockPos();
+        int count = data.readVarInt();
+        List<AddressView> views = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            String address = data.readUtf();
+            ItemStack filter = ItemStack.OPTIONAL_STREAM_CODEC.decode(data);
+            views.add(new AddressView(address, filter));
+        }
+        clientAddresses = List.copyOf(views);
         return Minecraft.getInstance().level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint
             ? checkpoint : null;
     }
