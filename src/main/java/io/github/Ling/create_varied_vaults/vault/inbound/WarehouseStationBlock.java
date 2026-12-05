@@ -112,6 +112,10 @@ public class WarehouseStationBlock extends FaceAttachedHorizontalDirectionalBloc
         if (level.isClientSide) {
             return ItemInteractionResult.SUCCESS;
         }
+        if (stack.isEmpty()) {
+            InboundMenus.openStation(player, station);
+            return ItemInteractionResult.SUCCESS;
+        }
         if (!station.hasFrequency()) {
             player.displayClientMessage(Component.translatable(
                 "create_varied_vaults.station.no_frequency"), true);
