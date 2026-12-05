@@ -1,7 +1,7 @@
 {
   "variants": {
     "": {
-      "model": "create_varied_vaults:block/warehouse_station"
+      "model": "create:block/stock_link/block_vertical"
     }
   }
 }

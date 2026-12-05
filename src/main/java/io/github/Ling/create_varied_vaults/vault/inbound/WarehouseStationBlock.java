@@ -4,6 +4,9 @@ import java.util.List;
 
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.equipment.clipboard.ClipboardEntry;
+import com.simibubi.create.foundation.block.IBE;
+
+import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -27,10 +30,21 @@ import net.minecraft.world.phys.BlockHitResult;
  * <p>P1 用剪贴板设置地址：手持 Create 剪贴板右键，取第一条非空文本作为地址
  * （可带前导 {@code #}）。正式 GUI 在 P5 接入 AddressEditBox。
  */
-public class WarehouseStationBlock extends Block implements EntityBlock {
+public class WarehouseStationBlock extends Block implements IBE<WarehouseStationBlockEntity> {
 
     public WarehouseStationBlock(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    public Class<WarehouseStationBlockEntity> getBlockEntityClass() {
+        return WarehouseStationBlockEntity.class;
+    }
+
+    @Override
+    public net.minecraft.world.level.block.entity.BlockEntityType<? extends WarehouseStationBlockEntity>
+    getBlockEntityType() {
+        return AllVaults.WAREHOUSE_STATION_BE.get();
     }
 
     @Override
@@ -56,6 +70,11 @@ public class WarehouseStationBlock extends Block implements EntityBlock {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
         if (level.isClientSide) {
+            return ItemInteractionResult.SUCCESS;
+        }
+        if (!station.hasFrequency()) {
+            player.displayClientMessage(Component.translatable(
+                "create_varied_vaults.station.no_frequency"), true);
             return ItemInteractionResult.SUCCESS;
         }
         String address = readClipboardAddress(stack);

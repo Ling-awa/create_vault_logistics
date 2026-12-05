@@ -12,6 +12,7 @@ import io.github.Ling.create_varied_vaults.vault.block.VaultBlockItem;
 import io.github.Ling.create_varied_vaults.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlock;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockItem;
 import io.github.Ling.create_varied_vaults.vault.item.MissingItem;
 
 import net.minecraft.core.registries.Registries;
@@ -49,7 +50,7 @@ public final class AllVaults {
         "warehouse_station", () -> new WarehouseStationBlock(
             BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL).noOcclusion()));
     public static final DeferredItem<BlockItem> WAREHOUSE_STATION_ITEM = ITEMS.register(
-        "warehouse_station", () -> new BlockItem(WAREHOUSE_STATION.get(), new Item.Properties()));
+        "warehouse_station", () -> new WarehouseStationBlockItem(WAREHOUSE_STATION.get(), new Item.Properties()));
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<WarehouseStationBlockEntity>>
         WAREHOUSE_STATION_BE = BLOCK_ENTITY_TYPES.register("warehouse_station",
             () -> BlockEntityType.Builder.of(WarehouseStationBlockEntity::new, WAREHOUSE_STATION.get())

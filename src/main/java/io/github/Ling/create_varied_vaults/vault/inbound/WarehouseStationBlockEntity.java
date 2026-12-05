@@ -2,6 +2,7 @@ package io.github.Ling.create_varied_vaults.vault.inbound;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import io.github.Ling.create_varied_vaults.CreateVariedVaults;
 import io.github.Ling.create_varied_vaults.vault.blockentity.VaultBlockEntity;
@@ -32,6 +33,7 @@ public class WarehouseStationBlockEntity extends BlockEntity {
 
     private static final int ADDRESS_MAX = 64;
     private String address = "";
+    private UUID frequency;
     private Direction targetDirection;
     private long version;
 
@@ -43,8 +45,19 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         return address;
     }
 
-    /** @return false when the address is blank/duplicate. */
+    public UUID frequency() {
+        return frequency;
+    }
+
+    public boolean hasFrequency() {
+        return frequency != null;
+    }
+
+    /** @return false when the address is blank, duplicate, or the station has no network frequency. */
     public boolean setAddress(String next) {
+        if (frequency == null) {
+            return false;
+        }
         String trimmed = next == null ? "" : next.trim();
         if (trimmed.startsWith("#")) {
             trimmed = trimmed.substring(1).trim();
@@ -196,6 +209,7 @@ public class WarehouseStationBlockEntity extends BlockEntity {
     public WarehouseAdvertisement advertisement() {
         return new WarehouseAdvertisement(
             address,
+            frequency,
             level == null ? Level.OVERWORLD : level.dimension(),
             worldPosition,
             contents(),
@@ -209,6 +223,9 @@ public class WarehouseStationBlockEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         tag.putString("Address", address);
+        if (frequency != null) {
+            tag.putUUID("Freq", frequency);
+        }
         if (targetDirection != null) {
             tag.putString("Target", targetDirection.getName());
         }
@@ -219,6 +236,7 @@ public class WarehouseStationBlockEntity extends BlockEntity {
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         address = tag.getString("Address");
+        frequency = tag.hasUUID("Freq") ? tag.getUUID("Freq") : null;
         targetDirection = tag.contains("Target") ? Direction.byName(tag.getString("Target")) : null;
         version = tag.getLong("Version");
     }

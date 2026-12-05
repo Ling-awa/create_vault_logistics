@@ -217,3 +217,22 @@ record SendJob(
 - 完整 `AddressEditBox` + 过滤槽 GUI 仍在 P5；P1 先用剪贴板验证数据链路。
 
 **验证**：`gradlew build` 绿、76 单测、自检 PASS（创造页 24 格含站点）。
+
+
+---
+
+## P1b 物流网络绑定 + Stock Link 外观（已完成）
+
+- 站点物品改为 `LogisticallyLinkedBlockItem` 子类：
+  - 必须先对着 **Stock Link** 绑定频率（沿用 Create 的 `Freq` + BLOCK_ENTITY_DATA）；
+  - 未绑定频率时**拒绝放置**，并提示；
+  - 绑定后正常放置，BlockItem 的 BE 数据会写入站点 BE 的 `Freq`；
+- `InboundNetwork` 改为：
+  `dimension -> frequency -> address -> station`；
+  - 检查站/站点只有同一频率才能互通；
+  - 地址只在同一频率内去重；
+- 站点方块模型/贴图暂用 `create:block/stock_link/block_vertical`，后续换正式美术；
+- 站点地址仍需剪贴板右键设置；没有频率时不允许设置/注册；
+- `advertisement` 带上 `network = freqId`。
+
+**验证**：构建绿、76 单测、自检 PASS。
