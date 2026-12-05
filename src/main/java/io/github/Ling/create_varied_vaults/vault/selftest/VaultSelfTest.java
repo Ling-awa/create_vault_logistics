@@ -712,8 +712,9 @@ public final class VaultSelfTest {
         if (!(be.storage() instanceof SturdyStorage sturdy)) {
             return fail("diamond_sturdy_vault is not backed by SturdyStorage");
         }
-        if (sturdy.budget() != 1200 || sturdy.capacityUnits() != 1200 || sturdy.getSlots() != 1200) {
-            return fail("diamond sturdy budget is " + sturdy.budget() + ", expected 1200");
+        if (sturdy.budget() != 1200 || sturdy.capacityUnits() != 1200 || sturdy.getSlots() != 1) {
+            return fail("diamond sturdy budget is " + sturdy.budget() + " slots=" + sturdy.getSlots()
+                + ", expected 1200/1 empty compact slot");
         }
 
         insertAcross(sturdy, new ItemStack(Items.COBBLESTONE, 1100));
@@ -759,8 +760,8 @@ public final class VaultSelfTest {
             return fail("reloaded sturdy record holds " + reloaded.usedUnits() + " items, expected 1200");
         }
 
-        for (int slot = 0; slot < 10; slot++) {
-            sturdy.extractItem(slot, 64, false);
+        for (int i = 0; i < 10; i++) {
+            sturdy.extractItem(0, 64, false);
         }
         if (sturdy.usedUnits() != 560 || be.comparatorLevel() != 7) {
             return fail("sturdy after extraction: used=" + sturdy.usedUnits()
@@ -771,7 +772,8 @@ public final class VaultSelfTest {
         ItemStack backupProbe = new ItemStack(Items.DIAMOND_SWORD);
         backupProbe.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
             net.minecraft.network.chat.Component.literal("template-backup-probe"));
-        if (!sturdy.insertItem(0, backupProbe, false).isEmpty()) {
+        int probeSlot = sturdy.getSlots() - 1;
+        if (!sturdy.insertItem(probeSlot, backupProbe, false).isEmpty()) {
             return fail("sturdy rejected the template backup probe");
         }
         VaultDataStores.flushAll();
@@ -779,7 +781,7 @@ public final class VaultSelfTest {
         if (!java.nio.file.Files.isRegularFile(tableBackup)) {
             return fail("sturdy template table backup is missing: " + tableBackup);
         }
-        sturdy.extractItem(0, 1, false);
+        sturdy.extractItem(probeSlot, 1, false);
         if (sturdy.usedUnits() != 560) {
             return fail("sturdy backup probe was not removed cleanly");
         }

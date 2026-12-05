@@ -113,8 +113,8 @@ class SturdyStorageTest {
         SturdyStorage storage = new SturdyStorage(BUDGET);
         ItemStack namedSword = new ItemStack(Items.DIAMOND_SWORD);
         namedSword.set(DataComponents.CUSTOM_NAME, Component.literal("same sturdy stack"));
-        for (int slot = 0; slot < 100; slot++) {
-            assertTrue(storage.insertItem(slot, namedSword.copy(), false).isEmpty());
+        for (int i = 0; i < 100; i++) {
+            assertTrue(storage.insertItem(0, namedSword.copy(), false).isEmpty());
         }
         assertEquals(100, storage.usedUnits());
 
@@ -165,6 +165,32 @@ class SturdyStorageTest {
         loaded.load(legacy, registries);
         assertEquals(64, loaded.usedUnits(), legacy.toString());
         assertEquals(64, count(loaded, Items.COBBLESTONE));
+    }
+
+    @Test
+    void compactViewHasOneSlotPerTypePlusOneEmpty() {
+        SturdyStorage storage = new SturdyStorage(BUDGET);
+        assertEquals(1, storage.getSlots(), "empty sturdy has one empty slot");
+        storage.insertStacked(new ItemStack(Items.COBBLESTONE, 300));
+        assertEquals(2, storage.getSlots(), "one type + one empty slot");
+        storage.insertStacked(new ItemStack(Items.DIAMOND_SWORD));
+        assertEquals(3, storage.getSlots(), "two types + one empty slot");
+        assertEquals(2, storage.typeCount());
+    }
+
+    @Test
+    void combinedHandlerMapsCompactParts() {
+        SturdyStorage first = new SturdyStorage(BUDGET);
+        SturdyStorage second = new SturdyStorage(BUDGET);
+        SturdyCombinedItemHandler combined = new SturdyCombinedItemHandler(
+            new net.neoforged.neoforge.items.IItemHandlerModifiable[] {first, second});
+
+        assertEquals(2, combined.getSlots());
+        assertTrue(combined.insertItem(0, new ItemStack(Items.COBBLESTONE, 300), false).isEmpty());
+        assertTrue(combined.insertItem(1, new ItemStack(Items.DIAMOND_SWORD), false).isEmpty());
+        assertEquals(300, first.getStackInSlot(0).getCount());
+        assertEquals(1, combined.getStackInSlot(1).getCount());
+        assertEquals(64, combined.extractItem(0, 64, false).getCount());
     }
 
     // ------------------------------------------------------------------ helpers

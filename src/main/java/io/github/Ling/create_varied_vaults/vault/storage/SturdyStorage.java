@@ -16,22 +16,20 @@ import net.minecraft.world.level.block.Block;
 
 /**
  * 坚固板：**计件额度**模型（PLAN §4.2，用户 2026-12-04 口径）。
- * <p>规则只有三条，但每一条都不能含糊：
+ *
+ * <p>规则：
  * <ol>
- *   <li>每方块有 N 件的总额度（400/800/1200/2000），任何物品**一件算 1**——10 个圆石算 10，
- *       10 本不同的附魔书也算 10，不看能不能堆叠；</li>
- *   <li>一格仍然放一组（可堆叠 64，不可堆叠 1），所以所有格子的件数之和 ≤ 总额度；</li>
- *   <li>格数 = 额度：最坏情况（全是不可堆叠物）刚好一格一件占满。</li>
+ *   <li>每方块有 N 件的总额度（400/800/1200/2000），任何物品**一件算 1**；</li>
+ *   <li>同一 {@code item+components} 在对外视图里只占**一个槽**，数量用 count 表示；</li>
+ *   <li>对外再多一个空槽用于接收新类型；额度满时没有空槽。</li>
  * </ol>
  *
- * <p>额度是**跨格共享**的：{@link #insertItem} 每次都先看 {@link #usedUnits()} 还剩多少，
- * 所以机器逐个格子填也超不过。
+ * <p><b>为什么不是一个类型一个真实 ItemStackHandler 槽：</b>坚固板如果暴露 2,000 个槽，
+ * 3×3×9 就是 162,000 个槽；Jade、Create 打包机、仓库管理员、AE2 Storage Bus 等
+ * 按 {@code getSlots()} 全扫的消费者会随容量线性变慢。现在对外槽数 = 类型数 + 1。
  *
- * <p><b>v1.34 的存档去重</b>：运行时仍是普通槽位（Create 管道/打包机要的就是这个视图），
- * 但保存时按 {@code ItemStack.isSameItemSameComponents} 聚合成
- * {@code {Item, Count}} 列表——2000 本**相同**的复杂 NBT 书只写一份 NBT + Count=2000，
- * 不再像旧格式那样每个槽位重复一份。不同的复杂 NBT 仍然各存一份（这是 AE2/Omini Cells
- * 也绕不开的字节数）。旧版本的 {@code Items}/{@code Slot} 格式仍能读入。
+ * <p>数量可以超过物品最大堆叠（和 {@link BrassStorage} 一样），
+ * {@link #extractItem} 一次最多给一组；管道/打包机重复调用即可。
  */
 public final class SturdyStorage extends VaultStorage {
 
@@ -43,10 +41,13 @@ public final class SturdyStorage extends VaultStorage {
     private static final String TAG_COUNT = "Count";
 
     private final int budget;
+    private final List<Entry> entries = new ArrayList<>();
+    private final Map<Integer, List<Entry>> byHash = new HashMap<>();
     private int usedCache = -1;
 
     public SturdyStorage(int budget) {
-        super(Math.max(1, budget));
+        // 不把 budget 当作 ItemStackHandler 的数组大小：对外槽位是动态的。
+        super(0);
         this.budget = Math.max(1, budget);
     }
 
@@ -54,13 +55,17 @@ public final class SturdyStorage extends VaultStorage {
         return budget;
     }
 
-    /** 已经用掉的件数（缓存，内容一变就失效）。 */
+    public int typeCount() {
+        return entries.size();
+    }
+
+    /** 已经用掉的件数。 */
     @Override
     public int usedUnits() {
         if (usedCache < 0) {
             int sum = 0;
-            for (int slot = 0; slot < getSlots(); slot++) {
-                sum += getStackInSlot(slot).getCount();
+            for (Entry entry : entries) {
+                sum += entry.count;
             }
             usedCache = sum;
         }
@@ -73,14 +78,52 @@ public final class SturdyStorage extends VaultStorage {
     }
 
     @Override
-    protected void onContentsChanged(int slot) {
-        usedCache = -1;
-        super.onContentsChanged(slot);
+    public int getSlots() {
+        // 每个类型一个可见槽；额度没满时再给一个空槽接收新类型。
+        return entries.size() + (usedUnits() < budget ? 1 : 0);
     }
 
     @Override
-    protected void onLoad() {
+    public int getSlotLimit(int slot) {
+        return budget;
+    }
+
+    @Override
+    public ItemStack getStackInSlot(int slot) {
+        if (slot < 0 || slot >= entries.size()) {
+            return ItemStack.EMPTY;
+        }
+        Entry entry = entries.get(slot);
+        return entry.prototype.copyWithCount(entry.count);
+    }
+
+    @Override
+    public void setStackInSlot(int slot, ItemStack stack) {
+        if (slot < 0 || slot > entries.size()) {
+            return;
+        }
+        if (slot < entries.size()) {
+            removeEntryAt(slot);
+        }
+        if (!stack.isEmpty()) {
+            addEntry(stack);
+        }
         usedCache = -1;
+        notifyChanged();
+    }
+
+    @Override
+    public boolean isItemValid(int slot, ItemStack stack) {
+        if (stack.isEmpty()) {
+            return true;
+        }
+        if (slot < 0 || slot > entries.size()) {
+            return false;
+        }
+        if (slot < entries.size()) {
+            return ItemStack.isSameItemSameComponents(entries.get(slot).prototype, stack);
+        }
+        return usedUnits() < budget;
     }
 
     @Override
@@ -88,71 +131,68 @@ public final class SturdyStorage extends VaultStorage {
         if (stack.isEmpty()) {
             return ItemStack.EMPTY;
         }
-        validateSlotIndex(slot);
-        if (!isItemValid(slot, stack)) {
+        if (slot < 0 || slot > entries.size()) {
             return stack;
         }
 
-        int remainingBudget = budget - usedUnits();
-        if (remainingBudget <= 0) {
+        Entry existing = slot < entries.size() ? entries.get(slot) : findEntry(stack);
+        if (slot < entries.size()
+            && !ItemStack.isSameItemSameComponents(existing.prototype, stack)) {
             return stack;
         }
 
-        ItemStack existing = getStackInSlot(slot);
-        int limit;
-        if (existing.isEmpty()) {
-            limit = Math.min(getStackLimit(slot, stack), remainingBudget);
-        } else {
-            if (!ItemStack.isSameItemSameComponents(stack, existing)) {
-                return stack;
-            }
-            limit = Math.min(getStackLimit(slot, stack) - existing.getCount(), remainingBudget);
-        }
-        if (limit <= 0) {
+        int remaining = budget - usedUnits();
+        if (remaining <= 0) {
             return stack;
         }
-
-        int added = Math.min(stack.getCount(), limit);
+        int added = Math.min(stack.getCount(), remaining);
+        if (added <= 0) {
+            return stack;
+        }
         if (!simulate) {
-            if (existing.isEmpty()) {
-                stacks.set(slot, stack.copyWithCount(added));
+            if (existing != null) {
+                existing.count += added;
             } else {
-                existing.grow(added);
+                addNewEntry(stack, added);
             }
-            onContentsChanged(slot);
+            usedCache = -1;
+            notifyChanged();
         }
         return added == stack.getCount() ? ItemStack.EMPTY : stack.copyWithCount(stack.getCount() - added);
     }
 
-    /**
-     * 按 {@code item + components} 聚合当前槽位。哈希只用来分桶，最终仍用
-     * {@link ItemStack#isSameItemSameComponents} 精确比较，碰撞不会合并错。
-     */
-    private List<CountedStack> countedStacks() {
-        List<CountedStack> entries = new ArrayList<>();
-        Map<Integer, List<CountedStack>> buckets = new HashMap<>();
-        for (int slot = 0; slot < getSlots(); slot++) {
-            ItemStack stack = getStackInSlot(slot);
-            if (stack.isEmpty()) {
-                continue;
-            }
-            int hash = ItemStack.hashItemAndComponents(stack);
-            List<CountedStack> bucket = buckets.computeIfAbsent(hash, key -> new ArrayList<>());
-            CountedStack found = null;
-            for (CountedStack candidate : bucket) {
-                if (ItemStack.isSameItemSameComponents(candidate.prototype, stack)) {
-                    found = candidate;
-                    break;
-                }
-            }
-            if (found == null) {
-                found = new CountedStack(stack.copyWithCount(1));
-                bucket.add(found);
-                entries.add(found);
-            }
-            found.count += stack.getCount();
+    @Override
+    public ItemStack extractItem(int slot, int amount, boolean simulate) {
+        if (slot < 0 || slot >= entries.size() || amount <= 0) {
+            return ItemStack.EMPTY;
         }
-        return entries;
+        Entry entry = entries.get(slot);
+        int max = Math.max(1, entry.prototype.getMaxStackSize());
+        int extracted = Math.min(Math.min(amount, entry.count), max);
+        if (extracted <= 0) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack out = entry.prototype.copyWithCount(extracted);
+        if (!simulate) {
+            entry.count -= extracted;
+            if (entry.count <= 0) {
+                removeEntryAt(slot);
+            }
+            usedCache = -1;
+            notifyChanged();
+        }
+        return out;
+    }
+
+    @Override
+    public void clearAll() {
+        if (entries.isEmpty()) {
+            return;
+        }
+        entries.clear();
+        byHash.clear();
+        usedCache = -1;
+        notifyChanged();
     }
 
     @Override
@@ -162,7 +202,7 @@ public final class SturdyStorage extends VaultStorage {
         tag.putInt(TAG_FORMAT, FORMAT_VERSION);
 
         ListTag list = new ListTag();
-        for (CountedStack entry : countedStacks()) {
+        for (Entry entry : entries) {
             CompoundTag encoded = new CompoundTag();
             encoded.put(TAG_ITEM, entry.prototype.save(registries));
             encoded.putInt(TAG_COUNT, entry.count);
@@ -174,15 +214,13 @@ public final class SturdyStorage extends VaultStorage {
 
     @Override
     public void load(CompoundTag payload, HolderLookup.Provider registries) {
-        for (int slot = 0; slot < getSlots(); slot++) {
-            stacks.set(slot, ItemStack.EMPTY);
-        }
+        entries.clear();
+        byHash.clear();
         usedCache = -1;
 
         if (payload.contains(TAG_ENTRIES, Tag.TAG_LIST)) {
             ListTag list = payload.getList(TAG_ENTRIES, Tag.TAG_COMPOUND);
-            int slot = 0;
-            for (int i = 0; i < list.size() && slot < getSlots(); i++) {
+            for (int i = 0; i < list.size(); i++) {
                 CompoundTag encoded = list.getCompound(i);
                 ItemStack prototype = io.github.Ling.create_varied_vaults.vault.data.MissingItemHelper
                     .parseOrPlaceholder(registries, encoded.getCompound(TAG_ITEM), false);
@@ -190,44 +228,93 @@ public final class SturdyStorage extends VaultStorage {
                 if (prototype.isEmpty() || count <= 0) {
                     continue;
                 }
-                int max = Math.max(1, prototype.getMaxStackSize());
-                while (count > 0 && slot < getSlots()) {
-                    int put = Math.min(count, max);
-                    stacks.set(slot++, prototype.copyWithCount(put));
-                    count -= put;
-                }
+                addEntry(prototype.copyWithCount(count));
             }
             usedCache = -1;
             return;
         }
 
-        // 旧格式：ItemStackHandler 的 Size + Items[{Slot, Item}]；仍然读，避免旧存档丢内容。
-        CompoundTag legacy = payload.copy();
-        legacy.putInt("Size", budget);
-        io.github.Ling.create_varied_vaults.vault.data.MissingItemHelper.rewriteLegacyItems(legacy, registries);
-        deserializeNBT(registries, legacy);
+        // 旧格式：ItemStackHandler 的 Items[{Slot, Item}]；逐条读入，未知 id 走占位物。
+        ListTag items = payload.getList("Items", Tag.TAG_COMPOUND);
+        for (int i = 0; i < items.size(); i++) {
+            CompoundTag encoded = items.getCompound(i);
+            CompoundTag clean = encoded.copy();
+            clean.remove("Slot");
+            ItemStack stack = io.github.Ling.create_varied_vaults.vault.data.MissingItemHelper
+                .parseOrPlaceholder(registries, clean, true);
+            if (!stack.isEmpty()) {
+                addEntry(stack);
+            }
+        }
         usedCache = -1;
     }
 
     @Override
     public void dropContents(ServerLevel level, BlockPos pos) {
-        // 先聚合再掉：2000 本相同的书不会变成 2000 个实体；不同的物品仍按各自数量掉。
-        for (CountedStack entry : countedStacks()) {
+        for (Entry entry : new ArrayList<>(entries)) {
             dropStack(level, pos, entry.prototype, entry.count);
         }
-        for (int slot = 0; slot < getSlots(); slot++) {
-            stacks.set(slot, ItemStack.EMPTY);
-        }
+        entries.clear();
+        byHash.clear();
         usedCache = 0;
     }
 
-    private static final class CountedStack {
+    // ------------------------------------------------------------------ 内部
+
+    private Entry findEntry(ItemStack stack) {
+        int hash = ItemStack.hashItemAndComponents(stack);
+        for (Entry candidate : byHash.getOrDefault(hash, List.of())) {
+            if (ItemStack.isSameItemSameComponents(candidate.prototype, stack)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private void addEntry(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return;
+        }
+        int count = Math.min(stack.getCount(), budget - usedUnits());
+        if (count <= 0) {
+            return;
+        }
+        Entry existing = findEntry(stack);
+        if (existing != null) {
+            existing.count += count;
+        } else {
+            addNewEntry(stack, count);
+        }
+        usedCache = -1;
+    }
+
+    private void addNewEntry(ItemStack stack, int count) {
+        Entry entry = new Entry(stack.copyWithCount(1), count);
+        entries.add(entry);
+        byHash.computeIfAbsent(ItemStack.hashItemAndComponents(entry.prototype), ignored -> new ArrayList<>())
+            .add(entry);
+        usedCache = -1;
+    }
+
+    private void removeEntryAt(int slot) {
+        Entry removed = entries.remove(slot);
+        List<Entry> bucket = byHash.get(ItemStack.hashItemAndComponents(removed.prototype));
+        if (bucket != null) {
+            bucket.remove(removed);
+            if (bucket.isEmpty()) {
+                byHash.remove(ItemStack.hashItemAndComponents(removed.prototype));
+            }
+        }
+        usedCache = -1;
+    }
+
+    private static final class Entry {
         private final ItemStack prototype;
         private int count;
 
-        private CountedStack(ItemStack prototype) {
+        private Entry(ItemStack prototype, int count) {
             this.prototype = prototype;
-            this.count = 0;
+            this.count = count;
         }
     }
 }

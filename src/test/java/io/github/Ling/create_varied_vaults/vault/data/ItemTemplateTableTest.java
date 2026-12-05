@@ -56,8 +56,8 @@ class ItemTemplateTableTest {
     void encodeAndDecodeKeepSturdyEntries() {
         SturdyStorage storage = new SturdyStorage(400);
         ItemStack sword = namedSword("encoded");
-        for (int slot = 0; slot < 10; slot++) {
-            assertTrue(storage.insertItem(slot, sword.copy(), false).isEmpty());
+        for (int i = 0; i < 10; i++) {
+            assertTrue(storage.insertItem(0, sword.copy(), false).isEmpty());
         }
         CompoundTag payload = storage.save(REGISTRIES);
         ItemTemplateTable table = new ItemTemplateTable(UUID.randomUUID());

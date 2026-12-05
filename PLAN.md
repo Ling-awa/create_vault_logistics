@@ -1,4 +1,4 @@
-# Create: Varied Vaults —— 实施方案 v1.37
+# Create: Varied Vaults —— 实施方案 v1.38
 
 > 状态：**P0–P3 已完成；P4 已完成；P5 起步**——19 个变体 + 侧车存储 + 自有创造页 + 坚固板计件额度
 > + 黄铜类型表（真实数量）+ 铜流体槽（最小优先抽取、同种合并显示）+ 打包机卸货处理器 + 22 条配方与解锁进度
@@ -2463,3 +2463,38 @@ CustomData.Original: { id: "removed_mod:fluid", amount: 1, components: {...} }
 
 - 占位水被管道抽走后就是带 CustomData 的水；离开铜槽后没有自动还原路径；
 - 如果以后要更"像流体的占位物"，可以注册专用 `missing_fluid` + 颜色/贴图；当前水载体是为了不引入新流体注册和渲染。
+
+
+---
+
+## 15. v1.38 坚固板紧凑 IItemHandler（2026-12-05）
+
+**问题**：坚固板每方块对外暴露 budget 个槽（400–2000）。3×3×9 下界合金 = 162,000 槽。
+Jade、Create 打包机、仓库管理员（Stock Keeper）、Stock Ticker、AE2 Storage Bus 等
+按 `getSlots()` 全扫的消费者会随容量线性变慢。存档去重只影响磁盘，不影响运行时槽数。
+
+**实现**：
+
+- `SturdyStorage` 的权威数据改为 `Entry(item+components, count)` 列表；
+- 对外 `getSlots() = 类型数 + (未满 ? 1 : 0)`，**每种物品一个槽 + 一个空槽**；
+- `getStackInSlot` 返回真实总数量（可超过 64）；`extractItem` 一次最多一组，和 Brass 一样；
+- 内部仍是 400–2000 件的总额度，`usedUnits/capacityUnits` 语义不变；
+- 空槽用于接收新类型；额度满时没有空槽；
+- `VaultBlockEntity` 对 STURDY 使用新的 `SturdyCombinedItemHandler`（可变长度组合），
+  不再用要求等长的 `SameSizeCombinedInvWrapper`；
+- 存档格式不变（`Entries: [{Item, Count}]`），旧 `Items` 格式继续读。
+
+**效果**：
+
+- 2000 件同种物品：从 2000 槽降到 **1 槽 + 1 空槽**；
+- 2000 种不同物品：仍然是 2000 槽（类型数上限），但这是真实类型数；
+- Jade/打包机/Stock Keeper 扫描量从"预算槽数"降到"类型数 + 1"。
+
+**验证**：66 条单测（紧凑槽、组合 handler、原有预算/去重/模板/缺失物品），自检 PASS。
+
+**边界**：
+
+- `getSlots()` 是动态的；某些第三方模组若缓存了槽号，插入/取出后槽号可能移动；
+- `getStackInSlot` 的数量可能 >64（与黄铜一致），按 64 假设的第三方模组需要验证；
+- Create 打包机/仓库管理员按每次查询重新读槽，已在本模组自检覆盖打包机卸货；
+- 组合 handler 的槽号会随各部件类型数变化。
