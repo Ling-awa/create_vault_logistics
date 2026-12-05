@@ -2481,6 +2481,7 @@ Jade、Create 打包机、仓库管理员（Stock Keeper）、Stock Ticker、AE2
 - 内部仍是 400–2000 件的总额度，`usedUnits/capacityUnits` 语义不变；
 - 空槽用于接收新类型；额度满时没有空槽；
 - `VaultBlockEntity` 对 STURDY 使用新的 `SturdyCombinedItemHandler`（可变长度组合），
+  外面仍包一层 `VersionedInventoryWrapper`（让打包机/仓库管理员的版本缓存继续生效），
   不再用要求等长的 `SameSizeCombinedInvWrapper`；
 - 存档格式不变（`Entries: [{Item, Count}]`），旧 `Items` 格式继续读。
 

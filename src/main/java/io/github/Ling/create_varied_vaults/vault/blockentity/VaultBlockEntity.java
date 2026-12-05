@@ -714,7 +714,8 @@ public class VaultBlockEntity extends ItemVaultBlockEntity {
         }
 
         itemCapability = ICapabilityProvider.of(variant.kind() == VaultKind.STURDY
-            ? new io.github.Ling.create_varied_vaults.vault.storage.SturdyCombinedItemHandler(inventories)
+            ? new VersionedInventoryWrapper(
+                new io.github.Ling.create_varied_vaults.vault.storage.SturdyCombinedItemHandler(inventories))
             : new VersionedInventoryWrapper(SameSizeCombinedInvWrapper.create(inventories)));
 
         BlockPos farCorner = alongZ
