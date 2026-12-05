@@ -411,3 +411,14 @@ record SendJob(
   - 地址工作完成后自动释放。
 - 设置目前只有 API，GUI/命令仍在 P5；默认 priority=0、maxWorkers=1、filter 空。
 - 到达 ack 尚未实现，预留仍靠 600 tick TTL 释放。
+
+
+### P4 端口分配修复（三地址只发第一个）
+
+- 原因：调度器按地址选择端口时，每个地址独立找端口，没有跨地址的 used 集合；
+  三个地址都选中了同一个空闲端口。
+- 第一个地址 enqueue 后端口 assignedAddress=A；第二个地址 enqueue 被拒绝，
+  于是只有第一个包裹动画，检查站回滚并提示失败，源包裹保留。
+- 修复：整个调度批次维护 `Set<SendPortBlockEntity> usedPorts`，
+  一个端口只能分配给一个地址批次；不同地址会选不同端口并行。
+- 这是 P4 maxWorkers/多地址并行的回归修复。

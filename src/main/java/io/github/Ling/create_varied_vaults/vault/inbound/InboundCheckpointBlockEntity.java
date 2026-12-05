@@ -6,6 +6,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.UUID;
 
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
@@ -188,7 +190,9 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
         }
 
         // 每个地址最多分配 settings.maxWorkers 个发送端口；已有同地址工作的端口优先。
+        // 关键：端口在整个调度批次内不能同时分配给两个地址，否则第二个地址会 enqueue 失败。
         Map<String, List<SendPortBlockEntity>> portsByAddress = new HashMap<>();
+        Set<SendPortBlockEntity> usedPorts = new HashSet<>();
         for (String address : plan.packagesByAddress().keySet()) {
             int maxWorkers = addressSettings(address).maxWorkers();
             List<SendPortBlockEntity> chosen = new ArrayList<>();
@@ -196,19 +200,24 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
                 if (chosen.size() >= maxWorkers) {
                     break;
                 }
+                if (usedPorts.contains(port)) {
+                    continue;
+                }
                 if (address.equals(port.assignedAddress()) && port.hasActiveWork() && port.hasRoom()) {
                     chosen.add(port);
+                    usedPorts.add(port);
                 }
             }
             for (SendPortBlockEntity port : ports) {
                 if (chosen.size() >= maxWorkers) {
                     break;
                 }
-                if (chosen.contains(port)) {
+                if (usedPorts.contains(port)) {
                     continue;
                 }
                 if (port.canAccept(address, now)) {
                     chosen.add(port);
+                    usedPorts.add(port);
                 }
             }
             if (chosen.isEmpty()) {
