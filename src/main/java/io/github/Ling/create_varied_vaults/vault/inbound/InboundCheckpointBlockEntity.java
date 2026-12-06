@@ -539,14 +539,20 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
 
         categories = new ArrayList<>();
-        java.util.LinkedHashSet<String> addresses = new java.util.LinkedHashSet<>();
+        // 分类顺序必须稳定：优先使用检查站同步过来的地址顺序。
+        java.util.LinkedHashSet<String> addresses = new java.util.LinkedHashSet<>(clientStations);
+        java.util.Set<String> snapshotAddresses = new java.util.TreeSet<>();
         for (BigItemStack entry : newlyReceivedStockSnapshot) {
             String address = WarehouseRef.address(entry.stack);
             if (address != null && !address.isBlank()) {
-                addresses.add(address);
+                snapshotAddresses.add(address);
             }
         }
+        addresses.addAll(snapshotAddresses);
         for (String address : addresses) {
+            if (address.isBlank()) {
+                continue;
+            }
             ItemStack station = new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get());
             station.set(DataComponents.CUSTOM_NAME, Component.literal(address));
             categories.add(WarehouseRef.mark(station, address));

@@ -631,3 +631,10 @@ record SendJob(
 - 原因：打开 UI 后客户端又收到一次 block entity update；原版 `StockTickerBlockEntity.read`
   把空的 server categories 写回客户端，覆盖了由 warehouse_ref 派生出的分类。
 - 修复：客户端 `read` 后如果 categories 为空，从同步的 `ClientStations` 重建仓库分类。
+
+
+### P6l 分类顺序稳定
+
+- 分类原本按库存快照里的 warehouse_ref 顺序生成；InventorySummary 的 Map 顺序不稳定，导致 b/a/c 来回变。
+- 现在优先使用检查站同步的 `clientStations` 顺序（即地址列表/优先级顺序），
+  快照里多出的地址再按 TreeSet 排序追加。
