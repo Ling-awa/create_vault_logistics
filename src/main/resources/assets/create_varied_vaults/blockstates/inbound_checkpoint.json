@@ -1,7 +1,8 @@
 {
   "variants": {
-    "": {
-      "model": "create_varied_vaults:block/inbound_checkpoint"
-    }
+    "facing=north": { "model": "create_varied_vaults:block/inbound_checkpoint" },
+    "facing=east": { "model": "create_varied_vaults:block/inbound_checkpoint", "y": 90 },
+    "facing=south": { "model": "create_varied_vaults:block/inbound_checkpoint", "y": 180 },
+    "facing=west": { "model": "create_varied_vaults:block/inbound_checkpoint", "y": 270 }
   }
 }

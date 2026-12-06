@@ -162,60 +162,21 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
     }
 
+    private Direction inputDirection() {
+        // The contraption-control model's flat back is on the FACING side;
+        // the open/button side is opposite.
+        return getBlockState().getValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING);
+    }
+
     private IItemHandler targetHandler() {
         if (level == null || level.isClientSide) {
             return null;
         }
-        if (targetDirection != null) {
-            IItemHandler handler = handlerAt(targetDirection);
-            if (handler != null) {
-                return handler;
-            }
-            targetDirection = null;
-        }
-        for (Direction direction : Direction.values()) {
-            IItemHandler handler = handlerAt(direction);
-            if (handler != null) {
-                targetDirection = direction;
-                setChanged();
-                return handler;
-            }
-        }
-        return null;
+        return handlerAt(inputDirection());
     }
 
-    /**
-     * Only directly adjacent containers are input. Prefer one that actually
-     * contains packages, then the one with the most non-empty slots. This avoids
-     * picking e.g. a Blaze Burner fuel handler before the barrel/vault.
-     */
     private IItemHandler inputHandler() {
-        IItemHandler best = null;
-        int bestScore = -1;
-        for (Direction direction : Direction.values()) {
-            IItemHandler handler = handlerAt(direction);
-            if (handler == null) {
-                continue;
-            }
-            int score = 0;
-            boolean hasPackage = false;
-            for (int slot = 0; slot < handler.getSlots(); slot++) {
-                if (!handler.getStackInSlot(slot).isEmpty()) {
-                    score++;
-                    if (PackageItem.isPackage(handler.getStackInSlot(slot))) {
-                        hasPackage = true;
-                    }
-                }
-            }
-            if (hasPackage) {
-                return handler;
-            }
-            if (score > bestScore) {
-                best = handler;
-                bestScore = score;
-            }
-        }
-        return best != null ? best : targetHandler();
+        return targetHandler();
     }
 
     private IItemHandler handlerAt(Direction direction) {

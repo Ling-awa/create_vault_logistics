@@ -2,6 +2,7 @@ package io.github.Ling.create_varied_vaults.vault.inbound;
 
 import com.simibubi.create.content.logistics.stockTicker.StockTickerBlock;
 import com.simibubi.create.content.logistics.stockTicker.StockTickerBlockEntity;
+import com.simibubi.create.AllShapes;
 
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 
@@ -15,6 +16,9 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.BlockHitResult;
 
 /** 检查站：有管理员时复用原版仓储管理员 UI，没有管理员时打开检查站配置。 */
@@ -22,6 +26,17 @@ public class InboundCheckpointBlock extends StockTickerBlock {
 
     public InboundCheckpointBlock(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return AllShapes.CONTRAPTION_CONTROLS.get(state.getValue(FACING));
+    }
+
+    @Override
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos,
+                                        CollisionContext context) {
+        return AllShapes.CONTRAPTION_CONTROLS_COLLISION.get(state.getValue(FACING));
     }
 
     @Override
