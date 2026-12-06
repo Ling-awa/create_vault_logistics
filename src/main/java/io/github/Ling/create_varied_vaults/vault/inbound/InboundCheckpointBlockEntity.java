@@ -207,27 +207,44 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return handler;
     }
 
-    /** 璇诲彇姣忎釜鍖呰９鐨勫唴瀹瑰苟灞曞钩锛涗笉娑堣€楀寘瑁广€?*/
+    /** 读取输入：包裹内容 + 直接放在中间仓库里的散装物品。 */
     public List<ItemStack> readIncoming() {
+        InputSnapshot snapshot = readInput();
+        return snapshot.incoming();
+    }
+
+    private InputSnapshot readInput() {
+        List<ItemStack> packages = new ArrayList<>();
+        List<ItemStack> loose = new ArrayList<>();
         List<ItemStack> incoming = new ArrayList<>();
         IItemHandler handler = inputHandler();
         if (handler == null) {
-            return incoming;
+            return new InputSnapshot(List.copyOf(packages), List.copyOf(loose), List.copyOf(incoming));
         }
         for (int slot = 0; slot < handler.getSlots(); slot++) {
-            ItemStack box = handler.getStackInSlot(slot);
-            if (!PackageItem.isPackage(box)) {
+            ItemStack stack = handler.getStackInSlot(slot);
+            if (stack.isEmpty()) {
                 continue;
             }
-            ItemStackHandler contents = PackageItem.getContents(box);
-            for (int contentSlot = 0; contentSlot < contents.getSlots(); contentSlot++) {
-                ItemStack stack = contents.getStackInSlot(contentSlot);
-                if (!stack.isEmpty()) {
-                    incoming.add(stack.copy());
+            if (PackageItem.isPackage(stack)) {
+                packages.add(stack);
+                ItemStackHandler contents = PackageItem.getContents(stack);
+                for (int contentSlot = 0; contentSlot < contents.getSlots(); contentSlot++) {
+                    ItemStack item = contents.getStackInSlot(contentSlot);
+                    if (!item.isEmpty()) {
+                        incoming.add(item.copy());
+                    }
                 }
+            } else {
+                loose.add(stack.copy());
+                incoming.add(stack.copy());
             }
         }
-        return incoming;
+        return new InputSnapshot(List.copyOf(packages), List.copyOf(loose), List.copyOf(incoming));
+    }
+
+    private record InputSnapshot(List<ItemStack> packages, List<ItemStack> loose,
+                                 List<ItemStack> incoming) {
     }
 
     private List<ItemStack> readPackages(IItemHandler handler) {
@@ -244,27 +261,23 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return packages;
     }
 
-    private int countGroups(List<ItemStack> packages) {
+    private int countGroups(List<ItemStack> incoming) {
         List<ItemStack> totals = new ArrayList<>();
-        for (ItemStack box : packages) {
-            ItemStackHandler contents = PackageItem.getContents(box);
-            for (int slot = 0; slot < contents.getSlots(); slot++) {
-                ItemStack stack = contents.getStackInSlot(slot);
-                if (stack.isEmpty()) {
-                    continue;
+        for (ItemStack stack : incoming) {
+            if (stack.isEmpty()) {
+                continue;
+            }
+            ItemStack found = null;
+            for (ItemStack total : totals) {
+                if (ItemStack.isSameItemSameComponents(total, stack)) {
+                    found = total;
+                    break;
                 }
-                ItemStack found = null;
-                for (ItemStack total : totals) {
-                    if (ItemStack.isSameItemSameComponents(total, stack)) {
-                        found = total;
-                        break;
-                    }
-                }
-                if (found == null) {
-                    totals.add(stack.copyWithCount(stack.getCount()));
-                } else {
-                    found.grow(stack.getCount());
-                }
+            }
+            if (found == null) {
+                totals.add(stack.copyWithCount(stack.getCount()));
+            } else {
+                found.grow(stack.getCount());
             }
         }
         int groups = 0;
@@ -304,18 +317,18 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (transit == null) {
             return;
         }
-        List<ItemStack> packages = readPackages(transit);
+        InputSnapshot input = readInput();
         long now = level.getGameTime();
-        if (packages.isEmpty()) {
+        if (input.incoming().isEmpty()) {
             arrivalStart = 0;
             return;
         }
         if (arrivalStart <= 0) {
             arrivalStart = now;
         }
-        int groups = countGroups(packages);
+        int groups = countGroups(input.incoming());
         long age = Math.max(0, now - arrivalStart);
-        if (!shouldSort(age, packages.size(), groups) || now < sortRetryAt) {
+        if (!shouldSort(age, input.packages().size(), groups) || now < sortRetryAt) {
             return;
         }
         if (dispatch(null)) {
@@ -441,14 +454,23 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 "create_varied_vaults.checkpoint.no_packages"), true);
             return false;
         }
-        List<ItemStack> sourceBoxes = new ArrayList<>();
-        for (int slot = 0; slot < transit.getSlots(); slot++) {
-            ItemStack box = transit.getStackInSlot(slot);
-            if (PackageItem.isPackage(box)) {
-                ItemStack extracted = transit.extractItem(slot, 1, false);
-                if (!extracted.isEmpty()) {
-                    sourceBoxes.add(extracted);
-                }
+        // Mixed input: both package items and loose stacks in the intermediate vault
+        // are consumed by this dispatch. Keep every extracted stack for rollback.
+        List<ItemStack> sourceStacks = new ArrayList<>();
+        int slot = 0;
+        while (slot < transit.getSlots()) {
+            ItemStack stack = transit.getStackInSlot(slot);
+            if (stack.isEmpty()) {
+                slot++;
+                continue;
+            }
+            int amount = PackageItem.isPackage(stack) ? stack.getCount() : stack.getCount();
+            ItemStack extracted = transit.extractItem(slot, amount, false);
+            if (extracted.isEmpty()) {
+                slot++;
+            } else {
+                sourceStacks.add(extracted);
+                // Slots shift after a removal; do not increment yet.
             }
         }
 
@@ -477,8 +499,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             // Remove packages already queued this attempt before restoring the source
             // boxes; otherwise a failed dispatch duplicates those contents.
             enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
-            for (ItemStack box : sourceBoxes) {
-                net.neoforged.neoforge.items.ItemHandlerHelper.insertItemStacked(transit, box, false);
+            for (ItemStack stack : sourceStacks) {
+                net.neoforged.neoforge.items.ItemHandlerHelper.insertItemStacked(transit, stack, false);
             }
             message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.send_failed"), true);
