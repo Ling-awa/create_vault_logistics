@@ -48,6 +48,7 @@
   "create_varied_vaults.manager.no_address": "Unregistered container",
   "create_varied_vaults.manager.no_frequency": "Tune this manager to a logistics network before placing it",
   "create_varied_vaults.manager.packagers": "Packagers: %s",
+  "create_varied_vaults.manager.send": "Send",
   "create_varied_vaults.send_port.no_frequency": "Tune this send port to a logistics network before placing it",
   "create_varied_vaults.station.address_duplicate": "Address %s is already used by another station",
   "create_varied_vaults.station.address_set": "Station address set to %s",

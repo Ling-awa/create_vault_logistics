@@ -542,3 +542,17 @@ record SendJob(
   - 找该 binding 上方有 Frogport 的 Packager；
   - `attemptToSend(PackagingRequest)`，不走 broadcastPackageRequest。
 - 尚未把 Stock Keeper 请求 UI 接上；当前管理员仍是状态列表 + 悬停库存。
+
+
+### P6d 仓库管理员下单 UI（MVP）
+
+- 管理员界面上方为仓库标签（最多 4 个），下方为当前仓库的独立库存网格；
+- 库存使用带 `warehouse_ref` 的假物品显示，不合并；
+- 点击仓库行切换；点击物品选中；
+- 底部包裹地址输入框 + 发送按钮；
+- 发送时只允许 READY 仓库，调用 `WarehouseOrderPayload`：
+  - 校验 binding；
+  - 去掉假标签；
+  - 找该仓库上方有 Frogport 的 Packager；
+  - 直接 `attemptToSend`。
+- 当前每个物品一次发送一个堆叠，尚无数量输入/搜索/滚动。

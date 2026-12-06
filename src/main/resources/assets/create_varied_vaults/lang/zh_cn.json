@@ -48,6 +48,7 @@
   "create_varied_vaults.manager.no_address": "未登记容器",
   "create_varied_vaults.manager.no_frequency": "请先在物流网络上绑定频率，再放置仓库管理员",
   "create_varied_vaults.manager.packagers": "打包机：%s",
+  "create_varied_vaults.manager.send": "发送",
   "create_varied_vaults.send_port.no_frequency": "请先在物流网络上绑定频率，再放置发送端口",
   "create_varied_vaults.station.address_duplicate": "地址 %s 已被其他站点使用",
   "create_varied_vaults.station.address_set": "站点地址已设为 %s",
