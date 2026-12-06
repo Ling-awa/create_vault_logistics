@@ -428,6 +428,9 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
     protected void read(CompoundTag compound, HolderLookup.Provider registries, boolean clientPacket) {
         super.read(compound, registries, clientPacket);
         if (clientPacket) {
+            // A block update after a multiblock upgrade must invalidate the
+            // client-side cached combined handler as well.
+            refreshCapabilities();
             return;
         }
         if (compound.contains(NBT_VAULT_ID)) {
@@ -532,6 +535,14 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
             level.setBlock(getBlockPos(), state.setValue(ItemVaultBlock.LARGE, radius > 2),
                 Block.UPDATE_CLIENTS | Block.UPDATE_INVISIBLE);
         }
+        itemCapability = null;
+        fluidCapability = null;
+        invalidateCapabilities();
+        setChanged();
+    }
+
+    /** Drop cached combined handlers after a whole-multiblock upgrade/reform. */
+    public void refreshCapabilities() {
         itemCapability = null;
         fluidCapability = null;
         invalidateCapabilities();

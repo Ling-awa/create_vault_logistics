@@ -186,6 +186,15 @@ public class VaultUpgradeKitItem extends Item {
                     replaceBlock(level, plan, target);
                 }
                 VaultMultiblockPartitioner.reform(level, shape.controller());
+                // Every part was replaced individually. Drop stale capability
+                // caches after the final controller/shape is known so Jade and
+                // Packagers see the complete vault from any clicked part.
+                for (BlockPos pos : positions) {
+                    if (level.getBlockEntity(pos) instanceof VaultBlockEntity vault) {
+                        vault.refreshCapabilities();
+                    }
+                    level.invalidateCapabilities(pos);
+                }
             } finally {
                 VaultUpgradeGuard.end();
             }
