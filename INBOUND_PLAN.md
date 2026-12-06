@@ -702,3 +702,11 @@ record SendJob(
 - 所有启用的下限都满足，或任一上限达到（>=），自动调用检查站 `dispatch`。
 - 失败进入 100 tick 冷却，不重置到货计时；成功重置。
 - 配置写入 checkpoint NBT，并同步。
+
+
+### P10 保险库输入兼容
+
+- 检查站优先使用相邻 `VaultBlockEntity.getItemHandlerForSide()`；
+- 如果直接相邻的 handler 没有包裹，会以检查站为中心 2 格范围扫描保险库，
+  取第一个实际包含 `PackageItem` 的处理器；
+- 修复坚固板/新变体多方块延长后，检查站贴着的是非 controller 部件、或能力缓存尚未刷新的情况。

@@ -182,6 +182,39 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return null;
     }
 
+    /** Prefer an adjacent/nearby handler that actually contains packages. */
+    private IItemHandler inputHandler() {
+        IItemHandler direct = targetHandler();
+        if (direct != null && hasPackage(direct)) {
+            return direct;
+        }
+        for (int radius = 1; radius <= 2; radius++) {
+            for (BlockPos candidate : BlockPos.betweenClosed(
+                worldPosition.offset(-radius, -radius, -radius),
+                worldPosition.offset(radius, radius, radius))) {
+                if (candidate.equals(worldPosition)) {
+                    continue;
+                }
+                if (level.getBlockEntity(candidate) instanceof VaultBlockEntity vault) {
+                    IItemHandler handler = vault.getItemHandlerForSide();
+                    if (handler != null && hasPackage(handler)) {
+                        return handler;
+                    }
+                }
+            }
+        }
+        return direct;
+    }
+
+    private boolean hasPackage(IItemHandler handler) {
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            if (PackageItem.isPackage(handler.getStackInSlot(slot))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private IItemHandler handlerAt(Direction direction) {
         if (level == null) {
             return null;
@@ -205,7 +238,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     /** 璇诲彇姣忎釜鍖呰９鐨勫唴瀹瑰苟灞曞钩锛涗笉娑堣€楀寘瑁广€?*/
     public List<ItemStack> readIncoming() {
         List<ItemStack> incoming = new ArrayList<>();
-        IItemHandler handler = targetHandler();
+        IItemHandler handler = inputHandler();
         if (handler == null) {
             return incoming;
         }
@@ -295,7 +328,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (level == null || level.isClientSide || level.getGameTime() % 20 != 0) {
             return;
         }
-        IItemHandler transit = targetHandler();
+        IItemHandler transit = inputHandler();
         if (transit == null) {
             return;
         }
@@ -430,7 +463,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             portsByAddress.put(address, chosen);
         }
 
-        IItemHandler transit = targetHandler();
+        IItemHandler transit = inputHandler();
         if (transit == null) {
             message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.no_packages"), true);
