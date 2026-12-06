@@ -30,10 +30,17 @@ import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.ItemStackHandler;
 
 import com.simibubi.create.content.logistics.box.PackageItem;
+import com.simibubi.create.content.logistics.packager.IdentifiedInventory;
+import com.simibubi.create.content.logistics.packager.InventorySummary;
+import com.simibubi.create.content.logistics.packager.PackagingRequest;
+import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
+import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBehaviour.RequestType;
+import com.simibubi.create.content.logistics.stockTicker.PackageOrderWithCrafts;
+import com.simibubi.create.content.logistics.stockTicker.StockTickerBlockEntity;
 
 /**
  * 鍏ュ簱妫€鏌ョ珯锛氳鍙栫浉閭讳腑杞粨搴撻噷鐨勫寘瑁癸紝鏌ヨ鍚岄鐜囩珯鐐癸紝杩愯 ShipmentPlanner銆? * P2 鍙墦鍗拌鍒掞紝涓嶇敓鎴?鍙戦€佸寘瑁广€? */
-public class InboundCheckpointBlockEntity extends BlockEntity {
+public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
     private UUID frequency;
     private Direction targetDirection;
@@ -401,9 +408,86 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 
+    public List<WarehouseBinding> bindings() {
+        if (level == null || level.isClientSide || frequency == null) {
+            return List.of();
+        }
+        return WarehouseBindingScanner.scan(level, frequency,
+            InboundNetwork.stations(level, frequency));
+    }
+
     @Override
-    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.saveAdditional(tag, registries);
+    public InventorySummary getRecentSummary() {
+        return buildSummary();
+    }
+
+    @Override
+    public InventorySummary getAccurateSummary() {
+        return buildSummary();
+    }
+
+    private InventorySummary buildSummary() {
+        InventorySummary summary = new InventorySummary();
+        int links = 0;
+        for (WarehouseBinding binding : bindings()) {
+            if (binding.address().isBlank()) {
+                continue;
+            }
+            WarehouseStationBlockEntity station = InboundNetwork.station(level, frequency, binding.address());
+            if (station == null) {
+                continue;
+            }
+            links++;
+            for (ItemStack stack : station.stockContents()) {
+                summary.add(WarehouseRef.mark(stack, binding.address()), stack.getCount());
+            }
+        }
+        summary.contributingLinks = links;
+        return summary;
+    }
+
+    @Override
+    public boolean broadcastPackageRequest(RequestType type, PackageOrderWithCrafts order,
+                                          IdentifiedInventory ignoredHandler, String address) {
+        Map<String, List<PackagingRequest>> byWarehouse = new java.util.LinkedHashMap<>();
+        for (var entry : order.stacks()) {
+            String warehouse = WarehouseRef.address(entry.stack);
+            if (warehouse == null || warehouse.isBlank()) {
+                continue;
+            }
+            ItemStack real = WarehouseRef.strip(entry.stack);
+            if (real.isEmpty()) {
+                continue;
+            }
+            byWarehouse.computeIfAbsent(warehouse, ignored -> new ArrayList<>())
+                .add(PackagingRequest.create(real.copyWithCount(1), entry.count, address, 0,
+                    new org.apache.commons.lang3.mutable.MutableBoolean(true), 1,
+                    level.random.nextInt(), order));
+        }
+        boolean any = false;
+        for (Map.Entry<String, List<PackagingRequest>> entry : byWarehouse.entrySet()) {
+            WarehouseBinding binding = bindings().stream()
+                .filter(candidate -> candidate.address().equals(entry.getKey()))
+                .filter(candidate -> candidate.status() == WarehouseBindingStatus.READY)
+                .findFirst().orElse(null);
+            if (binding == null) {
+                continue;
+            }
+            PackagerBlockEntity packager = binding.packagers().stream()
+                .filter(candidate -> level.getBlockEntity(candidate.getBlockPos().above())
+                    instanceof com.simibubi.create.content.logistics.packagePort.frogport.FrogportBlockEntity)
+                .findFirst().orElse(null);
+            if (packager != null) {
+                packager.attemptToSend(entry.getValue());
+                any = true;
+            }
+        }
+        return any;
+    }
+
+    @Override
+    protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
+        super.write(tag, registries, clientPacket);
         if (frequency != null) {
             tag.putUUID("Freq", frequency);
         }
@@ -425,8 +509,8 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
     }
 
     @Override
-    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.loadAdditional(tag, registries);
+    protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
+        super.read(tag, registries, clientPacket);
         frequency = tag.hasUUID("Freq") ? tag.getUUID("Freq") : null;
         targetDirection = tag.contains("Target") ? Direction.byName(tag.getString("Target")) : null;
         addressConfigs.clear();
@@ -455,5 +539,3 @@ public class InboundCheckpointBlockEntity extends BlockEntity {
         }
     }
 }
-
-

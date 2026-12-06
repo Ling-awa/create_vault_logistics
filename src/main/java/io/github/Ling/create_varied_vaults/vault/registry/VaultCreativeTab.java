@@ -65,7 +65,6 @@ public final class VaultCreativeTab {
                 output.accept(AllVaults.WAREHOUSE_STATION_ITEM.get());
                 output.accept(AllVaults.INBOUND_CHECKPOINT_ITEM.get());
                 output.accept(AllVaults.SEND_PORT_ITEM.get());
-                output.accept(AllVaults.WAREHOUSE_MANAGER_ITEM.get());
             })
             .build());
 

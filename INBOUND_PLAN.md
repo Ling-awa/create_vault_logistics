@@ -556,3 +556,18 @@ record SendJob(
   - 找该仓库上方有 Frogport 的 Packager；
   - 直接 `attemptToSend`。
 - 当前每个物品一次发送一个堆叠，尚无数量输入/搜索/滚动。
+
+
+### P6e 检查站直接复用 Stock Ticker（进行中）
+
+- `InboundCheckpointBlock` 改为继承 `StockTickerBlock`；
+- `InboundCheckpointBlockEntity` 改为继承 `StockTickerBlockEntity`；
+- 检查站本身成为管理员工作台：
+  - 有 keeper（座位实体/HEATER）→ 原版 Stock Keeper Request UI；
+  - 没有 keeper / 潜行右键 → 检查站配置 UI；
+  - 右键 keeper 实体由 Create 原版 handler 打开。
+- 覆盖 `getRecentSummary` / `getAccurateSummary` / `broadcastPackageRequest`：
+  - 库存使用带 warehouse_ref 的假物品；
+  - 下单按仓库找 Packager。
+- `warehouse_manager` 方块不再放入创造页；旧方块保留兼容。
+- 检查站 NBT 改用 `StockTickerBlockEntity.write/read`。
