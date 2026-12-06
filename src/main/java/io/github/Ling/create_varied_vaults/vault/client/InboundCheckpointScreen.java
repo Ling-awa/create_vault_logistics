@@ -36,6 +36,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
     private ScrollInput maxWorkersInput;
     private Label maxWorkersLabel;
     private int editing = -1;
+    private int scrollOffset;
 
     private record Entry(String address, ItemStack filter, int maxWorkers) {
     }
@@ -143,24 +144,44 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
     }
 
     private void renderCards(GuiGraphics graphics, int mouseX, int mouseY) {
-        for (int i = 0; i < entries.size() && i < 4; i++) {
+        int visible = 4;
+        for (int row = 0; row < visible; row++) {
+            int index = scrollOffset + row;
+            if (index >= entries.size()) {
+                break;
+            }
             int x = leftPos + 7;
-            int y = topPos + 25 + i * 20;
+            int y = topPos + 25 + row * 20;
             graphics.enableScissor(x, y, x + 154, y + 18);
             AllGuiTextures.STOCK_KEEPER_CATEGORY_ENTRY.render(graphics, x, y);
             graphics.disableScissor();
             graphics.fill(x + 154, y, x + 155, y + 18, 0xFF8B8B8B);
 
             graphics.renderItem(new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get()), x + 14, y + 1);
-            graphics.drawString(font, entries.get(i).address(), x + 35, y + 5, 0x656565, false);
+            graphics.drawString(font, entries.get(index).address(), x + 35, y + 5, 0x656565, false);
 
-            if (i > 0) {
+            if (index > 0) {
                 AllGuiTextures.STOCK_KEEPER_CATEGORY_UP.render(graphics, x + 160, y + 1);
             }
-            if (i < entries.size() - 1) {
+            if (index < entries.size() - 1) {
                 AllGuiTextures.STOCK_KEEPER_CATEGORY_DOWN.render(graphics, x + 160, y + 10);
             }
         }
+        if (entries.size() > visible) {
+            Component page = Component.literal((scrollOffset + 1) + "-"
+                + Math.min(entries.size(), scrollOffset + visible) + " / " + entries.size());
+            graphics.drawString(font, page, leftPos + 8, topPos + 108, 0x6B5B4D, false);
+        }
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (editing < 0 && entries.size() > 4) {
+            int direction = (int) Math.signum(scrollY);
+            scrollOffset = Math.max(0, Math.min(entries.size() - 4, scrollOffset - direction));
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override
@@ -180,8 +201,12 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         if (x < 0 || x >= 154 || y < 0) {
             return -1;
         }
-        int index = y / 20;
-        if (index < 0 || index >= entries.size() || index >= 4 || y % 20 >= 18) {
+        int row = y / 20;
+        if (row < 0 || row >= 4 || y % 20 >= 18) {
+            return -1;
+        }
+        int index = scrollOffset + row;
+        if (index < 0 || index >= entries.size()) {
             return -1;
         }
         return index;
@@ -210,16 +235,18 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         int x = (int) mouseX - (leftPos + 7);
         int y = (int) mouseY - (topPos + 25);
         if (x >= 0 && x < 154) {
-            int index = y / 20;
-            if (index >= 0 && index < entries.size() && y % 20 < 18) {
+            int row = y / 20;
+            int index = scrollOffset + row;
+            if (row >= 0 && row < 4 && index >= 0 && index < entries.size() && y % 20 < 18) {
                 startEditing(index);
                 playUiSound(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK.value(), 1, 1);
                 return true;
             }
         }
         if (x >= 158 && x < 170) {
-            int index = y / 20;
-            if (index >= 0 && index < entries.size()) {
+            int row = y / 20;
+            int index = scrollOffset + row;
+            if (row >= 0 && row < 4 && index >= 0 && index < entries.size()) {
                 int localY = y % 20;
                 if (localY < 10 && index > 0) {
                     Entry entry = entries.remove(index);
