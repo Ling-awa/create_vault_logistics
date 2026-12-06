@@ -645,3 +645,14 @@ record SendJob(
 - 客户端 read 后不再只在 categories 为空时重建；
 - 只要 clientStations 非空，就按它的顺序重建 categories，并立即按新顺序重建库存快照；
 - clientStations 来自检查站 addresses()（settings.order），因此分类顺序与检查站地址列表/优先级一致。
+
+
+### P7 多包裹出库 + 理包兼容
+
+- 多包裹：`Packager.attemptToSend` 一次只生成一个包裹；自定义出库改为循环调用，
+  直到 `PackagingRequest` 数量为 0 或没有进展。
+- 理包信息：
+  - 每个仓库订单使用同一个 orderId；
+  - `packageCounter` 从 0 开始（之前误传 1）；
+  - `PackageOrderWithCrafts` 使用去掉 warehouse_ref 的真实 BigItemStack 构建；
+  - `attemptToSend` 会给每个包裹写入 PACKAGE_ORDER_DATA、orderId、fragmentIndex、final 标志。

@@ -454,7 +454,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     @Override
     public boolean broadcastPackageRequest(RequestType type, PackageOrderWithCrafts order,
                                           IdentifiedInventory ignoredHandler, String address) {
-        Map<String, List<PackagingRequest>> byWarehouse = new java.util.LinkedHashMap<>();
+        Map<String, List<WarehouseLine>> byWarehouse = new java.util.LinkedHashMap<>();
         for (var entry : order.stacks()) {
             String warehouse = WarehouseRef.address(entry.stack);
             if (warehouse == null || warehouse.isBlank()) {
@@ -465,12 +465,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 continue;
             }
             byWarehouse.computeIfAbsent(warehouse, ignored -> new ArrayList<>())
-                .add(PackagingRequest.create(real.copyWithCount(1), entry.count, address, 0,
-                    new org.apache.commons.lang3.mutable.MutableBoolean(true), 1,
-                    level.random.nextInt(), order));
+                .add(new WarehouseLine(real, entry.count));
         }
+
         boolean any = false;
-        for (Map.Entry<String, List<PackagingRequest>> entry : byWarehouse.entrySet()) {
+        for (Map.Entry<String, List<WarehouseLine>> entry : byWarehouse.entrySet()) {
             WarehouseBinding binding = bindings().stream()
                 .filter(candidate -> candidate.address().equals(entry.getKey()))
                 .filter(candidate -> candidate.status() == WarehouseBindingStatus.READY)
@@ -482,13 +481,44 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 .filter(candidate -> level.getBlockEntity(candidate.getBlockPos().above())
                     instanceof com.simibubi.create.content.logistics.packagePort.frogport.FrogportBlockEntity)
                 .findFirst().orElse(null);
-            if (packager != null) {
-                packager.attemptToSend(entry.getValue());
-                any = true;
+            if (packager == null) {
+                continue;
             }
+
+            List<BigItemStack> ordered = new ArrayList<>();
+            for (WarehouseLine line : entry.getValue()) {
+                ordered.add(new BigItemStack(WarehouseRef.strip(line.stack()), line.count()));
+            }
+            PackageOrderWithCrafts cleanContext = PackageOrderWithCrafts.simple(ordered);
+            List<PackagingRequest> requests = new ArrayList<>();
+            int orderId = level.random.nextInt();
+            for (WarehouseLine line : entry.getValue()) {
+                requests.add(PackagingRequest.create(
+                    line.stack().copyWithCount(1), line.count(), address, 0,
+                    new org.apache.commons.lang3.mutable.MutableBoolean(true), 0,
+                    orderId, cleanContext));
+            }
+
+            int guard = 0;
+            while (guard++ < 128) {
+                int before = requests.stream().mapToInt(PackagingRequest::getCount).sum();
+                if (before <= 0) {
+                    break;
+                }
+                packager.attemptToSend(requests);
+                int after = requests.stream().mapToInt(PackagingRequest::getCount).sum();
+                if (after >= before) {
+                    break;
+                }
+            }
+            any = true;
         }
         return any;
     }
+
+    private record WarehouseLine(ItemStack stack, int count) {
+    }
+
 
     @Override
     public List<List<BigItemStack>> getClientStockSnapshot() {
@@ -539,7 +569,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
 
         categories = new ArrayList<>();
-        // 分类顺序必须稳定：优先使用检查站同步过来的地址顺序。
         java.util.LinkedHashSet<String> addresses = new java.util.LinkedHashSet<>(clientStations);
         java.util.Set<String> snapshotAddresses = new java.util.TreeSet<>();
         for (BigItemStack entry : newlyReceivedStockSnapshot) {
@@ -599,20 +628,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             ItemStack station = new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get());
             station.set(DataComponents.CUSTOM_NAME, Component.literal(address));
             categories.add(WarehouseRef.mark(station, address));
-        }
-    }
-
-    @Override
-    public void tick() {
-        super.tick();
-        if (level == null || level.isClientSide || level.getGameTime() % 10 != 0) {
-            return;
-        }
-        for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-            BlockEntity neighbor = level.getBlockEntity(worldPosition.relative(direction));
-            if (neighbor instanceof BlazeBurnerBlockEntity blaze) {
-                blaze.stockKeeper = true;
-            }
         }
     }
 
