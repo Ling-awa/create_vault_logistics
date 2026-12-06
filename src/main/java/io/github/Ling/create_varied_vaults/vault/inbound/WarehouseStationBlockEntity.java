@@ -10,6 +10,7 @@ import io.github.Ling.create_varied_vaults.vault.capacity.CapacityProvider;
 import io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshot;
 import io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshots;
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
+import io.github.Ling.create_varied_vaults.vault.client.WarehouseStationHighlightClient;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -234,6 +235,9 @@ public class WarehouseStationBlockEntity extends BlockEntity {
     @Override
     public void onLoad() {
         super.onLoad();
+        if (level != null && level.isClientSide) {
+            WarehouseStationHighlightClient.track(worldPosition);
+        }
         if (level != null && !level.isClientSide && !address.isBlank()) {
             if (!InboundNetwork.register(this)) {
                 CreateVariedVaults.LOGGER.warn("[inbound] duplicate station address '{}' at {}", address, worldPosition);
@@ -243,6 +247,9 @@ public class WarehouseStationBlockEntity extends BlockEntity {
 
     @Override
     public void setRemoved() {
+        if (level != null && level.isClientSide) {
+            WarehouseStationHighlightClient.untrack(worldPosition);
+        }
         if (level != null && !level.isClientSide) {
             InboundNetwork.unregister(this);
         }
