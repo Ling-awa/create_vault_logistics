@@ -445,8 +445,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 continue;
             }
             links++;
+            boolean sellable = binding.status() == WarehouseBindingStatus.READY;
             for (ItemStack stack : station.stockContents()) {
-                summary.add(WarehouseRef.mark(stack, binding.address()), stack.getCount());
+                ItemStack display = WarehouseRef.mark(stack, binding.address());
+                if (!sellable) {
+                    display = WarehouseRef.markUnsellable(display);
+                }
+                summary.add(display, stack.getCount());
             }
         }
         summary.contributingLinks = links;
