@@ -604,3 +604,13 @@ record SendJob(
 - 原因：服务端 categories 已生成，但通过烈焰人打开 UI 时客户端 block entity 的 categories 可能还没收到更新；
 - 修复：`receiveStockPacket` 在 categories 为空时，直接从库存里的 `warehouse_ref` 推导分类（仓库站点图标 + 地址名），再按地址分组。
 - 这样即使 block update 晚到，第一次打开 UI 也能显示仓库分类。
+
+
+### P6i 分类崩溃修复
+
+- 崩溃：`StockKeeperRequestScreen.refreshSearchResults` 里
+  `currentItemSource.size()` 大于 `categories.size()`；
+- 原因：客户端先收到库存快照，后收到 categories block update，二者数量不一致；
+- 修复：覆盖 `getClientStockSnapshot()`，发现
+  `lastClientsideStockSnapshot.size() != categories.size() + 1`
+  时，用 `lastClientsideStockSnapshotAsSummary` 按当前 categories 重新分组。

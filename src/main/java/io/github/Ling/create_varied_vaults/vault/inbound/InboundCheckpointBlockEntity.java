@@ -492,6 +492,38 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     @Override
+    public List<List<BigItemStack>> getClientStockSnapshot() {
+        if (lastClientsideStockSnapshot != null
+            && lastClientsideStockSnapshot.size() != categories.size() + 1) {
+            rebuildClientSnapshot();
+        }
+        return super.getClientStockSnapshot();
+    }
+
+    private void rebuildClientSnapshot() {
+        if (lastClientsideStockSnapshotAsSummary == null) {
+            return;
+        }
+        List<BigItemStack> remaining = new ArrayList<>(
+            lastClientsideStockSnapshotAsSummary.getStacksByCount());
+        List<List<BigItemStack>> rebuilt = new ArrayList<>();
+        for (ItemStack category : categories) {
+            String address = WarehouseRef.address(category);
+            List<BigItemStack> inCategory = new ArrayList<>();
+            for (java.util.Iterator<BigItemStack> iterator = remaining.iterator(); iterator.hasNext();) {
+                BigItemStack entry = iterator.next();
+                if (address != null && address.equals(WarehouseRef.address(entry.stack))) {
+                    inCategory.add(entry);
+                    iterator.remove();
+                }
+            }
+            rebuilt.add(inCategory);
+        }
+        rebuilt.add(new ArrayList<>(remaining));
+        lastClientsideStockSnapshot = rebuilt;
+    }
+
+    @Override
     public void receiveStockPacket(List<BigItemStack> stacks, boolean endOfTransmission) {
         if (newlyReceivedStockSnapshot == null) {
             newlyReceivedStockSnapshot = new ArrayList<>();
