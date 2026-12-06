@@ -16,6 +16,8 @@ import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointMenu;
 import io.github.Ling.create_varied_vaults.vault.network.InboundConfigNetwork;
 
 import net.createmod.catnip.animation.AnimationTickHolder;
+import net.createmod.catnip.animation.LerpedFloat;
+import net.createmod.catnip.animation.LerpedFloat.Chaser;
 import net.createmod.catnip.gui.element.GuiGameElement;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
@@ -36,7 +38,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
     private ScrollInput maxWorkersInput;
     private Label maxWorkersLabel;
     private int editing = -1;
-    private int scrollOffset;
+    private final LerpedFloat listScroll = LerpedFloat.linear().startWithValue(0);
 
     private record Entry(String address, ItemStack filter, int maxWorkers) {
     }
@@ -145,16 +147,19 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
 
     private void renderCards(GuiGraphics graphics, int mouseX, int mouseY) {
         int visible = 4;
-        for (int row = 0; row < visible; row++) {
-            int index = scrollOffset + row;
-            if (index >= entries.size()) {
-                break;
+        int listX = leftPos + 7;
+        int listY = topPos + 25;
+        int listHeight = visible * 20;
+        float scroll = listScroll.getValue();
+
+        graphics.enableScissor(listX, listY, listX + 167, listY + listHeight);
+        for (int index = 0; index < entries.size(); index++) {
+            int y = listY + Math.round((index - scroll) * 20f);
+            if (y + 18 < listY || y > listY + listHeight) {
+                continue;
             }
-            int x = leftPos + 7;
-            int y = topPos + 25 + row * 20;
-            graphics.enableScissor(x, y, x + 154, y + 18);
+            int x = listX;
             AllGuiTextures.STOCK_KEEPER_CATEGORY_ENTRY.render(graphics, x, y);
-            graphics.disableScissor();
             graphics.fill(x + 154, y, x + 155, y + 18, 0xFF8B8B8B);
 
             graphics.renderItem(new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get()), x + 14, y + 1);
@@ -167,21 +172,40 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
                 AllGuiTextures.STOCK_KEEPER_CATEGORY_DOWN.render(graphics, x + 160, y + 10);
             }
         }
+        graphics.disableScissor();
+
         if (entries.size() > visible) {
-            Component page = Component.literal((scrollOffset + 1) + "-"
-                + Math.min(entries.size(), scrollOffset + visible) + " / " + entries.size());
+            int first = Math.min(entries.size(), Math.round(listScroll.getValue()) + 1);
+            int last = Math.min(entries.size(), Math.round(listScroll.getValue()) + visible);
+            Component page = Component.literal(first + "-" + last + " / " + entries.size());
             graphics.drawString(font, page, leftPos + 8, topPos + 108, 0x6B5B4D, false);
         }
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (editing < 0 && entries.size() > 4) {
-            int direction = (int) Math.signum(scrollY);
-            scrollOffset = Math.max(0, Math.min(entries.size() - 4, scrollOffset - direction));
-            return true;
+        if (editing >= 0 || entries.size() <= 4) {
+            return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
         }
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        int maxScroll = Math.max(0, entries.size() - 4);
+        int direction = (int) (Math.ceil(Math.abs(scrollY)) * -Math.signum(scrollY));
+        float target = Math.max(0, Math.min(maxScroll,
+            Math.round(listScroll.getChaseTarget() + direction)));
+        listScroll.chase(target, 0.5, Chaser.EXP);
+        return true;
+    }
+
+    @Override
+    protected void containerTick() {
+        super.containerTick();
+        int maxScroll = Math.max(0, entries.size() - 4);
+        if (listScroll.getChaseTarget() > maxScroll) {
+            listScroll.chase(maxScroll, 0.5, Chaser.EXP);
+        }
+        listScroll.tickChaser();
+        if (Math.abs(listScroll.getValue() - listScroll.getChaseTarget()) < 1 / 16f) {
+            listScroll.setValue(listScroll.getChaseTarget());
+        }
     }
 
     @Override
@@ -198,15 +222,11 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
     private int cardAt(double mouseX, double mouseY) {
         int x = (int) mouseX - (leftPos + 7);
         int y = (int) mouseY - (topPos + 25);
-        if (x < 0 || x >= 154 || y < 0) {
+        if (x < 0 || x >= 154 || y < 0 || y >= 80 || !listScroll.settled()) {
             return -1;
         }
-        int row = y / 20;
-        if (row < 0 || row >= 4 || y % 20 >= 18) {
-            return -1;
-        }
-        int index = scrollOffset + row;
-        if (index < 0 || index >= entries.size()) {
+        int index = (int) Math.floor(y / 20.0 + listScroll.getValue());
+        if (index < 0 || index >= entries.size() || index >= listScroll.getValue() + 4) {
             return -1;
         }
         return index;
@@ -234,18 +254,18 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         }
         int x = (int) mouseX - (leftPos + 7);
         int y = (int) mouseY - (topPos + 25);
-        if (x >= 0 && x < 154) {
+        if (x >= 0 && x < 154 && listScroll.settled()) {
             int row = y / 20;
-            int index = scrollOffset + row;
+            int index = (int) Math.floor(y / 20.0 + listScroll.getValue());
             if (row >= 0 && row < 4 && index >= 0 && index < entries.size() && y % 20 < 18) {
                 startEditing(index);
                 playUiSound(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK.value(), 1, 1);
                 return true;
             }
         }
-        if (x >= 158 && x < 170) {
+        if (x >= 158 && x < 170 && listScroll.settled()) {
             int row = y / 20;
-            int index = scrollOffset + row;
+            int index = (int) Math.floor(y / 20.0 + listScroll.getValue());
             if (row >= 0 && row < 4 && index >= 0 && index < entries.size()) {
                 int localY = y % 20;
                 if (localY < 10 && index > 0) {
