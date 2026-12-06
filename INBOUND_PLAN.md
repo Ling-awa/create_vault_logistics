@@ -656,3 +656,13 @@ record SendJob(
   - `packageCounter` 从 0 开始（之前误传 1）；
   - `PackageOrderWithCrafts` 使用去掉 warehouse_ref 的真实 BigItemStack 构建；
   - `attemptToSend` 会给每个包裹写入 PACKAGE_ORDER_DATA、orderId、fragmentIndex、final 标志。
+
+
+### P7b 跨仓库订单碎片
+
+- 一个 UI 订单现在共用一个 orderId；
+- 每个仓库分配一个 linkIndex；
+- 只有最后一个仓库请求 finalLink=true；
+- 每个链接的 packageCounter 从 0 开始；
+- PackageOrderWithCrafts 使用全局去 warehouse_ref 的 orderedStacks + orderedCrafts；
+- 理包机可以把 A/B 两个仓库的木板碎片识别为同一订单并合并/合成。

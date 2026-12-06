@@ -38,6 +38,7 @@ import com.simibubi.create.content.logistics.packager.InventorySummary;
 import com.simibubi.create.content.logistics.packager.PackagingRequest;
 import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBehaviour.RequestType;
+import com.simibubi.create.content.logistics.stockTicker.PackageOrder;
 import com.simibubi.create.content.logistics.stockTicker.PackageOrderWithCrafts;
 import com.simibubi.create.content.logistics.stockTicker.StockTickerBlockEntity;
 import com.simibubi.create.content.processing.burner.BlazeBurnerBlockEntity;
@@ -467,35 +468,48 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             byWarehouse.computeIfAbsent(warehouse, ignored -> new ArrayList<>())
                 .add(new WarehouseLine(real, entry.count));
         }
+        if (byWarehouse.isEmpty()) {
+            return false;
+        }
 
+        // 整个订单共用一个 orderId；每个仓库一个 linkIndex，最后一个仓库 finalLink。
+        List<BigItemStack> cleanStacks = order.stacks().stream()
+            .map(entry -> new BigItemStack(WarehouseRef.strip(entry.stack), entry.count))
+            .toList();
+        List<PackageOrderWithCrafts.CraftingEntry> cleanCrafts = new ArrayList<>();
+        for (PackageOrderWithCrafts.CraftingEntry craft : order.orderedCrafts()) {
+            List<BigItemStack> pattern = craft.pattern().stacks().stream()
+                .map(entry -> new BigItemStack(WarehouseRef.strip(entry.stack), entry.count))
+                .toList();
+            cleanCrafts.add(new PackageOrderWithCrafts.CraftingEntry(new PackageOrder(pattern), craft.count()));
+        }
+        PackageOrderWithCrafts cleanContext = new PackageOrderWithCrafts(
+            new PackageOrder(cleanStacks), cleanCrafts);
+
+        int orderId = level.random.nextInt();
+        int linkIndex = 0;
+        int links = byWarehouse.size();
         boolean any = false;
         for (Map.Entry<String, List<WarehouseLine>> entry : byWarehouse.entrySet()) {
+            boolean finalLink = linkIndex == links - 1;
             WarehouseBinding binding = bindings().stream()
                 .filter(candidate -> candidate.address().equals(entry.getKey()))
                 .filter(candidate -> candidate.status() == WarehouseBindingStatus.READY)
                 .findFirst().orElse(null);
-            if (binding == null) {
-                continue;
-            }
-            PackagerBlockEntity packager = binding.packagers().stream()
+            PackagerBlockEntity packager = binding == null ? null : binding.packagers().stream()
                 .filter(candidate -> level.getBlockEntity(candidate.getBlockPos().above())
                     instanceof com.simibubi.create.content.logistics.packagePort.frogport.FrogportBlockEntity)
                 .findFirst().orElse(null);
             if (packager == null) {
+                linkIndex++;
                 continue;
             }
 
-            List<BigItemStack> ordered = new ArrayList<>();
-            for (WarehouseLine line : entry.getValue()) {
-                ordered.add(new BigItemStack(WarehouseRef.strip(line.stack()), line.count()));
-            }
-            PackageOrderWithCrafts cleanContext = PackageOrderWithCrafts.simple(ordered);
             List<PackagingRequest> requests = new ArrayList<>();
-            int orderId = level.random.nextInt();
             for (WarehouseLine line : entry.getValue()) {
                 requests.add(PackagingRequest.create(
-                    line.stack().copyWithCount(1), line.count(), address, 0,
-                    new org.apache.commons.lang3.mutable.MutableBoolean(true), 0,
+                    line.stack().copyWithCount(1), line.count(), address, linkIndex,
+                    new org.apache.commons.lang3.mutable.MutableBoolean(finalLink), 0,
                     orderId, cleanContext));
             }
 
@@ -512,6 +526,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 }
             }
             any = true;
+            linkIndex++;
         }
         return any;
     }
