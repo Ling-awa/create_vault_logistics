@@ -261,26 +261,31 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return packages;
     }
 
-    private int countGroups(List<ItemStack> incoming) {
+    private int countGroups(InputSnapshot input) {
+        // A loose stack occupies one "package" and counts as one group by itself.
+        int groups = input.loose().size();
         List<ItemStack> totals = new ArrayList<>();
-        for (ItemStack stack : incoming) {
-            if (stack.isEmpty()) {
-                continue;
-            }
-            ItemStack found = null;
-            for (ItemStack total : totals) {
-                if (ItemStack.isSameItemSameComponents(total, stack)) {
-                    found = total;
-                    break;
+        for (ItemStack box : input.packages()) {
+            ItemStackHandler contents = PackageItem.getContents(box);
+            for (int slot = 0; slot < contents.getSlots(); slot++) {
+                ItemStack stack = contents.getStackInSlot(slot);
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                ItemStack found = null;
+                for (ItemStack total : totals) {
+                    if (ItemStack.isSameItemSameComponents(total, stack)) {
+                        found = total;
+                        break;
+                    }
+                }
+                if (found == null) {
+                    totals.add(stack.copyWithCount(stack.getCount()));
+                } else {
+                    found.grow(stack.getCount());
                 }
             }
-            if (found == null) {
-                totals.add(stack.copyWithCount(stack.getCount()));
-            } else {
-                found.grow(stack.getCount());
-            }
         }
-        int groups = 0;
         for (ItemStack total : totals) {
             int max = Math.max(1, total.getMaxStackSize());
             groups += (total.getCount() + max - 1) / max;
@@ -326,9 +331,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (arrivalStart <= 0) {
             arrivalStart = now;
         }
-        int groups = countGroups(input.incoming());
+        int packageUnits = input.packages().size() + input.loose().size();
+        int groups = countGroups(input);
         long age = Math.max(0, now - arrivalStart);
-        if (!shouldSort(age, input.packages().size(), groups) || now < sortRetryAt) {
+        if (!shouldSort(age, packageUnits, groups) || now < sortRetryAt) {
             return;
         }
         if (dispatch(null)) {
