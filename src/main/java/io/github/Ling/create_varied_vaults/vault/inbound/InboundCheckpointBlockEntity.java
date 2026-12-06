@@ -500,10 +500,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 .filter(candidate -> candidate.address().equals(entry.getKey()))
                 .filter(candidate -> candidate.status() == WarehouseBindingStatus.READY)
                 .findFirst().orElse(null);
-            PackagerBlockEntity packager = binding == null ? null : binding.packagers().stream()
-                .filter(candidate -> level.getBlockEntity(candidate.getBlockPos().above())
-                    instanceof com.simibubi.create.content.logistics.packagePort.frogport.FrogportBlockEntity)
-                .findFirst().orElse(null);
+            PackagerBlockEntity packager = binding == null ? null
+                : binding.packagers().stream().findFirst().orElse(null);
             if (packager == null) {
                 linkIndex++;
                 continue;

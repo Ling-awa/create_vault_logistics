@@ -71,10 +71,7 @@ public final class WarehouseOrderNetwork {
                 return;
             }
             int count = Math.max(1, payload.count());
-            PackagerBlockEntity packager = binding.packagers().stream()
-                .filter(candidate -> level.getBlockEntity(candidate.getBlockPos().above())
-                    instanceof com.simibubi.create.content.logistics.packagePort.frogport.FrogportBlockEntity)
-                .findFirst().orElse(null);
+            PackagerBlockEntity packager = binding.packagers().stream().findFirst().orElse(null);
             if (packager == null) {
                 return;
             }

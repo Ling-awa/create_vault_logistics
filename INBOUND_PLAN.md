@@ -682,3 +682,13 @@ record SendJob(
   - StockKeeper 的 revalidateOrders 会把不可售条目数量归零并移除；
   - JEI/EMI 从 summary 取数量，因而无法自动下单。
 - 服务端 `broadcastPackageRequest` 仍只接受 READY binding。
+
+
+### P8b 不可出库选择/蛙港
+
+- `WarehouseBindingScanner` 不再要求 Packager 上方有 Frogport；READY 只要求同网络 Packager。
+- 移除 checkpoint/network 的 Frogport 过滤。
+- 新增 `StockKeeperRequestScreenMixin`：
+  - 在 `revalidateOrders` 头部移除所有 `warehouse_unsellable` 订单条目；
+  - 发送按钮会先 revalidate，因此不可出库物品不会进入实际订单；
+  - JEI/EMI 仍从排除 unsellable 的客户端 summary 取数量。

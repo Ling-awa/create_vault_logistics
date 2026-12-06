@@ -9,7 +9,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
-import com.simibubi.create.content.logistics.packagePort.frogport.FrogportBlockEntity;
 import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBehaviour;
 import com.simibubi.create.content.logistics.packagerLink.PackagerLinkBlockEntity;
@@ -133,9 +132,7 @@ public final class WarehouseBindingScanner {
                 continue;
             }
             sameNetwork = true;
-            if (level.getBlockEntity(packager.getBlockPos().above()) instanceof FrogportBlockEntity) {
-                return WarehouseBindingStatus.READY;
-            }
+            return WarehouseBindingStatus.READY;
         }
         if (sameNetwork) {
             return WarehouseBindingStatus.NO_FROGPORT;
