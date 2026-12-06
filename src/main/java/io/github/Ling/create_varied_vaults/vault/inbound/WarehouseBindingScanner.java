@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import io.github.Ling.create_varied_vaults.vault.blockentity.VaultBlockEntity;
+import com.simibubi.create.content.logistics.vault.ItemVaultBlockEntity;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -120,6 +121,12 @@ public final class WarehouseBindingScanner {
             VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
                 ? resolved : vault;
             return controller.getBlockPos();
+        }
+        // Create's own large item vault also needs canonicalizing; otherwise a
+        // station on one part and a Packager on another part never match.
+        if (target instanceof ItemVaultBlockEntity vault) {
+            ItemVaultBlockEntity controller = vault.getControllerBE();
+            return controller == null ? target.getBlockPos() : controller.getBlockPos();
         }
         return target.getBlockPos();
     }
