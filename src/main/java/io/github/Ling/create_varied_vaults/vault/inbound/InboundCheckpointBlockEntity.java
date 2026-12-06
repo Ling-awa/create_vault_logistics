@@ -182,37 +182,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return null;
     }
 
-    /** Prefer an adjacent/nearby handler that actually contains packages. */
+    /** Only containers directly adjacent to the checkpoint are considered input. */
     private IItemHandler inputHandler() {
-        IItemHandler direct = targetHandler();
-        if (direct != null && hasPackage(direct)) {
-            return direct;
-        }
-        for (int radius = 1; radius <= 2; radius++) {
-            for (BlockPos candidate : BlockPos.betweenClosed(
-                worldPosition.offset(-radius, -radius, -radius),
-                worldPosition.offset(radius, radius, radius))) {
-                if (candidate.equals(worldPosition)) {
-                    continue;
-                }
-                if (level.getBlockEntity(candidate) instanceof VaultBlockEntity vault) {
-                    IItemHandler handler = vault.getItemHandlerForSide();
-                    if (handler != null && hasPackage(handler)) {
-                        return handler;
-                    }
-                }
-            }
-        }
-        return direct;
-    }
-
-    private boolean hasPackage(IItemHandler handler) {
-        for (int slot = 0; slot < handler.getSlots(); slot++) {
-            if (PackageItem.isPackage(handler.getStackInSlot(slot))) {
-                return true;
-            }
-        }
-        return false;
+        return targetHandler();
     }
 
     private IItemHandler handlerAt(Direction direction) {
@@ -482,6 +454,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
         int sent = 0;
         boolean failed = false;
+        Map<SendPortBlockEntity, Integer> enqueued = new HashMap<>();
         for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
             List<SendPortBlockEntity> chosen = portsByAddress.get(entry.getKey());
             int index = 0;
@@ -491,6 +464,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     failed = true;
                     break;
                 }
+                enqueued.merge(port, 1, Integer::sum);
                 sent++;
             }
             if (failed) {
@@ -500,6 +474,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
         if (failed) {
             releaseReservations(reservationIds);
+            // Remove packages already queued this attempt before restoring the source
+            // boxes; otherwise a failed dispatch duplicates those contents.
+            enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
             for (ItemStack box : sourceBoxes) {
                 net.neoforged.neoforge.items.ItemHandlerHelper.insertItemStacked(transit, box, false);
             }

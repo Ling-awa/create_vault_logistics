@@ -84,6 +84,14 @@ public class SendPortBlockEntity extends PackagerBlockEntity {
         return true;
     }
 
+    /** 撤销本次 dispatch 已经排进队列、但尚未开始动画的包裹，避免失败重试时复制。 */
+    public void rollbackEnqueued(int count) {
+        for (int i = 0; i < count && !queuedExitingPackages.isEmpty(); i++) {
+            queuedExitingPackages.remove(queuedExitingPackages.size() - 1);
+        }
+        notifyUpdate();
+    }
+
     @Override
     public void tick() {
         super.tick();
