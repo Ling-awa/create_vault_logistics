@@ -673,3 +673,12 @@ record SendJob(
 - StockTickerBlockEntity 正常在 broadcastPackageRequest 中更新 previouslyUsedAddress；
 - 我们的自定义 override 漏了这一步，导致下次打开 UI 地址为空；
 - 现在同样设置 previouslyUsedAddress 并 notifyUpdate，地址会随 block entity 持久化/同步。
+
+
+### P8 不可打包物品
+
+- 只有 READY 仓库的物品可被下单；其他状态仍显示，但带 `warehouse_unsellable` 与 lore “无法打包出库”。
+- 客户端 `lastClientsideStockSnapshotAsSummary` 排除 unsellable：
+  - StockKeeper 的 revalidateOrders 会把不可售条目数量归零并移除；
+  - JEI/EMI 从 summary 取数量，因而无法自动下单。
+- 服务端 `broadcastPackageRequest` 仍只接受 READY binding。

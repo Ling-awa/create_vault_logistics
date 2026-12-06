@@ -52,6 +52,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private final ReservationLedger reservations = new ReservationLedger();
     private final Map<String, CheckpointAddressSettings> addressConfigs = new LinkedHashMap<>();
     private final List<String> clientStations = new ArrayList<>();
+    private List<BigItemStack> clientStockEntries = new ArrayList<>();
 
     public InboundCheckpointBlockEntity(BlockPos pos, BlockState state) {
         super(AllVaults.INBOUND_CHECKPOINT_BE.get(), pos, state);
@@ -551,8 +552,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (lastClientsideStockSnapshotAsSummary == null) {
             return;
         }
-        List<BigItemStack> remaining = new ArrayList<>(
-            lastClientsideStockSnapshotAsSummary.getStacksByCount());
+        List<BigItemStack> remaining = clientStockEntries.isEmpty()
+            ? new ArrayList<>(lastClientsideStockSnapshotAsSummary.getStacksByCount())
+            : new ArrayList<>(clientStockEntries);
         List<List<BigItemStack>> rebuilt = new ArrayList<>();
         for (ItemStack category : categories) {
             String address = WarehouseRef.address(category);
@@ -580,10 +582,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return;
         }
 
+        clientStockEntries = new ArrayList<>(newlyReceivedStockSnapshot);
         lastClientsideStockSnapshotAsSummary = new InventorySummary();
         lastClientsideStockSnapshot = new ArrayList<>();
         for (BigItemStack entry : newlyReceivedStockSnapshot) {
-            lastClientsideStockSnapshotAsSummary.add(entry);
+            if (!WarehouseRef.isUnsellable(entry.stack)) {
+                lastClientsideStockSnapshotAsSummary.add(entry);
+            }
         }
 
         categories = new ArrayList<>();

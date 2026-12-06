@@ -60,6 +60,7 @@
   "create_varied_vaults.tooltip.copper": "每个保险库可以存放一种流体最多 _%s B_，适合_混合存储流体_。",
   "create_varied_vaults.tooltip.item": "每个保险库可以存放 _%s 组_ 物品。",
   "create_varied_vaults.tooltip.sturdy": "每个保险库可以存放 _%s 件_ 任意物品，适合存储大量_不同的不可堆叠物品_。",
+  "create_varied_vaults.tooltip.unsellable": "无法打包出库",
   "create_varied_vaults.tooltip.upgrade_kit": "右键保险库时：_升级保险库_并且_保留物品_。一次升级_整个保险库_，每方块消耗一个工具，数量不足无法升级。",
   "create_varied_vaults.upgrade.done": "已升级 %s 个保险库方块（消耗 %s 个升级工具）",
   "create_varied_vaults.upgrade.failed": "升级失败，未消耗任何工具",

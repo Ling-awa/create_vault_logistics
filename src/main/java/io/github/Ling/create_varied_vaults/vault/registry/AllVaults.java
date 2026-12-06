@@ -67,6 +67,11 @@ public final class AllVaults {
             .persistent(Codec.STRING)
             .networkSynchronized(ByteBufCodecs.STRING_UTF8)
             .build());
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> WAREHOUSE_UNSELLABLE =
+        DATA_COMPONENTS.register("warehouse_unsellable", () -> DataComponentType.<Boolean>builder()
+            .persistent(Codec.BOOL)
+            .networkSynchronized(ByteBufCodecs.BOOL)
+            .build());
 
     public static final DeferredHolder<MenuType<?>, MenuType<InboundCheckpointMenu>> INBOUND_CHECKPOINT_MENU =
         MENUS.register("inbound_checkpoint", () -> IMenuTypeExtension.create(
