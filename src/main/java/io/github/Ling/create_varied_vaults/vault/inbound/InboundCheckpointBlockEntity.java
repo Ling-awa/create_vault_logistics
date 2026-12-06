@@ -22,6 +22,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.core.component.DataComponents;
+import com.simibubi.create.content.logistics.BigItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.Level;
@@ -390,7 +393,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        CompoundTag tag = saveWithoutMetadata(registries);
+        CompoundTag tag = new CompoundTag();
+        write(tag, registries, true);
         if (level != null && !level.isClientSide) {
             ListTag stationTag = new ListTag();
             for (String address : addresses()) {
@@ -427,6 +431,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     private InventorySummary buildSummary() {
+        refreshCategories();
         InventorySummary summary = new InventorySummary();
         int links = 0;
         for (WarehouseBinding binding : bindings()) {
@@ -483,6 +488,51 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
         }
         return any;
+    }
+
+    @Override
+    public void receiveStockPacket(List<BigItemStack> stacks, boolean endOfTransmission) {
+        if (newlyReceivedStockSnapshot == null) {
+            newlyReceivedStockSnapshot = new ArrayList<>();
+        }
+        newlyReceivedStockSnapshot.addAll(stacks);
+        if (!endOfTransmission) {
+            return;
+        }
+
+        lastClientsideStockSnapshotAsSummary = new InventorySummary();
+        lastClientsideStockSnapshot = new ArrayList<>();
+        for (BigItemStack entry : newlyReceivedStockSnapshot) {
+            lastClientsideStockSnapshotAsSummary.add(entry);
+        }
+
+        List<BigItemStack> remaining = new ArrayList<>(newlyReceivedStockSnapshot);
+        for (ItemStack category : categories) {
+            String address = WarehouseRef.address(category);
+            List<BigItemStack> inCategory = new ArrayList<>();
+            for (java.util.Iterator<BigItemStack> iterator = remaining.iterator(); iterator.hasNext();) {
+                BigItemStack entry = iterator.next();
+                if (address != null && address.equals(WarehouseRef.address(entry.stack))) {
+                    inCategory.add(entry);
+                    iterator.remove();
+                }
+            }
+            lastClientsideStockSnapshot.add(inCategory);
+        }
+        lastClientsideStockSnapshot.add(new ArrayList<>(remaining));
+        newlyReceivedStockSnapshot = null;
+    }
+
+    private void refreshCategories() {
+        if (level == null || level.isClientSide) {
+            return;
+        }
+        categories = new ArrayList<>();
+        for (String address : addresses()) {
+            ItemStack station = new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get());
+            station.set(DataComponents.CUSTOM_NAME, Component.literal(address));
+            categories.add(WarehouseRef.mark(station, address));
+        }
     }
 
     @Override

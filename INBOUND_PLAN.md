@@ -571,3 +571,15 @@ record SendJob(
   - 下单按仓库找 Packager。
 - `warehouse_manager` 方块不再放入创造页；旧方块保留兼容。
 - 检查站 NBT 改用 `StockTickerBlockEntity.write/read`。
+
+
+### P6f 检查站分类 + 旧管理员方块停用
+
+- 旧 `warehouse_manager` 方块改为惰性兼容方块，不再打开 UI；创造页已移除。
+- 检查站本身作为 Stock Ticker：
+  - keeper 存在 → 原版 Stock Keeper Request UI；
+  - 无 keeper/潜行 → 检查站配置。
+- 分类实现：
+  - `categories` 由仓库地址生成（仓库站点图标 + 地址名）；
+  - 覆盖 `receiveStockPacket`，按 `warehouse_ref` 把假库存分到对应分类；
+  - 同一物品在不同仓库会出现在不同地址分类下。
