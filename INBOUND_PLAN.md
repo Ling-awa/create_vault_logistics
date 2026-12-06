@@ -666,3 +666,10 @@ record SendJob(
 - 每个链接的 packageCounter 从 0 开始；
 - PackageOrderWithCrafts 使用全局去 warehouse_ref 的 orderedStacks + orderedCrafts；
 - 理包机可以把 A/B 两个仓库的木板碎片识别为同一订单并合并/合成。
+
+
+### P7c 仓储管理员地址保存
+
+- StockTickerBlockEntity 正常在 broadcastPackageRequest 中更新 previouslyUsedAddress；
+- 我们的自定义 override 漏了这一步，导致下次打开 UI 地址为空；
+- 现在同样设置 previouslyUsedAddress 并 notifyUpdate，地址会随 block entity 持久化/同步。

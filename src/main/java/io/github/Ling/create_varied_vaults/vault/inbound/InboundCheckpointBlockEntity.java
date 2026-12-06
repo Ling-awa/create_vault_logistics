@@ -455,6 +455,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     @Override
     public boolean broadcastPackageRequest(RequestType type, PackageOrderWithCrafts order,
                                           IdentifiedInventory ignoredHandler, String address) {
+        // StockTickerBlockEntity normally does this in its override; keep it for UI address persistence.
+        previouslyUsedAddress = address;
+        notifyUpdate();
         Map<String, List<WarehouseLine>> byWarehouse = new java.util.LinkedHashMap<>();
         for (var entry : order.stacks()) {
             String warehouse = WarehouseRef.address(entry.stack);
