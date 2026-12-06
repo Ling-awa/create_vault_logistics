@@ -24,11 +24,8 @@ import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
 
 /**
- * 仓库站点方块实体：找到一个相邻容器/保险库，提供地址、内容和容量快照。
- *
- * <p>P1 目标选择：优先 {@link CapacityProvider}（我们的保险库），否则普通 {@link IItemHandler}。
- * 正式 GUI 会允许玩家指定目标；当前先自动找。
- */
+ * 浠撳簱绔欑偣鏂瑰潡瀹炰綋锛氭壘鍒颁竴涓浉閭诲鍣?淇濋櫓搴擄紝鎻愪緵鍦板潃銆佸唴瀹瑰拰瀹归噺蹇収銆? *
+ * <p>P1 鐩爣閫夋嫨锛氫紭鍏?{@link CapacityProvider}锛堟垜浠殑淇濋櫓搴擄級锛屽惁鍒欐櫘閫?{@link IItemHandler}銆? * 姝ｅ紡 GUI 浼氬厑璁哥帺瀹舵寚瀹氱洰鏍囷紱褰撳墠鍏堣嚜鍔ㄦ壘銆? */
 public class WarehouseStationBlockEntity extends BlockEntity {
 
     private static final int ADDRESS_MAX = 64;
@@ -96,13 +93,27 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         }
     }
 
-    private BlockPos targetPos() {
+    public BlockPos targetPos() {
         // Connected direction points outward; the attached block is opposite it.
         return worldPosition.relative(WarehouseStationBlock.connectedDirection(getBlockState()).getOpposite());
     }
 
-    private BlockEntity target() {
+    public BlockEntity target() {
         return level == null ? null : level.getBlockEntity(targetPos());
+    }
+
+    public List<BlockPos> containerBlocks() {
+        BlockEntity target = target();
+        if (target instanceof VaultBlockEntity vault) {
+            VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
+                ? resolved : vault;
+            List<BlockPos> parts = new ArrayList<>();
+            for (VaultBlockEntity part : controller.parts()) {
+                parts.add(part.getBlockPos());
+            }
+            return parts;
+        }
+        return target == null ? List.of() : List.of(target.getBlockPos());
     }
 
     private IItemHandler targetHandler() {
@@ -217,3 +228,4 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         return saveWithoutMetadata(registries);
     }
 }
+

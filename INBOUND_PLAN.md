@@ -484,3 +484,26 @@ record SendJob(
   - 非空过滤直接使用 `Screen.getTooltipFromItem` 的 FilterItem tooltip（与 Create 过滤器显示一致）；
   - 并行数。
 - 点击区域仍只覆盖卡片左侧，不包含上下箭头。
+
+
+---
+
+## P6a 仓库-打包机绑定模型（已完成）
+
+- `WarehouseBindingStatus`：
+  - `READY`：有地址、同网络 Packager、上方 Frogport；
+  - `NO_STATION`：有 Packager，但目标容器没有站点；
+  - `NO_PACKAGER`：有站点，但容器周围没有同网络 Packager；
+  - `PACKAGER_OFFLINE`：有 Packager，但没有相邻 Stock Link；
+  - `WRONG_NETWORK`：Packager 的 Stock Link 频率不匹配；
+  - `NO_FROGPORT`：Packager 同网络，但上方没有 Frogport。
+- `WarehouseBindingScanner`：
+  1. 先遍历同频率 Stock Link 的 Packager；
+  2. 再围绕站点目标容器扫描，补未入网/错网络的 Packager；
+  3. 以容器 key（保险库归一到控制器）合并站点与 Packager；
+  4. 站点没有 Packager → NO_PACKAGER；
+  5. 网络 Packager 没有站点 → NO_STATION。
+- `WarehouseBinding` 暴露 address/container/packagers/status，只有 READY 可下单。
+- 站点暴露 `target()` / `containerBlocks()` 供扫描器使用。
+
+**验证**：编译、构建绿；下一步接仓库管理员方块/UI。
