@@ -13,10 +13,10 @@ import net.minecraft.world.item.ItemStack;
 /** 仓库站点配置界面：只编辑地址，没有物品槽。 */
 public class InboundStationMenu extends MenuBase<WarehouseStationBlockEntity> {
 
-    private String initialAddress = "";
+    private String initialAddress;
 
     public String initialAddress() {
-        return initialAddress;
+        return initialAddress == null ? "" : initialAddress;
     }
 
     public InboundStationMenu(MenuType<?> type, int id, Inventory inv, RegistryFriendlyByteBuf data) {

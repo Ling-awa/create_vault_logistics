@@ -1,0 +1,4 @@
+{
+  "parent": "create:block/stock_ticker",
+  "render_type": "minecraft:cutout"
+}

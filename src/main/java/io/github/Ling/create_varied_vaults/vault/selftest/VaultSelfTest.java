@@ -667,8 +667,8 @@ public final class VaultSelfTest {
         }
         CreateVariedVaults.LOGGER.info("[selftest] creative tab: {} stacks, first={}", displayed.size(),
             BuiltInRegistries.ITEM.getKey(displayed.get(0).getItem()));
-        if (displayed.size() != 26) {
-            return fail("creative tab has " + displayed.size() + " stacks, expected 26");
+        if (displayed.size() != 27) {
+            return fail("creative tab has " + displayed.size() + " stacks, expected 27");
         }
         if (!BuiltInRegistries.ITEM.getKey(displayed.get(0).getItem())
             .equals(ResourceLocation.fromNamespaceAndPath("create", "item_vault"))) {
@@ -698,7 +698,11 @@ public final class VaultSelfTest {
         }
         if (!BuiltInRegistries.ITEM.getKey(displayed.get(25).getItem()).getPath()
             .equals("send_port")) {
-            return fail("creative tab last slot is not send_port");
+            return fail("creative tab slot 25 is not send_port");
+        }
+        if (!BuiltInRegistries.ITEM.getKey(displayed.get(26).getItem()).getPath()
+            .equals("warehouse_manager")) {
+            return fail("creative tab last slot is not warehouse_manager");
         }
 
         clearRegion(level, base.offset(-4, -2, -2), base.offset(19 * 4 + 4, 4, 4));

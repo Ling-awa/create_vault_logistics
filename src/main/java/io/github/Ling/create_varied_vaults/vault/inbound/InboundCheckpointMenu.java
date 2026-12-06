@@ -28,13 +28,13 @@ public class InboundCheckpointMenu extends MenuBase<InboundCheckpointBlockEntity
 
     public boolean slotsActive;
     public ItemStackHandler proxyInventory;
-    private List<AddressView> clientAddresses = List.of();
+    private List<AddressView> clientAddresses;
 
     public record AddressView(String address, ItemStack filter, int maxWorkers) {
     }
 
     public List<AddressView> clientAddresses() {
-        return List.copyOf(clientAddresses);
+        return clientAddresses == null ? List.of() : List.copyOf(clientAddresses);
     }
 
     public InboundCheckpointMenu(MenuType<?> type, int id, Inventory inv, RegistryFriendlyByteBuf data) {

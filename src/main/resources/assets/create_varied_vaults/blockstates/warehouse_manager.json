@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "create_varied_vaults:block/warehouse_manager"
+    }
+  }
+}

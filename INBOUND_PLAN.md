@@ -507,3 +507,19 @@ record SendJob(
 - 站点暴露 `target()` / `containerBlocks()` 供扫描器使用。
 
 **验证**：编译、构建绿；下一步接仓库管理员方块/UI。
+
+
+### P6b 仓库管理员方块/只读 UI（已完成）
+
+- 新方块 `warehouse_manager`：
+  - 必须绑定物流网络频率才能放置；
+  - 贴检查站；
+  - 右键打开按仓库分开的只读列表。
+- 绑定扫描结果按仓库显示：
+  - address / container；
+  - 状态（READY / NO_STATION / NO_PACKAGER / PACKAGER_OFFLINE / WRONG_NETWORK / NO_FROGPORT）；
+  - Packager 数量；
+  - 真实库存数量（`stockContents`，不合并）。
+- UI 复用 `STOCK_KEEPER_CATEGORY_*` 资产；每仓库一行，悬停显示状态、Packager 数和库存。
+- 菜单打开数据带完整快照，避免第一次打开读到旧数据。
+- 尚未接下单；只有 READY 的绑定保留给下一步 `attemptToSend`。

@@ -18,6 +18,10 @@ import io.github.Ling.create_varied_vaults.vault.inbound.InboundStationMenu;
 import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlock;
 import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlockItem;
+import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseManagerBlock;
+import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseManagerBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseManagerBlockItem;
+import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseManagerMenu;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlock;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockItem;
@@ -39,17 +43,13 @@ import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
- * 方块 / 物品 / 方块实体类型的注册入口：**循环 {@link VaultVariants#ALL} 生成 19 套**，不手写 19 遍
- * （PLAN §5.2）。原版 {@code create:item_vault} 是"铁 + 原版功能"那一格，按用户要求保持原样、不注册也不改。
- *
- * <p>每个变体必须有**自己的** {@link BlockEntityType}：Create 的多方块连通只看方块实体类型
- * （PLAN §2.3），共用类型会让不同档次/功能拼成一个多方块。
- */
+ * 鏂瑰潡 / 鐗╁搧 / 鏂瑰潡瀹炰綋绫诲瀷鐨勬敞鍐屽叆鍙ｏ細**寰幆 {@link VaultVariants#ALL} 鐢熸垚 19 濂?*锛屼笉鎵嬪啓 19 閬? * 锛圥LAN 搂5.2锛夈€傚師鐗?{@code create:item_vault} 鏄?閾?+ 鍘熺増鍔熻兘"閭ｄ竴鏍硷紝鎸夌敤鎴疯姹備繚鎸佸師鏍枫€佷笉娉ㄥ唽涔熶笉鏀广€? *
+ * <p>姣忎釜鍙樹綋蹇呴』鏈?*鑷繁鐨?* {@link BlockEntityType}锛欳reate 鐨勫鏂瑰潡杩為€氬彧鐪嬫柟鍧楀疄浣撶被鍨? * 锛圥LAN 搂2.3锛夛紝鍏辩敤绫诲瀷浼氳涓嶅悓妗ｆ/鍔熻兘鎷兼垚涓€涓鏂瑰潡銆? */
 public final class AllVaults {
 
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(CreateVariedVaults.MODID);
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(CreateVariedVaults.MODID);
-    /** 缺失模组物品的占位物；不放进创造页，只在旧内容缺 id 时出现。 */
+    /** 缂哄け妯＄粍鐗╁搧鐨勫崰浣嶇墿锛涗笉鏀捐繘鍒涢€犻〉锛屽彧鍦ㄦ棫鍐呭缂?id 鏃跺嚭鐜般€?*/
     public static final DeferredItem<MissingItem> MISSING_ITEM = ITEMS.registerItem(
         "missing_item", properties -> new MissingItem(properties.stacksTo(64)));
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITY_TYPES =
@@ -61,12 +61,16 @@ public final class AllVaults {
         MENUS.register("inbound_checkpoint", () -> IMenuTypeExtension.create(
             (id, inventory, data) -> new InboundCheckpointMenu(
                 AllVaults.INBOUND_CHECKPOINT_MENU.get(), id, inventory, data)));
+    public static final DeferredHolder<MenuType<?>, MenuType<WarehouseManagerMenu>> WAREHOUSE_MANAGER_MENU =
+        MENUS.register("warehouse_manager", () -> IMenuTypeExtension.create(
+            (id, inventory, data) -> new WarehouseManagerMenu(
+                AllVaults.WAREHOUSE_MANAGER_MENU.get(), id, inventory, data)));
     public static final DeferredHolder<MenuType<?>, MenuType<InboundStationMenu>> WAREHOUSE_STATION_MENU =
         MENUS.register("warehouse_station", () -> IMenuTypeExtension.create(
             (id, inventory, data) -> new InboundStationMenu(
                 AllVaults.WAREHOUSE_STATION_MENU.get(), id, inventory, data)));
 
-    /** 入库仓库站点：贴容器/保险库，发布地址与容量。 */
+    /** 鍏ュ簱浠撳簱绔欑偣锛氳创瀹瑰櫒/淇濋櫓搴擄紝鍙戝竷鍦板潃涓庡閲忋€?*/
     public static final DeferredBlock<WarehouseStationBlock> WAREHOUSE_STATION = BLOCKS.register(
         "warehouse_station", () -> new WarehouseStationBlock(
             BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL).noOcclusion()));
@@ -86,6 +90,17 @@ public final class AllVaults {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<InboundCheckpointBlockEntity>>
         INBOUND_CHECKPOINT_BE = BLOCK_ENTITY_TYPES.register("inbound_checkpoint",
             () -> BlockEntityType.Builder.of(InboundCheckpointBlockEntity::new, INBOUND_CHECKPOINT.get())
+                .build(null));
+
+    public static final DeferredBlock<WarehouseManagerBlock> WAREHOUSE_MANAGER = BLOCKS.register(
+        "warehouse_manager", () -> new WarehouseManagerBlock(
+            BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL).noOcclusion()));
+    public static final DeferredItem<BlockItem> WAREHOUSE_MANAGER_ITEM = ITEMS.register(
+        "warehouse_manager", () -> new WarehouseManagerBlockItem(
+            WAREHOUSE_MANAGER.get(), new Item.Properties()));
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<WarehouseManagerBlockEntity>>
+        WAREHOUSE_MANAGER_BE = BLOCK_ENTITY_TYPES.register("warehouse_manager",
+            () -> BlockEntityType.Builder.of(WarehouseManagerBlockEntity::new, WAREHOUSE_MANAGER.get())
                 .build(null));
 
     public static final DeferredBlock<SendPortBlock> SEND_PORT = BLOCKS.register(
@@ -114,7 +129,7 @@ public final class AllVaults {
                 variant.id(), () -> new VaultBlockItem(block.get(), new Item.Properties())
             ));
 
-            // 供应商在注册表解析时才执行，那时 TYPES_BY_VARIANT 已经填满，可以安全自引用。
+            // 渚涘簲鍟嗗湪娉ㄥ唽琛ㄨВ鏋愭椂鎵嶆墽琛岋紝閭ｆ椂 TYPES_BY_VARIANT 宸茬粡濉弧锛屽彲浠ュ畨鍏ㄨ嚜寮曠敤銆?
             TYPES_BY_VARIANT.put(variant, BLOCK_ENTITY_TYPES.register(variant.id(), () -> createType(variant)));
         }
     }
@@ -129,17 +144,17 @@ public final class AllVaults {
         MENUS.register(modEventBus);
     }
 
-    /** 变体 → 方块实体类型（联通、能力、自检都走这里）。 */
+    /** 鍙樹綋 鈫?鏂瑰潡瀹炰綋绫诲瀷锛堣仈閫氥€佽兘鍔涖€佽嚜妫€閮借蛋杩欓噷锛夈€?*/
     public static BlockEntityType<VaultBlockEntity> blockEntityType(VaultVariant variant) {
         return require(TYPES_BY_VARIANT, variant).get();
     }
 
-    /** 变体 → 方块。资源生成、客户端模型替换、自检都从这里取。 */
+    /** 鍙樹綋 鈫?鏂瑰潡銆傝祫婧愮敓鎴愩€佸鎴风妯″瀷鏇挎崲銆佽嚜妫€閮戒粠杩欓噷鍙栥€?*/
     public static VaultBlock block(VaultVariant variant) {
         return require(BLOCKS_BY_VARIANT, variant).get();
     }
 
-    /** 变体 → 方块物品。 */
+    /** 鍙樹綋 鈫?鏂瑰潡鐗╁搧銆?*/
     public static VaultBlockItem item(VaultVariant variant) {
         return require(ITEMS_BY_VARIANT, variant).get();
     }
@@ -156,7 +171,7 @@ public final class AllVaults {
         return value;
     }
 
-    // 用独立方法而不是 lambda：字段初始化式里直接引用自己会触发 "self-reference in initializer"。
+    // 鐢ㄧ嫭绔嬫柟娉曡€屼笉鏄?lambda锛氬瓧娈靛垵濮嬪寲寮忛噷鐩存帴寮曠敤鑷繁浼氳Е鍙?"self-reference in initializer"銆?
     private static BlockEntityType<VaultBlockEntity> createType(VaultVariant variant) {
         return BlockEntityType.Builder.of(
             (pos, state) -> new VaultBlockEntity(TYPES_BY_VARIANT.get(variant).get(), pos, state),
@@ -164,7 +179,7 @@ public final class AllVaults {
         ).build(null);
     }
 
-    /** 与 Create 的保险库手感一致：软金属、抗爆 1200、需要镐；地图颜色按主体材质区分。 */
+    /** 涓?Create 鐨勪繚闄╁簱鎵嬫劅涓€鑷达細杞噾灞炪€佹姉鐖?1200銆侀渶瑕侀晲锛涘湴鍥鹃鑹叉寜涓讳綋鏉愯川鍖哄垎銆?*/
     private static BlockBehaviour.Properties vaultProperties(VaultVariant variant) {
         return BlockBehaviour.Properties.of()
             .mapColor(mapColor(variant.function()))
@@ -184,3 +199,4 @@ public final class AllVaults {
         };
     }
 }
+

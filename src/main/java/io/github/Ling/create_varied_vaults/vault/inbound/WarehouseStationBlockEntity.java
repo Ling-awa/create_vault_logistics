@@ -160,6 +160,37 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         return stacks;
     }
 
+    /** 真实数量库存，供仓库管理员 UI 使用；contents() 只保留同类亲和用的原型。 */
+    public List<ItemStack> stockContents() {
+        List<ItemStack> stacks = new ArrayList<>();
+        if (level == null || level.isClientSide) {
+            return stacks;
+        }
+        BlockEntity target = target();
+        if (target instanceof VaultBlockEntity vault) {
+            VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
+                ? resolved : vault;
+            for (VaultBlockEntity part : controller.parts()) {
+                appendActual(part.getInventoryOfBlock(), stacks);
+            }
+            return stacks;
+        }
+        IItemHandler handler = targetHandler();
+        if (handler != null) {
+            appendActual(handler, stacks);
+        }
+        return stacks;
+    }
+
+    private static void appendActual(IItemHandler handler, List<ItemStack> out) {
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack stack = handler.getStackInSlot(slot);
+            if (!stack.isEmpty()) {
+                out.add(stack.copy());
+            }
+        }
+    }
+
     private static void appendNonEmpty(IItemHandler handler, List<ItemStack> out) {
         for (int slot = 0; slot < handler.getSlots(); slot++) {
             ItemStack stack = handler.getStackInSlot(slot);
