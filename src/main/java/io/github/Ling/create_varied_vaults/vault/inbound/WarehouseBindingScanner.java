@@ -55,9 +55,20 @@ public final class WarehouseBindingScanner {
             for (BlockPos part : station.containerBlocks()) {
                 for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.values()) {
                     BlockEntity neighbor = level.getBlockEntity(part.relative(direction));
-                    if (neighbor instanceof PackagerBlockEntity packager
-                        && key.equals(packagerContainer(level, packager))) {
-                        addPackager(level, packagersByContainer, packager);
+                    if (!(neighbor instanceof PackagerBlockEntity packager)) {
+                        continue;
+                    }
+                    BlockPos packagerKey = packagerContainer(level, packager);
+                    if (packagerKey == null || key.equals(packagerKey)) {
+                        // Large vault parts can make the Packager's target-inventory
+                        // lookup point at a different part. Adjacency to any station
+                        // part is still sufficient to bind it to this station.
+                        List<PackagerBlockEntity> list = packagersByContainer
+                            .computeIfAbsent(key, ignored -> new ArrayList<>());
+                        if (list.stream().noneMatch(existing ->
+                            existing.getBlockPos().equals(packager.getBlockPos()))) {
+                            list.add(packager);
+                        }
                     }
                 }
             }
