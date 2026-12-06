@@ -624,3 +624,10 @@ record SendJob(
   - 不再在服务端写/同步 categories；
   - `receiveStockPacket` 每次从快照的 warehouse_ref 重建客户端 categories；
   - 分类数量与快照分组始终一致，避免分类同步竞态崩溃。
+
+
+### P6k 分类闪现修复
+
+- 原因：打开 UI 后客户端又收到一次 block entity update；原版 `StockTickerBlockEntity.read`
+  把空的 server categories 写回客户端，覆盖了由 warehouse_ref 派生出的分类。
+- 修复：客户端 `read` 后如果 categories 为空，从同步的 `ClientStations` 重建仓库分类。

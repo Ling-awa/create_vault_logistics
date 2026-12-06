@@ -569,6 +569,20 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         newlyReceivedStockSnapshot = null;
     }
 
+    private void rebuildClientCategories() {
+        if (level == null || !level.isClientSide || !categories.isEmpty()) {
+            return;
+        }
+        for (String address : clientStations) {
+            if (address.isBlank()) {
+                continue;
+            }
+            ItemStack station = new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get());
+            station.set(DataComponents.CUSTOM_NAME, Component.literal(address));
+            categories.add(WarehouseRef.mark(station, address));
+        }
+    }
+
     public void refreshCategories() {
         if (level == null || level.isClientSide) {
             return;
@@ -647,5 +661,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 clientStations.add(address);
             }
         }
+        rebuildClientCategories();
     }
 }
