@@ -44,6 +44,7 @@
   "create_varied_vaults.gui.filter_none": "无过滤",
   "create_varied_vaults.gui.max_workers": "并行数",
   "create_varied_vaults.gui.parallel_count": "并行数：%s",
+  "create_varied_vaults.manager.keeper_missing": "需要一名仓储管理员（坐在座位上的生物或烈焰人燃烧室）",
   "create_varied_vaults.manager.no_address": "未登记容器",
   "create_varied_vaults.manager.no_frequency": "请先在物流网络上绑定频率，再放置仓库管理员",
   "create_varied_vaults.manager.packagers": "打包机：%s",

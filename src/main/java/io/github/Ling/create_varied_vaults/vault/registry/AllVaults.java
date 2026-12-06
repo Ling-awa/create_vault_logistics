@@ -1,5 +1,7 @@
 package io.github.Ling.create_varied_vaults.vault.registry;
 
+import com.mojang.serialization.Codec;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -27,7 +29,9 @@ import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEn
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockItem;
 import io.github.Ling.create_varied_vaults.vault.item.MissingItem;
 
+import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
@@ -56,6 +60,13 @@ public final class AllVaults {
         DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, CreateVariedVaults.MODID);
     public static final DeferredRegister<MenuType<?>> MENUS =
         DeferredRegister.create(Registries.MENU, CreateVariedVaults.MODID);
+    public static final DeferredRegister<DataComponentType<?>> DATA_COMPONENTS =
+        DeferredRegister.create(Registries.DATA_COMPONENT_TYPE, CreateVariedVaults.MODID);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<String>> WAREHOUSE_REF =
+        DATA_COMPONENTS.register("warehouse_ref", () -> DataComponentType.<String>builder()
+            .persistent(Codec.STRING)
+            .networkSynchronized(ByteBufCodecs.STRING_UTF8)
+            .build());
 
     public static final DeferredHolder<MenuType<?>, MenuType<InboundCheckpointMenu>> INBOUND_CHECKPOINT_MENU =
         MENUS.register("inbound_checkpoint", () -> IMenuTypeExtension.create(
@@ -142,6 +153,7 @@ public final class AllVaults {
         ITEMS.register(modEventBus);
         BLOCK_ENTITY_TYPES.register(modEventBus);
         MENUS.register(modEventBus);
+        DATA_COMPONENTS.register(modEventBus);
     }
 
     /** 鍙樹綋 鈫?鏂瑰潡瀹炰綋绫诲瀷锛堣仈閫氥€佽兘鍔涖€佽嚜妫€閮借蛋杩欓噷锛夈€?*/

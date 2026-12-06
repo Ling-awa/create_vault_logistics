@@ -49,6 +49,11 @@ public class WarehouseManagerBlock extends Block implements IBE<WarehouseManager
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
                                                BlockHitResult hitResult) {
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof WarehouseManagerBlockEntity manager) {
+            if (!manager.isKeeperPresent()) {
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                    "create_varied_vaults.manager.keeper_missing"), true);
+                return InteractionResult.SUCCESS;
+            }
             InboundMenus.openManager(player, manager);
         }
         return InteractionResult.SUCCESS;

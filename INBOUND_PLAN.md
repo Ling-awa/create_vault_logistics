@@ -523,3 +523,22 @@ record SendJob(
 - UI 复用 `STOCK_KEEPER_CATEGORY_*` 资产；每仓库一行，悬停显示状态、Packager 数和库存。
 - 菜单打开数据带完整快照，避免第一次打开读到旧数据。
 - 尚未接下单；只有 READY 的绑定保留给下一步 `attemptToSend`。
+
+
+### P6c 管理员 keeper + 虚拟来源 + 自定义出库入口
+
+- `warehouse_manager` 复制 Stock Ticker 的 keeper 检测：
+  - 下方/相邻座位上的实体；
+  - 烈焰人燃烧室 HEATER；
+  - 没有 keeper 时不开 UI。
+- 右键坐在座位上的实体也能打开管理员（复制 StockTickerInteractionHandler 的定位逻辑）。
+- 新增 `create_varied_vaults:warehouse_ref` data component：
+  - 只加在 UI/订单的展示副本上；
+  - `WarehouseRef.strip` 在真实出库前移除。
+- 管理员库存视图使用带 warehouse_ref 的假 ItemStack，不合并不同仓库。
+- `WarehouseOrderNetwork` 自定义出库包：
+  - 检测 warehouse + READY binding；
+  - 去掉假标签得到真实 ItemStack；
+  - 找该 binding 上方有 Frogport 的 Packager；
+  - `attemptToSend(PackagingRequest)`，不走 broadcastPackageRequest。
+- 尚未把 Stock Keeper 请求 UI 接上；当前管理员仍是状态列表 + 悬停库存。

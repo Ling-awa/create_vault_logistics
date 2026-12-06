@@ -44,6 +44,7 @@
   "create_varied_vaults.gui.filter_none": "No filter",
   "create_varied_vaults.gui.max_workers": "Parallel",
   "create_varied_vaults.gui.parallel_count": "Parallel: %s",
+  "create_varied_vaults.manager.keeper_missing": "A warehouse keeper must be present (seated mob or blaze burner)",
   "create_varied_vaults.manager.no_address": "Unregistered container",
   "create_varied_vaults.manager.no_frequency": "Tune this manager to a logistics network before placing it",
   "create_varied_vaults.manager.packagers": "Packagers: %s",

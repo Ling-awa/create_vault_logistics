@@ -10,6 +10,9 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+
+import com.simibubi.create.AllBlockEntityTypes;
+import com.simibubi.create.content.contraptions.actors.seat.SeatEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** 仓库管理员：贴检查站，按仓库展示绑定/库存状态。 */
@@ -23,6 +26,27 @@ public class WarehouseManagerBlockEntity extends BlockEntity {
 
     public UUID frequency() {
         return frequency;
+    }
+
+    /** 和 Stock Ticker 相同的管理员检测：座位上的实体，或 HEATER（烈焰人燃烧室）。 */
+    public boolean isKeeperPresent() {
+        if (level == null) {
+            return false;
+        }
+        for (int yOffset : new int[]{0, 1}) {
+            for (net.minecraft.core.Direction side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                BlockPos seatPos = worldPosition.below(yOffset).relative(side);
+                for (SeatEntity seat : level.getEntitiesOfClass(SeatEntity.class, new net.minecraft.world.phys.AABB(seatPos))) {
+                    if (seat.isVehicle()) {
+                        return true;
+                    }
+                }
+                if (yOffset == 0 && AllBlockEntityTypes.HEATER.is(level.getBlockEntity(seatPos))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public InboundCheckpointBlockEntity checkpoint() {
@@ -57,7 +81,9 @@ public class WarehouseManagerBlockEntity extends BlockEntity {
                 binding.containerPos(),
                 binding.status(),
                 binding.packagers().size(),
-                station == null ? List.of() : station.stockContents()
+                station == null ? List.of() : station.stockContents().stream()
+                    .map(stack -> WarehouseRef.mark(stack, binding.address()))
+                    .toList()
             ));
         }
         return views;
