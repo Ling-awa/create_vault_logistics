@@ -163,9 +163,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     private Direction inputDirection() {
-        // The contraption-control model's flat back is on the FACING side;
-        // the open/button side is opposite.
-        return getBlockState().getValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING);
+        // The open/button side is FACING; the flat back is opposite.
+        return getBlockState().getValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING)
+            .getOpposite();
     }
 
     private IItemHandler targetHandler() {
@@ -510,6 +510,56 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         message(player, Component.translatable(
             "create_varied_vaults.checkpoint.sent", sent), true);
         return true;
+    }
+
+    public List<String> debugLines() {
+        List<String> lines = new ArrayList<>();
+        Direction target = inputDirection();
+        BlockPos targetPos = worldPosition.relative(target);
+        lines.add("checkpoint=" + worldPosition + " facing=" + getBlockState().getValue(
+            net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING) + " target=" + target
+            + " targetBlock=" + level.getBlockState(targetPos).getBlock());
+        IItemHandler handler = inputHandler();
+        lines.add("handler=" + (handler == null ? "null" : handler.getClass().getSimpleName())
+            + " slots=" + (handler == null ? 0 : handler.getSlots()));
+        InputSnapshot input = readInput();
+        lines.add("packages=" + input.packages().size() + " loose=" + input.loose().size()
+            + " incoming=" + input.incoming().size() + " packageUnits="
+            + (input.packages().size() + input.loose().size())
+            + " groups=" + countGroups(input));
+        long age = arrivalStart <= 0 || level == null ? 0 : Math.max(0, level.getGameTime() - arrivalStart);
+        lines.add("age=" + age + " lower=[" + sortArrivalLower + "," + sortPackagesLower + ","
+            + sortGroupsLower + "] upper=[" + sortArrivalUpper + "," + sortPackagesUpper + ","
+            + sortGroupsUpper + "] shouldSort=" + shouldSort(age,
+            input.packages().size() + input.loose().size(), countGroups(input))
+            + " retryIn=" + Math.max(0, sortRetryAt - (level == null ? 0 : level.getGameTime())));
+        lines.add("frequency=" + frequency);
+        for (WarehouseBinding binding : bindings()) {
+            lines.add("binding=" + binding.address() + " status=" + binding.status()
+                + " packagers=" + binding.packagers().size());
+        }
+        ShipmentPlan plan = buildPlan(null);
+        if (plan == null) {
+            lines.add("plan=null");
+        } else {
+            lines.add("plan packages=" + plan.packageCount() + " unassigned=" + plan.unassigned().size());
+            for (var entry : plan.packagesByAddress().entrySet()) {
+                lines.add("  -> " + entry.getKey() + " packages=" + entry.getValue().size());
+            }
+            if (!plan.unassigned().isEmpty()) {
+                lines.add("  unassignedStacks=" + plan.unassigned().size());
+            }
+        }
+        if (frequency != null) {
+            List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
+            lines.add("sendPorts=" + ports.size());
+            for (SendPortBlockEntity port : ports) {
+                lines.add("  port=" + port.getBlockPos() + " address=" + port.assignedAddress()
+                    + " queued=" + port.queuedExitingPackages.size()
+                    + " held=" + !port.heldBox.isEmpty());
+            }
+        }
+        return lines;
     }
 
     private static void message(Player player, Component component, boolean actionBar) {

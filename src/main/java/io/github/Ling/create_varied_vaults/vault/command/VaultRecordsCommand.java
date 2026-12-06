@@ -25,6 +25,7 @@ import io.github.Ling.create_varied_vaults.vault.data.VaultDataStores;
 import io.github.Ling.create_varied_vaults.vault.data.VaultOwner;
 import io.github.Ling.create_varied_vaults.vault.data.VaultRecord;
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
+import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.storage.VaultStorage;
 import io.github.Ling.create_varied_vaults.vault.storage.VaultStorages;
 
@@ -32,11 +33,15 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.UuidArgument;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -70,6 +75,11 @@ public final class VaultRecordsCommand {
     static void register(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
         dispatcher.register(Commands.literal("variedvaults")
+            .then(Commands.literal("inbound")
+                .executes(ctx -> debugInbound(ctx.getSource(), null))
+                .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                    .executes(ctx -> debugInbound(ctx.getSource(),
+                        BlockPosArgument.getLoadedBlockPos(ctx, "pos")))))
             .then(Commands.literal("records")
                 .then(Commands.literal("list")
                     .executes(ctx -> list(ctx.getSource(), false, 0)))
@@ -104,6 +114,28 @@ public final class VaultRecordsCommand {
     }
 
     // ------------------------------------------------------------------ commands
+
+    private static int debugInbound(CommandSourceStack source,
+                                    @javax.annotation.Nullable BlockPos pos)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerLevel level = source.getLevel();
+        if (pos == null) {
+            ServerPlayer player = source.getPlayerOrException();
+            Vec3 eye = player.getEyePosition();
+            Vec3 end = eye.add(player.getViewVector(1.0F).scale(8.0));
+            BlockHitResult hit = level.clip(new ClipContext(eye, end,
+                ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+            pos = hit.getBlockPos();
+        }
+        if (!(level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint)) {
+            source.sendFailure(Component.literal("No inbound checkpoint at " + pos));
+            return 0;
+        }
+        for (String line : checkpoint.debugLines()) {
+            source.sendSuccess(() -> Component.literal(line), false);
+        }
+        return 1;
+    }
 
     private static int list(CommandSourceStack source, boolean orphansOnly, int days) {
         ServerLevel level = source.getLevel();
