@@ -2,7 +2,6 @@ package io.github.Ling.create_varied_vaults.vault.inbound;
 
 import com.simibubi.create.content.logistics.stockTicker.StockTickerBlock;
 import com.simibubi.create.content.logistics.stockTicker.StockTickerBlockEntity;
-import com.simibubi.create.content.logistics.stockTicker.StockTickerInteractionHandler;
 
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 
@@ -44,14 +43,9 @@ public class InboundCheckpointBlock extends StockTickerBlock {
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
                                                Player player, InteractionHand hand, BlockHitResult hitResult) {
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint) {
-            boolean keeper = checkpoint.isKeeperPresent();
             checkpoint.refreshCategories();
             checkpoint.sync();
-            if (keeper && !player.isShiftKeyDown()) {
-                StockTickerInteractionHandler.interactWithLogisticsManagerAt(player, level, pos);
-            } else {
-                InboundMenus.openCheckpoint(player, checkpoint);
-            }
+            InboundMenus.openCheckpoint(player, checkpoint);
         }
         return ItemInteractionResult.SUCCESS;
     }

@@ -583,3 +583,17 @@ record SendJob(
   - `categories` 由仓库地址生成（仓库站点图标 + 地址名）；
   - 覆盖 `receiveStockPacket`，按 `warehouse_ref` 把假库存分到对应分类；
   - 同一物品在不同仓库会出现在不同地址分类下。
+
+
+### P6g 检查站分类/烈焰人管理员修正
+
+- 烈焰人燃烧室通过 Mixin 修改 `BlazeBurnerBlockEntity.getStockTicker`：
+  - 相邻检查站被识别为 Stock Ticker；
+  - `stockKeeper` 稳定为 true，不再每 10 tick 闪烁；
+  - 帽子/热态稳定；右键烈焰人由原版 BlazeBurnerBlock 打开检查站 UI。
+- 检查站右键只打开检查站配置，不再打开 Stock Keeper UI。
+- 座垫上的生物仍由 Create EntityHats/StockTickerInteractionHandler 处理。
+- Stock Keeper 分类：
+  - 分类 = 仓库地址；
+  - `receiveStockPacket` 按 `warehouse_ref` 分组；
+  - 打开 UI 前 refresh/sync categories。

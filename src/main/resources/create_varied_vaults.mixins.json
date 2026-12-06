@@ -4,6 +4,7 @@
   "package": "io.github.Ling.create_varied_vaults.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "BlazeBurnerStockKeeperMixin"
   ],
   "client": [
   ],
