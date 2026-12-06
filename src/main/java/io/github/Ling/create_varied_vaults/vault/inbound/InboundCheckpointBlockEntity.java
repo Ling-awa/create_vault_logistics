@@ -507,6 +507,21 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             lastClientsideStockSnapshotAsSummary.add(entry);
         }
 
+        if (categories.isEmpty()) {
+            java.util.LinkedHashSet<String> addresses = new java.util.LinkedHashSet<>();
+            for (BigItemStack entry : newlyReceivedStockSnapshot) {
+                String address = WarehouseRef.address(entry.stack);
+                if (address != null && !address.isBlank()) {
+                    addresses.add(address);
+                }
+            }
+            for (String address : addresses) {
+                ItemStack station = new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get());
+                station.set(DataComponents.CUSTOM_NAME, Component.literal(address));
+                categories.add(WarehouseRef.mark(station, address));
+            }
+        }
+
         List<BigItemStack> remaining = new ArrayList<>(newlyReceivedStockSnapshot);
         for (ItemStack category : categories) {
             String address = WarehouseRef.address(category);
