@@ -44,37 +44,6 @@ public final class InboundMenus {
         });
     }
 
-    public static void openManager(Player player, WarehouseManagerBlockEntity manager) {
-        java.util.List<WarehouseManagerMenu.BindingView> views = manager.views();
-        player.openMenu(new MenuProvider() {
-            @Override
-            public Component getDisplayName() {
-                return Component.translatable("block.create_varied_vaults.warehouse_manager");
-            }
-
-            @Override
-            public AbstractContainerMenu createMenu(int id, Inventory inventory, Player p) {
-                return new WarehouseManagerMenu(AllVaults.WAREHOUSE_MANAGER_MENU.get(), id, inventory, manager);
-            }
-
-            @Override
-            public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
-                buffer.writeBlockPos(manager.getBlockPos());
-                buffer.writeVarInt(views.size());
-                for (WarehouseManagerMenu.BindingView view : views) {
-                    buffer.writeUtf(view.address());
-                    buffer.writeBlockPos(view.containerPos());
-                    buffer.writeVarInt(view.status().ordinal());
-                    buffer.writeVarInt(view.packagerCount());
-                    buffer.writeVarInt(view.stock().size());
-                    for (ItemStack stack : view.stock()) {
-                        ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, stack);
-                    }
-                }
-            }
-        });
-    }
-
     public static void openStation(Player player, WarehouseStationBlockEntity station) {
         station.setChanged();
         if (station.getLevel() != null) {
