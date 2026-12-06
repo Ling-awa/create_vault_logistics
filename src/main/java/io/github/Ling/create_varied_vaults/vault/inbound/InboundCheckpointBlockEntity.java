@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.UUID;
 
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
+import io.github.Ling.create_varied_vaults.vault.blockentity.VaultBlockEntity;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -186,9 +187,19 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return null;
         }
         BlockPos target = worldPosition.relative(direction);
+        // Our vault exposes a combined controller handler directly. Prefer it over
+        // the capability cache, which can be stale right after a multiblock reforms.
+        if (level.getBlockEntity(target) instanceof VaultBlockEntity vault) {
+            IItemHandler direct = vault.getItemHandlerForSide();
+            if (direct != null) {
+                return direct;
+            }
+        }
         IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, target, direction.getOpposite());
-        return handler != null ? handler
-            : level.getCapability(Capabilities.ItemHandler.BLOCK, target, null);
+        if (handler == null) {
+            handler = level.getCapability(Capabilities.ItemHandler.BLOCK, target, null);
+        }
+        return handler;
     }
 
     /** 璇诲彇姣忎釜鍖呰９鐨勫唴瀹瑰苟灞曞钩锛涗笉娑堣€楀寘瑁广€?*/
