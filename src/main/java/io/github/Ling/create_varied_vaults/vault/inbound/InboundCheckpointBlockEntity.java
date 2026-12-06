@@ -40,6 +40,7 @@ import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBehaviour.RequestType;
 import com.simibubi.create.content.logistics.stockTicker.PackageOrderWithCrafts;
 import com.simibubi.create.content.logistics.stockTicker.StockTickerBlockEntity;
+import com.simibubi.create.content.processing.burner.BlazeBurnerBlockEntity;
 
 /**
  * 鍏ュ簱妫€鏌ョ珯锛氳鍙栫浉閭讳腑杞粨搴撻噷鐨勫寘瑁癸紝鏌ヨ鍚岄鐜囩珯鐐癸紝杩愯 ShipmentPlanner銆? * P2 鍙墦鍗拌鍒掞紝涓嶇敓鎴?鍙戦€佸寘瑁广€? */
@@ -523,7 +524,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         newlyReceivedStockSnapshot = null;
     }
 
-    private void refreshCategories() {
+    public void refreshCategories() {
         if (level == null || level.isClientSide) {
             return;
         }
@@ -532,6 +533,20 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             ItemStack station = new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get());
             station.set(DataComponents.CUSTOM_NAME, Component.literal(address));
             categories.add(WarehouseRef.mark(station, address));
+        }
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (level == null || level.isClientSide || level.getGameTime() % 10 != 0) {
+            return;
+        }
+        for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockEntity neighbor = level.getBlockEntity(worldPosition.relative(direction));
+            if (neighbor instanceof BlazeBurnerBlockEntity blaze) {
+                blaze.stockKeeper = true;
+            }
         }
     }
 

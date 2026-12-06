@@ -45,6 +45,8 @@ public class InboundCheckpointBlock extends StockTickerBlock {
                                                Player player, InteractionHand hand, BlockHitResult hitResult) {
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint) {
             boolean keeper = checkpoint.isKeeperPresent();
+            checkpoint.refreshCategories();
+            checkpoint.sync();
             if (keeper && !player.isShiftKeyDown()) {
                 StockTickerInteractionHandler.interactWithLogisticsManagerAt(player, level, pos);
             } else {
