@@ -161,10 +161,10 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
             int y = topPos + 25 + index * 20;
             AllGuiTextures.STOCK_KEEPER_CATEGORY_ENTRY.render(graphics, x, y);
             if (index > 0) {
-                AllGuiTextures.STOCK_KEEPER_CATEGORY_UP.render(graphics, x + 160, y + 1);
+                AllGuiTextures.STOCK_KEEPER_CATEGORY_UP.render(graphics, x + 172, y + 1);
             }
             if (index < entries.size() - 1) {
-                AllGuiTextures.STOCK_KEEPER_CATEGORY_DOWN.render(graphics, x + 160, y + 10);
+                AllGuiTextures.STOCK_KEEPER_CATEGORY_DOWN.render(graphics, x + 172, y + 10);
             }
             graphics.renderItem(new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get()), x + 14, y + 1);
             graphics.drawString(font, entries.get(index).address(), x + 35, y + 5, 0x656565, false);
@@ -178,7 +178,8 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         if (editing >= 0) {
             return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
         }
-        int max = Math.max(0, entries.size() * 20 - 80);
+        int max = Math.max(0, 40 - (3 + AllGuiTextures.STOCK_KEEPER_CATEGORY.getHeight() * 4)
+            + entries.size() * 20 + 24);
         float target = scroll.getChaseTarget() - (float) (scrollY * 12);
         scroll.chase(Math.max(0, Math.min(max, target)), 0.7f, Chaser.EXP);
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -204,7 +205,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
     private int cardAt(double mouseX, double mouseY) {
         int x = (int) mouseX - (leftPos + 7);
         int y = (int) mouseY - (topPos + 25);
-        if (x < 0 || x >= 154 || y < 0 || y >= 80) {
+        if (x < 0 || x >= 160 || y < 0 || y >= 80) {
             return -1;
         }
         int localY = (int) (y + scroll.getValue(0));
@@ -237,7 +238,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         }
         int x = (int) mouseX - (leftPos + 7);
         int y = (int) mouseY - (topPos + 25);
-        if (x >= 0 && x < 154 && y >= 0 && y < 80) {
+        if (x >= 0 && x < 160 && y >= 0 && y < 80) {
             int localY = (int) (y + scroll.getValue(0));
             int index = localY / 20;
             int inCard = localY % 20;
@@ -247,7 +248,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
                 return true;
             }
         }
-        if (x >= 158 && x < 170 && y >= 0 && y < 80) {
+        if (x >= 172 && x < 184 && y >= 0 && y < 80) {
             int localY = (int) (y + scroll.getValue(0));
             int index = localY / 20;
             int inCard = localY % 20;
