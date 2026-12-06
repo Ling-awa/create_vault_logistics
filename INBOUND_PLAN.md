@@ -638,3 +638,10 @@ record SendJob(
 - 分类原本按库存快照里的 warehouse_ref 顺序生成；InventorySummary 的 Map 顺序不稳定，导致 b/a/c 来回变。
 - 现在优先使用检查站同步的 `clientStations` 顺序（即地址列表/优先级顺序），
   快照里多出的地址再按 TreeSet 排序追加。
+
+
+### P6m 分类严格跟随检查站顺序
+
+- 客户端 read 后不再只在 categories 为空时重建；
+- 只要 clientStations 非空，就按它的顺序重建 categories，并立即按新顺序重建库存快照；
+- clientStations 来自检查站 addresses()（settings.order），因此分类顺序与检查站地址列表/优先级一致。

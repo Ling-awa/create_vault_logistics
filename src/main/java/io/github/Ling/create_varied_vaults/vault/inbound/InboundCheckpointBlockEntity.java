@@ -576,9 +576,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     private void rebuildClientCategories() {
-        if (level == null || !level.isClientSide || !categories.isEmpty()) {
+        if (level == null || !level.isClientSide || clientStations.isEmpty()) {
             return;
         }
+        categories.clear();
         for (String address : clientStations) {
             if (address.isBlank()) {
                 continue;
@@ -668,5 +669,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
         }
         rebuildClientCategories();
+        rebuildClientSnapshot();
     }
 }
