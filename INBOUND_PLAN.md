@@ -614,3 +614,13 @@ record SendJob(
 - 修复：覆盖 `getClientStockSnapshot()`，发现
   `lastClientsideStockSnapshot.size() != categories.size() + 1`
   时，用 `lastClientsideStockSnapshotAsSummary` 按当前 categories 重新分组。
+
+
+### P6j 分类改为客户端派生
+
+- Create 的 categories 存在服务端，是因为它们是玩家配置的持久过滤器，需要共享/编辑；
+- 我们的仓库地址分类是从 warehouse_ref 派生的只读视图，不需要服务端持久化；
+- 因此：
+  - 不再在服务端写/同步 categories；
+  - `receiveStockPacket` 每次从快照的 warehouse_ref 重建客户端 categories；
+  - 分类数量与快照分组始终一致，避免分类同步竞态崩溃。
