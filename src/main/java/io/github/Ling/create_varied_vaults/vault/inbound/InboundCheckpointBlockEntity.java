@@ -54,6 +54,15 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private final List<String> clientStations = new ArrayList<>();
     private List<BigItemStack> clientStockEntries = new ArrayList<>();
 
+    private int sortArrivalLower;
+    private int sortArrivalUpper;
+    private int sortPackagesLower;
+    private int sortPackagesUpper;
+    private int sortGroupsLower;
+    private int sortGroupsUpper;
+    private long arrivalStart;
+    private long sortRetryAt;
+
     public InboundCheckpointBlockEntity(BlockPos pos, BlockState state) {
         super(AllVaults.INBOUND_CHECKPOINT_BE.get(), pos, state);
     }
@@ -123,6 +132,26 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         sync();
     }
 
+    public void setSortingSettings(int arrivalLower, int arrivalUpper,
+                                 int packagesLower, int packagesUpper,
+                                 int groupsLower, int groupsUpper) {
+        sortArrivalLower = Math.max(0, arrivalLower);
+        sortArrivalUpper = arrivalUpper <= 0 ? 0 : Math.max(sortArrivalLower, arrivalUpper);
+        sortPackagesLower = Math.max(0, packagesLower);
+        sortPackagesUpper = packagesUpper <= 0 ? 0 : Math.max(sortPackagesLower, packagesUpper);
+        sortGroupsLower = Math.max(0, groupsLower);
+        sortGroupsUpper = groupsUpper <= 0 ? 0 : Math.max(sortGroupsLower, groupsUpper);
+        sortRetryAt = 0;
+        setChanged();
+    }
+
+    public int sortArrivalLower() { return sortArrivalLower; }
+    public int sortArrivalUpper() { return sortArrivalUpper; }
+    public int sortPackagesLower() { return sortPackagesLower; }
+    public int sortPackagesUpper() { return sortPackagesUpper; }
+    public int sortGroupsLower() { return sortGroupsLower; }
+    public int sortGroupsUpper() { return sortGroupsUpper; }
+
     public void sync() {
         setChanged();
         if (level != null) {
@@ -185,6 +214,102 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return incoming;
     }
 
+    private List<ItemStack> readPackages(IItemHandler handler) {
+        List<ItemStack> packages = new ArrayList<>();
+        if (handler == null) {
+            return packages;
+        }
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack box = handler.getStackInSlot(slot);
+            if (PackageItem.isPackage(box)) {
+                packages.add(box);
+            }
+        }
+        return packages;
+    }
+
+    private int countGroups(List<ItemStack> packages) {
+        List<ItemStack> totals = new ArrayList<>();
+        for (ItemStack box : packages) {
+            ItemStackHandler contents = PackageItem.getContents(box);
+            for (int slot = 0; slot < contents.getSlots(); slot++) {
+                ItemStack stack = contents.getStackInSlot(slot);
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                ItemStack found = null;
+                for (ItemStack total : totals) {
+                    if (ItemStack.isSameItemSameComponents(total, stack)) {
+                        found = total;
+                        break;
+                    }
+                }
+                if (found == null) {
+                    totals.add(stack.copyWithCount(stack.getCount()));
+                } else {
+                    found.grow(stack.getCount());
+                }
+            }
+        }
+        int groups = 0;
+        for (ItemStack total : totals) {
+            int max = Math.max(1, total.getMaxStackSize());
+            groups += (total.getCount() + max - 1) / max;
+        }
+        return groups;
+    }
+
+    private boolean shouldSort(long age, int packages, int groups) {
+        boolean anyLower = sortArrivalLower > 0 || sortPackagesLower > 0 || sortGroupsLower > 0;
+        boolean anyUpper = sortArrivalUpper > 0 || sortPackagesUpper > 0 || sortGroupsUpper > 0;
+        if (!anyLower && !anyUpper) {
+            return false;
+        }
+        if ((sortArrivalUpper > 0 && age >= sortArrivalUpper)
+            || (sortPackagesUpper > 0 && packages >= sortPackagesUpper)
+            || (sortGroupsUpper > 0 && groups >= sortGroupsUpper)) {
+            return true;
+        }
+        if (!anyLower) {
+            return false;
+        }
+        return (sortArrivalLower == 0 || age >= sortArrivalLower)
+            && (sortPackagesLower == 0 || packages >= sortPackagesLower)
+            && (sortGroupsLower == 0 || groups >= sortGroupsLower);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (level == null || level.isClientSide || level.getGameTime() % 20 != 0) {
+            return;
+        }
+        IItemHandler transit = targetHandler();
+        if (transit == null) {
+            return;
+        }
+        List<ItemStack> packages = readPackages(transit);
+        long now = level.getGameTime();
+        if (packages.isEmpty()) {
+            arrivalStart = 0;
+            return;
+        }
+        if (arrivalStart <= 0) {
+            arrivalStart = now;
+        }
+        int groups = countGroups(packages);
+        long age = Math.max(0, now - arrivalStart);
+        if (!shouldSort(age, packages.size(), groups) || now < sortRetryAt) {
+            return;
+        }
+        if (dispatch(null)) {
+            arrivalStart = 0;
+            sortRetryAt = 0;
+        } else {
+            sortRetryAt = now + 100;
+        }
+    }
+
     public void printPlan(Player player) {
         if (level == null || level.isClientSide) {
             return;
@@ -193,7 +318,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (plan == null) {
             return;
         }
-        player.displayClientMessage(Component.translatable(
+        message(player, Component.translatable(
             "create_varied_vaults.checkpoint.plan_header", plan.packageCount()), false);
         for (var entry : plan.packagesByAddress().entrySet()) {
             for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
@@ -202,35 +327,35 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     line.append(stack.getHoverName().getString())
                         .append(" x").append(stack.getCount()).append("  ");
                 }
-                player.displayClientMessage(Component.literal(line.toString()), false);
+                message(player, Component.literal(line.toString()), false);
             }
         }
         if (!plan.unassigned().isEmpty()) {
-            player.displayClientMessage(Component.translatable(
+            message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.unassigned", plan.unassigned().size()), false);
         }
     }
 
     /**
      * P3 鏈€灏忓彂璐э細鍙湁鍦ㄦ墍鏈夌墿鍝侀兘鑳藉垎閰嶃€佷笖鎵€鏈夊彂閫佺鍙ｉ兘鏈夌┖浣嶆椂鎵嶆墽琛屻€?     * 鐪熸鐨勫閲忛鐣?骞惰璋冨害鐣欑粰 P4銆?     */
-    public void dispatch(Player player) {
+    public boolean dispatch(Player player) {
         if (level == null || level.isClientSide) {
-            return;
+            return false;
         }
         ShipmentPlan plan = buildPlan(player);
         if (plan == null) {
-            return;
+            return false;
         }
         if (!plan.unassigned().isEmpty()) {
-            player.displayClientMessage(Component.translatable(
+            message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.no_capacity"), true);
-            return;
+            return false;
         }
         List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
         if (ports.isEmpty()) {
-            player.displayClientMessage(Component.translatable(
+            message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.no_send_ports"), true);
-            return;
+            return false;
         }
         int packages = plan.packageCount();
         int freeSlots = 0;
@@ -239,9 +364,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 - (port.heldBox.isEmpty() ? 0 : 1));
         }
         if (freeSlots < packages) {
-            player.displayClientMessage(Component.translatable(
+            message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.no_send_space"), true);
-            return;
+            return false;
         }
 
         // P4: 鍏堜负鎵€鏈夊寘瑁归鐣欏閲忥紝鍐嶅厑璁告娊婧愬寘瑁?鍏ラ槦銆
@@ -287,18 +412,18 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
             if (chosen.isEmpty()) {
                 releaseReservations(reservationIds);
-                player.displayClientMessage(Component.translatable(
+                message(player, Component.translatable(
                     "create_varied_vaults.checkpoint.no_send_space"), true);
-                return;
+                return false;
             }
             portsByAddress.put(address, chosen);
         }
 
         IItemHandler transit = targetHandler();
         if (transit == null) {
-            player.displayClientMessage(Component.translatable(
+            message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.no_packages"), true);
-            return;
+            return false;
         }
         List<ItemStack> sourceBoxes = new ArrayList<>();
         for (int slot = 0; slot < transit.getSlots(); slot++) {
@@ -334,12 +459,19 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             for (ItemStack box : sourceBoxes) {
                 net.neoforged.neoforge.items.ItemHandlerHelper.insertItemStacked(transit, box, false);
             }
-            player.displayClientMessage(Component.translatable(
+            message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.send_failed"), true);
-            return;
+            return false;
         }
-        player.displayClientMessage(Component.translatable(
+        message(player, Component.translatable(
             "create_varied_vaults.checkpoint.sent", sent), true);
+        return true;
+    }
+
+    private static void message(Player player, Component component, boolean actionBar) {
+        if (player != null) {
+            player.displayClientMessage(component, actionBar);
+        }
     }
 
     private void releaseReservations(List<Long> ids) {
@@ -350,13 +482,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
     private ShipmentPlan buildPlan(Player player) {
         if (frequency == null) {
-            player.displayClientMessage(Component.translatable(
+            message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.no_frequency"), true);
             return null;
         }
         List<ItemStack> incoming = readIncoming();
         if (incoming.isEmpty()) {
-            player.displayClientMessage(Component.translatable(
+            message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.no_packages"), true);
             return null;
         }
@@ -387,7 +519,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             ));
         }
         if (candidates.isEmpty()) {
-            player.displayClientMessage(Component.translatable(
+            message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.no_stations"), true);
             return null;
         }
@@ -666,6 +798,14 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (targetDirection != null) {
             tag.putString("Target", targetDirection.getName());
         }
+        tag.putInt("SortArrivalLower", sortArrivalLower);
+        tag.putInt("SortArrivalUpper", sortArrivalUpper);
+        tag.putInt("SortPackagesLower", sortPackagesLower);
+        tag.putInt("SortPackagesUpper", sortPackagesUpper);
+        tag.putInt("SortGroupsLower", sortGroupsLower);
+        tag.putInt("SortGroupsUpper", sortGroupsUpper);
+        tag.putLong("SortArrivalStart", arrivalStart);
+        tag.putLong("SortRetryAt", sortRetryAt);
         ListTag settingsTag = new ListTag();
         for (Map.Entry<String, CheckpointAddressSettings> entry : addressConfigs.entrySet()) {
             CompoundTag settings = new CompoundTag();
@@ -685,6 +825,14 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         super.read(tag, registries, clientPacket);
         frequency = tag.hasUUID("Freq") ? tag.getUUID("Freq") : null;
         targetDirection = tag.contains("Target") ? Direction.byName(tag.getString("Target")) : null;
+        sortArrivalLower = tag.getInt("SortArrivalLower");
+        sortArrivalUpper = tag.getInt("SortArrivalUpper");
+        sortPackagesLower = tag.getInt("SortPackagesLower");
+        sortPackagesUpper = tag.getInt("SortPackagesUpper");
+        sortGroupsLower = tag.getInt("SortGroupsLower");
+        sortGroupsUpper = tag.getInt("SortGroupsUpper");
+        arrivalStart = tag.getLong("SortArrivalStart");
+        sortRetryAt = tag.getLong("SortRetryAt");
         addressConfigs.clear();
         clientStations.clear();
         ListTag settingsTag = tag.getList("AddressSettings", Tag.TAG_COMPOUND);

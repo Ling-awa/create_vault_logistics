@@ -44,7 +44,11 @@ public class InboundCheckpointBlock extends StockTickerBlock {
                                                Player player, InteractionHand hand, BlockHitResult hitResult) {
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint) {
             checkpoint.sync();
-            InboundMenus.openCheckpoint(player, checkpoint);
+            if (player.isShiftKeyDown()) {
+                InboundMenus.openSorting(player, checkpoint);
+            } else {
+                InboundMenus.openCheckpoint(player, checkpoint);
+            }
         }
         return ItemInteractionResult.SUCCESS;
     }

@@ -39,6 +39,8 @@ public final class InboundConfigNetwork {
             InboundConfigNetwork::handleCheckpoint);
         registrar.playToServer(StationAddressPayload.TYPE, StationAddressPayload.STREAM_CODEC,
             InboundConfigNetwork::handleStation);
+        registrar.playToServer(SortingConfigPayload.TYPE, SortingConfigPayload.STREAM_CODEC,
+            InboundConfigNetwork::handleSorting);
     }
 
     private static void handleCheckpoint(CheckpointConfigPayload payload, IPayloadContext context) {
@@ -70,6 +72,25 @@ public final class InboundConfigNetwork {
         });
     }
 
+    private static void handleSorting(SortingConfigPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            ServerLevel level = player.serverLevel();
+            if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(payload.pos())) > MAX_DISTANCE_SQR) {
+                return;
+            }
+            if (!(level.getBlockEntity(payload.pos()) instanceof InboundCheckpointBlockEntity checkpoint)) {
+                return;
+            }
+            checkpoint.setSortingSettings(payload.arrivalLower(), payload.arrivalUpper(),
+                payload.packagesLower(), payload.packagesUpper(),
+                payload.groupsLower(), payload.groupsUpper());
+            checkpoint.sync();
+        });
+    }
+
     private static void handleStation(StationAddressPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) {
@@ -84,6 +105,30 @@ public final class InboundConfigNetwork {
             }
             station.setAddress(payload.address());
         });
+    }
+
+    public record SortingConfigPayload(BlockPos pos, int arrivalLower, int arrivalUpper,
+                                       int packagesLower, int packagesUpper,
+                                       int groupsLower, int groupsUpper) implements CustomPacketPayload {
+        public static final Type<SortingConfigPayload> TYPE =
+            new Type<>(CreateVariedVaults.asResource("sorting_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SortingConfigPayload> STREAM_CODEC =
+            StreamCodec.of((buffer, payload) -> {
+                buffer.writeBlockPos(payload.pos());
+                buffer.writeVarInt(payload.arrivalLower());
+                buffer.writeVarInt(payload.arrivalUpper());
+                buffer.writeVarInt(payload.packagesLower());
+                buffer.writeVarInt(payload.packagesUpper());
+                buffer.writeVarInt(payload.groupsLower());
+                buffer.writeVarInt(payload.groupsUpper());
+            }, buffer -> new SortingConfigPayload(
+                buffer.readBlockPos(), buffer.readVarInt(), buffer.readVarInt(),
+                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
     }
 
     public record CheckpointConfigPayload(BlockPos pos, CompoundTag config) implements CustomPacketPayload {

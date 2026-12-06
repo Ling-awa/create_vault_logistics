@@ -17,6 +17,7 @@ import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockE
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockItem;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointMenu;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundStationMenu;
+import io.github.Ling.create_varied_vaults.vault.inbound.SortingConfigMenu;
 import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlock;
 import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlockItem;
@@ -81,6 +82,10 @@ public final class AllVaults {
         MENUS.register("warehouse_manager", () -> IMenuTypeExtension.create(
             (id, inventory, data) -> new WarehouseManagerMenu(
                 AllVaults.WAREHOUSE_MANAGER_MENU.get(), id, inventory, data)));
+    public static final DeferredHolder<MenuType<?>, MenuType<SortingConfigMenu>> SORTING_CONFIG_MENU =
+        MENUS.register("sorting_config", () -> IMenuTypeExtension.create(
+            (id, inventory, data) -> new SortingConfigMenu(
+                AllVaults.SORTING_CONFIG_MENU.get(), id, inventory, data)));
     public static final DeferredHolder<MenuType<?>, MenuType<InboundStationMenu>> WAREHOUSE_STATION_MENU =
         MENUS.register("warehouse_station", () -> IMenuTypeExtension.create(
             (id, inventory, data) -> new InboundStationMenu(

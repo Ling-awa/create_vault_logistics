@@ -692,3 +692,13 @@ record SendJob(
   - 在 `revalidateOrders` 头部移除所有 `warehouse_unsellable` 订单条目；
   - 发送按钮会先 revalidate，因此不可出库物品不会进入实际订单；
   - JEI/EMI 仍从排除 unsellable 的客户端 summary 取数量。
+
+
+### P9 自动整理阈值
+
+- 潜行右键管理员（烈焰人/坐垫实体，或检查站方块）打开整理设置。
+- 三组条件：到货时间（秒，存 ticks）、包裹数、物品组数；各 0..上限。
+- `0` 表示关闭该边界；上限为 0 表示不设上限。
+- 所有启用的下限都满足，或任一上限达到（>=），自动调用检查站 `dispatch`。
+- 失败进入 100 tick 冷却，不重置到货计时；成功重置。
+- 配置写入 checkpoint NBT，并同步。

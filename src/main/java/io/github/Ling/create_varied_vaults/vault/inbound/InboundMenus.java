@@ -44,6 +44,32 @@ public final class InboundMenus {
         });
     }
 
+    public static void openSorting(Player player, InboundCheckpointBlockEntity checkpoint) {
+        checkpoint.sync();
+        player.openMenu(new MenuProvider() {
+            @Override
+            public Component getDisplayName() {
+                return Component.translatable("create_varied_vaults.gui.sorting_title");
+            }
+
+            @Override
+            public AbstractContainerMenu createMenu(int id, Inventory inventory, Player p) {
+                return new SortingConfigMenu(AllVaults.SORTING_CONFIG_MENU.get(), id, inventory, checkpoint);
+            }
+
+            @Override
+            public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
+                buffer.writeBlockPos(checkpoint.getBlockPos());
+                buffer.writeVarInt(checkpoint.sortArrivalLower());
+                buffer.writeVarInt(checkpoint.sortArrivalUpper());
+                buffer.writeVarInt(checkpoint.sortPackagesLower());
+                buffer.writeVarInt(checkpoint.sortPackagesUpper());
+                buffer.writeVarInt(checkpoint.sortGroupsLower());
+                buffer.writeVarInt(checkpoint.sortGroupsUpper());
+            }
+        });
+    }
+
     public static void openStation(Player player, WarehouseStationBlockEntity station) {
         station.setChanged();
         if (station.getLevel() != null) {
