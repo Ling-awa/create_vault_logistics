@@ -27,10 +27,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.core.component.DataComponents;
 import com.simibubi.create.content.logistics.BigItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.Container;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.wrapper.InvWrapper;
 import net.neoforged.neoforge.items.ItemStackHandler;
 
 import com.simibubi.create.content.logistics.box.PackageItem;
@@ -182,9 +184,38 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return null;
     }
 
-    /** Only containers directly adjacent to the checkpoint are considered input. */
+    /**
+     * Only directly adjacent containers are input. Prefer one that actually
+     * contains packages, then the one with the most non-empty slots. This avoids
+     * picking e.g. a Blaze Burner fuel handler before the barrel/vault.
+     */
     private IItemHandler inputHandler() {
-        return targetHandler();
+        IItemHandler best = null;
+        int bestScore = -1;
+        for (Direction direction : Direction.values()) {
+            IItemHandler handler = handlerAt(direction);
+            if (handler == null) {
+                continue;
+            }
+            int score = 0;
+            boolean hasPackage = false;
+            for (int slot = 0; slot < handler.getSlots(); slot++) {
+                if (!handler.getStackInSlot(slot).isEmpty()) {
+                    score++;
+                    if (PackageItem.isPackage(handler.getStackInSlot(slot))) {
+                        hasPackage = true;
+                    }
+                }
+            }
+            if (hasPackage) {
+                return handler;
+            }
+            if (score > bestScore) {
+                best = handler;
+                bestScore = score;
+            }
+        }
+        return best != null ? best : targetHandler();
     }
 
     private IItemHandler handlerAt(Direction direction) {
@@ -203,6 +234,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, target, direction.getOpposite());
         if (handler == null) {
             handler = level.getCapability(Capabilities.ItemHandler.BLOCK, target, null);
+        }
+        if (handler == null && level.getBlockEntity(target) instanceof Container container) {
+            handler = new InvWrapper(container);
         }
         return handler;
     }
