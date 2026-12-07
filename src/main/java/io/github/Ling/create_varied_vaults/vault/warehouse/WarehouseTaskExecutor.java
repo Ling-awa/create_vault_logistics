@@ -152,9 +152,9 @@ public final class WarehouseTaskExecutor {
             FLUID_PLANS.put(task.id(), fluidPlan);
             for (WarehouseFluidPlanner.FluidBatch batch : fluidPlan.batches()) {
                 CreateVariedVaults.LOGGER.info(
-                    "[tasks] {} fluid plan {} -> {}: {} mB",
+                    "[tasks] {} fluid plan {} -> {}: {} {} mB",
                     task.id(), batch.sourceAddress(), batch.targetAddress(),
-                    batch.fluid().getAmount());
+                    batch.fluid().getHoverName().getString(), batch.fluid().getAmount());
             }
         }
 

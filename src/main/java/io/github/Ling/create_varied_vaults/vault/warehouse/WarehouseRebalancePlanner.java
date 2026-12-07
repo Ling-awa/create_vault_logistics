@@ -461,9 +461,10 @@ public final class WarehouseRebalancePlanner {
             }
             if (info.effectivePreferred == Kind.BRASS) {
                 weakMergeBrass(info, containers, moves);
-            } else if (info.effectivePreferred == Kind.GENERAL) {
-                weakMergeGeneral(info, containers, moves);
             }
+            // Items that could not fit their preferred vault may still sit in a general
+            // container as a fallback; a full-stack merge there is still useful.
+            weakMergeGeneral(info, containers, moves);
             // Sturdy has no weak same-item merge by design.
         }
     }
