@@ -112,20 +112,12 @@ public final class ConsolidationPlanner {
                 if (source.amount() <= 0) {
                     continue;
                 }
-                // CapacitySnapshot.freeFor returns how many items of the passed stack fit.
-                // Passing a count-1 prototype here would incorrectly report "1 free".
+                // Directly reserve against the target snapshot. Do not call freeFor first:
+                // freeFor copies the whole target snapshot, which is expensive for large vaults.
                 int probe = (int) Math.min(source.amount(), Integer.MAX_VALUE);
-                long free = targetCapacity.freeFor(source.prototype().copyWithCount(probe));
-                if (free <= 0) {
-                    break;
-                }
-                int amount = (int) Math.min(source.amount(), free);
-                if (amount <= 0) {
-                    continue;
-                }
-                long accepted = targetCapacity.insert(source.prototype().copyWithCount(amount));
+                long accepted = targetCapacity.insert(source.prototype().copyWithCount(probe));
                 if (accepted <= 0) {
-                    continue;
+                    break;
                 }
                 appendStacks(batchesBySourceAndTarget,
                     key(source.stock().address(), target.stock().address()),

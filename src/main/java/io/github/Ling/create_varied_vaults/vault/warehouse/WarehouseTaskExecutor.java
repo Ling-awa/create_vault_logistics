@@ -90,7 +90,12 @@ public final class WarehouseTaskExecutor {
 
         ConsolidationPlanner.Plan plan = PLANS.get(task.id());
         if (plan == null) {
+            long started = System.nanoTime();
             plan = ConsolidationPlanner.plan(level, checkpoint);
+            long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
+            if (elapsedMs >= 10) {
+                CreateVariedVaults.LOGGER.info("[tasks] {} planning took {} ms", task.id(), elapsedMs);
+            }
             if (plan.isEmpty()) {
                 data.updateState(task.id(), WarehouseTaskState.COMPLETED);
                 LAST_SEND.remove(task.id());
