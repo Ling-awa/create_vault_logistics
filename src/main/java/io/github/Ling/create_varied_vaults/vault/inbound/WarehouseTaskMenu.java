@@ -6,7 +6,6 @@ import java.util.UUID;
 
 import com.simibubi.create.foundation.gui.menu.MenuBase;
 
-import io.github.Ling.create_varied_vaults.CreateVariedVaults;
 import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTask;
 import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskSavedData;
 
@@ -27,20 +26,36 @@ import net.minecraft.world.item.ItemStack;
  */
 public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
 
-    public String stagingAddress = "";
+    /**
+     * No field initializers here: MenuBase's constructor calls createOnClient() before
+     * subclass field initializers run, so an initializer would wipe the packet data.
+     */
+    public String stagingAddress;
     public BlockPos checkpointPos;
-    public List<TaskView> tasks = List.of();
+    public List<TaskView> tasks;
 
     public record TaskView(UUID id, String typeId, int threshold, String state, String stagingAddress) {
     }
 
     public WarehouseTaskMenu(MenuType<?> type, int id, Inventory inv, RegistryFriendlyByteBuf data) {
         super(type, id, inv, data);
+        if (stagingAddress == null) {
+            stagingAddress = "";
+        }
+        if (tasks == null) {
+            tasks = List.of();
+        }
     }
 
     public WarehouseTaskMenu(MenuType<?> type, int id, Inventory inv,
                              InboundCheckpointBlockEntity checkpoint) {
         super(type, id, inv, checkpoint);
+        if (stagingAddress == null) {
+            stagingAddress = "";
+        }
+        if (tasks == null) {
+            tasks = List.of();
+        }
     }
 
     @Override
@@ -80,26 +95,8 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
                 data.readUtf(), data.readUtf()));
         }
         tasks = List.copyOf(views);
-        InboundCheckpointBlockEntity checkpoint =
-            Minecraft.getInstance().level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity found
-                ? found : null;
-        CreateVariedVaults.LOGGER.info("[tasks] client open checkpoint={} staging='{}' tasks={}",
-            pos, stagingAddress, tasks.size());
-        // If the menu packet beat the block-entity update, fall back to the client BE's copy.
-        if (stagingAddress.isBlank() && checkpoint != null) {
-            stagingAddress = checkpoint.stagingAddress();
-            CreateVariedVaults.LOGGER.info("[tasks] client fallback staging='{}'", stagingAddress);
-        }
-        if (stagingAddress.isBlank()) {
-            for (int i = tasks.size() - 1; i >= 0; i--) {
-                if (!tasks.get(i).stagingAddress().isBlank()) {
-                    stagingAddress = tasks.get(i).stagingAddress();
-                    CreateVariedVaults.LOGGER.info("[tasks] client task fallback staging='{}'", stagingAddress);
-                    break;
-                }
-            }
-        }
-        return checkpoint;
+        return Minecraft.getInstance().level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint
+            ? checkpoint : null;
     }
 
     @Override

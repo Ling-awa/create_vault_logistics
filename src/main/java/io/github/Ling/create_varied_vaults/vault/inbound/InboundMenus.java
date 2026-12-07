@@ -73,9 +73,6 @@ public final class InboundMenus {
     /** 仓储管理员（烈焰人/坐骑）专用：整理任务设置，与检查站排序阈值界面分开。 */
     public static void openTasks(Player player, InboundCheckpointBlockEntity checkpoint) {
         checkpoint.sync();
-        io.github.Ling.create_varied_vaults.CreateVariedVaults.LOGGER.info(
-            "[tasks] server open checkpoint={} staging='{}'",
-            checkpoint.getBlockPos(), checkpoint.stagingAddress());
         player.openMenu(new MenuProvider() {
             @Override
             public Component getDisplayName() {
@@ -90,25 +87,13 @@ public final class InboundMenus {
             @Override
             public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
                 buffer.writeBlockPos(checkpoint.getBlockPos());
+                buffer.writeUtf(checkpoint.stagingAddress());
                 java.util.List<io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTask> tasks =
                     java.util.List.of();
                 if (checkpoint.getLevel() instanceof net.minecraft.server.level.ServerLevel level) {
                     tasks = io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskSavedData
                         .get(level).tasksAt(checkpoint.getBlockPos());
                 }
-                String staging = checkpoint.stagingAddress();
-                if (staging.isBlank()) {
-                    // A task already contains a staging snapshot; use it as a fallback when
-                    // the checkpoint field was not loaded/synced.
-                    for (int i = tasks.size() - 1; i >= 0; i--) {
-                        String taskStaging = tasks.get(i).stagingAddress();
-                        if (!taskStaging.isBlank()) {
-                            staging = taskStaging;
-                            break;
-                        }
-                    }
-                }
-                buffer.writeUtf(staging);
                 buffer.writeVarInt(tasks.size());
                 for (var task : tasks) {
                     buffer.writeUUID(task.id());
