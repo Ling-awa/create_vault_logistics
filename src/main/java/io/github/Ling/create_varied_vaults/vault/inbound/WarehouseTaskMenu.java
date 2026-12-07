@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import com.simibubi.create.foundation.gui.menu.MenuBase;
 
+import io.github.Ling.create_varied_vaults.CreateVariedVaults;
 import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTask;
 import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskSavedData;
 
@@ -82,9 +83,12 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
         InboundCheckpointBlockEntity checkpoint =
             Minecraft.getInstance().level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity found
                 ? found : null;
+        CreateVariedVaults.LOGGER.info("[tasks] client open checkpoint={} staging='{}' tasks={}",
+            pos, stagingAddress, tasks.size());
         // If the menu packet beat the block-entity update, fall back to the client BE's copy.
         if (stagingAddress.isBlank() && checkpoint != null) {
             stagingAddress = checkpoint.stagingAddress();
+            CreateVariedVaults.LOGGER.info("[tasks] client fallback staging='{}'", stagingAddress);
         }
         return checkpoint;
     }

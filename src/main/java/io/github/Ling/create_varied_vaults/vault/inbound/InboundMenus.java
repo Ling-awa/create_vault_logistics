@@ -73,6 +73,9 @@ public final class InboundMenus {
     /** 仓储管理员（烈焰人/坐骑）专用：整理任务设置，与检查站排序阈值界面分开。 */
     public static void openTasks(Player player, InboundCheckpointBlockEntity checkpoint) {
         checkpoint.sync();
+        io.github.Ling.create_varied_vaults.CreateVariedVaults.LOGGER.info(
+            "[tasks] server open checkpoint={} staging='{}'",
+            checkpoint.getBlockPos(), checkpoint.stagingAddress());
         player.openMenu(new MenuProvider() {
             @Override
             public Component getDisplayName() {

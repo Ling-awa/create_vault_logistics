@@ -7,6 +7,7 @@ import com.simibubi.create.foundation.gui.AllIcons;
 import com.simibubi.create.foundation.gui.menu.AbstractSimiContainerScreen;
 import com.simibubi.create.foundation.gui.widget.IconButton;
 
+import io.github.Ling.create_varied_vaults.CreateVariedVaults;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseTaskMenu;
 import io.github.Ling.create_varied_vaults.vault.network.InboundConfigNetwork;
 import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskType;
@@ -58,6 +59,8 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         stagingBox.setTooltip(Tooltip.create(
             Component.translatable("create_varied_vaults.gui.staging_hint")));
         addRenderableWidget(stagingBox);
+        CreateVariedVaults.LOGGER.info("[tasks] screen init staging='{}' box='{}'",
+            menu.stagingAddress, stagingBox.getValue());
 
         typeButton = Button.builder(typeLabel(), button -> {
             WarehouseTaskType[] types = WarehouseTaskType.values();
