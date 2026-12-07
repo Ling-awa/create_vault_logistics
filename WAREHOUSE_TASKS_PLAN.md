@@ -91,9 +91,9 @@ Batch
 每个由我们生成的包裹写入：
 
 ```text
-create_varied_vaults:transfer_id
-create_varied_vaults:task_id
-create_varied_vaults:package_sequence
+create_vault_logistics:transfer_id
+create_vault_logistics:task_id
+create_vault_logistics:package_sequence
 ```
 
 这样锁链/漏斗/玩家搬运后仍能认领包裹；无法识别的包裹进入 `ORPHAN`，只告警，不自动销毁。
@@ -122,7 +122,7 @@ create_varied_vaults:package_sequence
 - `ServerTickEvent` 每 10 tick 审计一个站点；脏站点优先，其余轮流。
 - 读取 `stockContents()` 和 `fluidContents()`，更新版本号。
 - 区块/世界停止时清理运行时索引。
-- 新增 `/variedvaults warehouse`、`audit` 命令用于观察。
+- 新增 `/vaultlogistics warehouse`、`audit` 命令用于观察。
 
 验收：
 
@@ -135,7 +135,7 @@ create_varied_vaults:package_sequence
 - Mixin 在 `ChainConveyorBlockEntity.tick` 注册（重复注册无副作用），`invalidate` 注销。
 - 扫描 `getLoopingPackages()` + `getTravellingPackages()`，按 `netId` 去重。
 - 只统计已加载锁链；未加载的包裹不会被误判为丢失。
-- `/variedvaults warehouse packages` 查看当前已加载锁链包裹。
+- `/vaultlogistics warehouse packages` 查看当前已加载锁链包裹。
 
 后续：
 
@@ -152,7 +152,7 @@ create_varied_vaults:package_sequence
 - 空字符串表示清除；地址长度限制 64，去掉玩家习惯输入的 `#` 前缀。
 - 地址输入后会在短暂空闲（约 0.5 秒）自动保存；关闭界面时再兜底保存一次，不需要每次都重新输入。
 - 地址是否能真正送达由 Create 物流网络在发送时决定；任务规划/执行阶段再做可达性检查。
-- `/variedvaults inbound` 调试输出会显示当前 `staging=...`。
+- `/vaultlogistics inbound` 调试输出会显示当前 `staging=...`。
 - “不能等于源仓库/目标仓库”属于具体任务规划约束，留到 P6 执行。
 
 验收：
@@ -271,18 +271,18 @@ create_varied_vaults:package_sequence
 本轮：
 
 ```text
-/variedvaults warehouse                 列出当前维度账本快照
-/variedvaults warehouse audit           强制审计当前维度所有站点
-/variedvaults warehouse packages        列出已加载锁链包裹
-/variedvaults warehouse <address>       查看单个仓库快照明细
+/vaultlogistics warehouse                 列出当前维度账本快照
+/vaultlogistics warehouse audit           强制审计当前维度所有站点
+/vaultlogistics warehouse packages        列出已加载锁链包裹
+/vaultlogistics warehouse <address>       查看单个仓库快照明细
 ```
 
 后续：
 
 ```text
-/variedvaults warehouse staging <address>   设置当前管理员的 staging
-/variedvaults warehouse tasks                列出任务/在途
-/variedvaults warehouse reconcile            手动触发一次全量对账
+/vaultlogistics warehouse staging <address>   设置当前管理员的 staging
+/vaultlogistics warehouse tasks                列出任务/在途
+/vaultlogistics warehouse reconcile            手动触发一次全量对账
 ```
 
 ---
@@ -344,7 +344,7 @@ stagingAddress
 ### 7.4 包裹目标路由
 
 规划器选出的最终目标不能交给检查站按自己的优先级重新选。整理包裹会带
-`create_varied_vaults:rebalance_target` 组件；检查站分拣时只考虑该地址，并在生成下一段包裹前剥掉组件，避免污染真实库存。
+`create_vault_logistics:rebalance_target` 组件；检查站分拣时只考虑该地址，并在生成下一段包裹前剥掉组件，避免污染真实库存。
 
 ### 7.5 最大并行包裹
 

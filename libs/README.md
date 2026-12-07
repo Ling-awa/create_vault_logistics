@@ -1,7 +1,7 @@
 # libs/
 
 Third-party jars needed at **compile time only**. Nothing in this folder is repackaged into
-`create_varied_vaults.jar`.
+`create_vault_logistics.jar`.
 
 ## Registrate-MC1.21-1.3.0+67.jar
 

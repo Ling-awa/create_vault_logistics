@@ -202,7 +202,7 @@ record SendJob(
 
 ## P1a 仓库站点（最小版本，已完成）
 
-- 新方块 `create_varied_vaults:warehouse_station`（仓库站点），已放入创造页；
+- 新方块 `create_vault_logistics:warehouse_station`（仓库站点），已放入创造页；
 - 像 Stock Link 一样**面贴附**，有 floor / ceiling / wall 姿态；
   - 只读取它**贴着的那一个方块**，不再扫描周围容器；
   - 优先 `CapacityProvider`（我们的任意保险库，含整个多方块容量），否则普通 `IItemHandler`；
@@ -242,7 +242,7 @@ record SendJob(
 
 ## P2b 检查站方块（最小版本，已完成）
 
-- 新方块 `create_varied_vaults:inbound_checkpoint`（入库检查站），创造页第 25 格；
+- 新方块 `create_vault_logistics:inbound_checkpoint`（入库检查站），创造页第 25 格；
 - 和仓库站点一样用 `LogisticallyLinkedBlockItem`：
   - 先在 Stock Link 上绑定频率，未绑定不允许放置；
   - 只查询同 frequency 的 `InboundNetwork` 站点；
@@ -284,7 +284,7 @@ record SendJob(
 
 ## P3 发送端口 + 最小发货（已完成）
 
-- 新方块 `create_varied_vaults:send_port`：
+- 新方块 `create_vault_logistics:send_port`：
   - 无地址；
   - 必须绑定物流网络频率才能放置；
   - 9 格包裹缓冲，只接受 `PackageItem`；
@@ -532,7 +532,7 @@ record SendJob(
   - 烈焰人燃烧室 HEATER；
   - 没有 keeper 时不开 UI。
 - 右键坐在座位上的实体也能打开管理员（复制 StockTickerInteractionHandler 的定位逻辑）。
-- 新增 `create_varied_vaults:warehouse_ref` data component：
+- 新增 `create_vault_logistics:warehouse_ref` data component：
   - 只加在 UI/订单的展示副本上；
   - `WarehouseRef.strip` 在真实出库前移除。
 - 管理员库存视图使用带 warehouse_ref 的假 ItemStack，不合并不同仓库。

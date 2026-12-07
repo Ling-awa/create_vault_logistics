@@ -1,4 +1,4 @@
-# Create: Varied Vaults —— 实施方案 v1.41
+# Create: Vault Logistics —— 实施方案 v1.41
 
 > 状态：**P0–P3 已完成；P4 已完成；P5 起步**——19 个变体 + 侧车存储 + 自有创造页 + 坚固板计件额度
 > + 黄铜类型表（真实数量）+ 铜流体槽（最小优先抽取、同种合并显示）+ 打包机卸货处理器 + 22 条配方与解锁进度
@@ -71,7 +71,7 @@
 > **v1.26**：**任何破坏都掉内容**（§10.15）——用 `VaultDrops` 把非玩家破坏延迟到 tick 末结算：
 > 坐标上重新出现保险库（装置搬回来）就跳过，否则像普通容器一样掉内容并删记录；爆炸/命令/动态结构被毁
 > 不再把内容留在孤儿记录里。自检新增"非玩家真破坏掉 7 颗钻石"。
-> **v1.27**：**孤儿记录清理命令**（§10.16）——`/variedvaults records list|orphans|delete|restore|gc`；
+> **v1.27**：**孤儿记录清理命令**（§10.16）——`/vaultlogistics records list|orphans|delete|restore|gc`；
 > 状态按"坐标是否加载 / 方块是否还在 / 是否被已加载装置引用"判定；`gc` 默认只删空记录，
 > 有内容的必须 `force`，`unknown/mounted/其它维度` 永不自动删。自检新增 list + gc 的端到端调用。
 > **v1.28**：**Sable 物理结构软兼容**（§10.17）——日志定位到真正原因是 Sable 搬运前调用
@@ -115,7 +115,7 @@
 构建与验证（唯一正确姿势）：
 
 ```powershell
-cd 'D:\IDEAprojects\minecraft\Create Varied Vaults'
+cd 'D:\IDEAprojects\minecraft\Create Vault Logistics'
 .\gradlew.bat build --console=plain          # 编译 + 打 jar（内含 test）
 .\gradlew.bat test  --console=plain          # 只跑单元测试（JUnit 5）
 .\gradlew.bat runClient                      # 起开发客户端（Create 在 run/mods 里自动带上）
@@ -123,9 +123,9 @@ cd 'D:\IDEAprojects\minecraft\Create Varied Vaults'
 
 P0 的实跑记录：
 
-- `gradlew build` → `BUILD SUCCESSFUL`，产物 `build/libs/create_varied_vaults-0.1.0.jar`（4.5 KB，只有空壳类 + 空 lang + mixins.json + 生成的 mods.toml）。
+- `gradlew build` → `BUILD SUCCESSFUL`，产物 `build/libs/create_vault_logistics-0.1.0.jar`（4.5 KB，只有空壳类 + 空 lang + mixins.json + 生成的 mods.toml）。
 - `gradlew runServer` → 日志里 `Found valid mod file create-1.21.1-6.0.10-280.jar with {create} mods - versions {6.0.10}`，
-  随后 `Done (10.674s)!`，`Enabled Gametest Namespaces: [create_varied_vaults]`，无依赖报错。
+  随后 `Done (10.674s)!`，`Enabled Gametest Namespaces: [create_vault_logistics]`，无依赖报错。
   **这证明"Create 是必须前置"是真的在运行期生效的**，不只是写在 toml 里。
 
 **当前进度（2026-12-04）**：P0 完成；P1 开工，**侧车存储核心已落地并通过 13 个单元测试**（§10.2）。
@@ -168,7 +168,7 @@ D:\IDEAprojects\minecraft\_research\create-6.0.10-src\com\simibubi\create\...
 | 3 | 铜的"每方块 20/40/60/100B" | 每方块 **1 个流体槽**，单槽 20,000 / 40,000 / 60,000 / 100,000 mB；9×3×3 的保险库 = 81 槽 = 最多 81 种流体 |
 | 4 | 多方块尺寸 | 只有**安山合金**放宽到 8:1（最大 3×3×24）；其余全部沿用 Create 的 3:1（最大 3×3×9） |
 | 5 | "铁 + 原版"那一格 | 复用 `create:item_vault`，**不重复注册**；本模组只新增 19 个方块 |
-| 6 | 内容物怎么持久化（2026-12-04 追加） | **侧车存储**：区块里只留 `VaultId + 摘要`，内容写在 `world/data/create_varied_vaults/`，每方块一条记录；19 个变体统一（§4.8） |
+| 6 | 内容物怎么持久化（2026-12-04 追加） | **侧车存储**：区块里只留 `VaultId + 摘要`，内容写在 `world/data/create_vault_logistics/`，每方块一条记录；19 个变体统一（§4.8） |
 | 7 | 拆掉保险库时掉落物带不带内容 | **带**，与原版一致；铜的流体直接消失（§4.8.3） |
 
 ### 1.3 非目标（v1 明确不做）
@@ -276,7 +276,7 @@ public int getMaxLength(Direction.Axis longAxis, int width) {      // :404-407
 
 ### 3.1 命名规则
 
-- 方块 id：`create_varied_vaults:{tier}_{function}_vault`，`tier ∈ {iron, gold, diamond, netherite}`，
+- 方块 id：`create_vault_logistics:{tier}_{function}_vault`，`tier ∈ {iron, gold, diamond, netherite}`，
   `function ∈ {item, andesite, copper, brass, sturdy}`。
 - 例外：`iron_item_vault` 不存在 —— 它就是 `create:item_vault`（用户口径 5）。
 - 显示名：`Gold-Framed Copper Vault` / 中文「金框铜保险库」。边框在前，一眼看出等级。
@@ -545,7 +545,7 @@ Summary:     { used, capacity, kinds }      // 只给护目镜/客户端看，�
 - 崩溃窗口：最多丢最后一次 flush 之后（默认 5 s）的改动。这与原版（区块保存间隔）是同一量级，
   但必须写进文档，不能装作没有。
 - 孤儿记录：正常流程（破坏即删）不会产生。只有"崩溃在写盘中途"这种极端情况会留下记录，
-  用 `/variedvaults gc` 手动清理（默认**不自动删**——删错数据的代价远大于占几 KB 磁盘）。
+  用 `/vaultlogistics gc` 手动清理（默认**不自动删**——删错数据的代价远大于占几 KB 磁盘）。
 - 记录损坏（截断/校验失败）：记日志、把方块退化为**空保险库**但保留 `.dat.broken-<时间>` 备份文件，
   **绝不**静默覆盖原文件。
 - 摘要是**缓存**不是真相：`Summary` 写进区块只是为了客户端能画护目镜，记录真正加载后要按 payload 刷新它；
@@ -558,7 +558,7 @@ Summary:     { used, capacity, kinds }      // 只给护目镜/客户端看，�
 1. **蓝图/结构方块粘贴出来的是空保险库**（除非原件已确认被拆掉，那时是"恢复"）。理由：这条路径没有"玩家意图"可判断，
    允许复制就是刷物漏洞（§8.2.3、§4.11）。
 2. `/data get block` 只能看到 `VaultId`，看不到内容物。
-3. **备份必须包含 `world/data/create_varied_vaults/`**，只拷 `region/` 会丢内容。
+3. **备份必须包含 `world/data/create_vault_logistics/`**，只拷 `region/` 会丢内容。
 4. 拆下来的保险库物品**可能很大**（内容跟着物品走，这是玩家自己选的），放进箱子会让那个区块变大。
 5. **创造模式中键选取会复制内容**：拿到的是"只带 uuid 的物品"，放下时复制成一份**独立的新记录**（新 uuid、同内容），
    之后两边各改各的，不串文件（用户在 2026-12-04 明确要求，§4.11）。
@@ -611,7 +611,7 @@ Summary:     { used, capacity, kinds }      // 只给护目镜/客户端看，�
 根目录用 `MinecraftServer#getWorldPath(LevelResource.DATA)`（就是 vanilla 的 `data/`）：
 
 ```text
-saves/<world>/data/create_varied_vaults/
+saves/<world>/data/create_vault_logistics/
     minecraft_overworld/
         a3/a3f1c0de-1b2c-4d5e-8f90-123456789abc.dat            ← 一个方块的内容
         a3/a3f1c0de-1b2c-4d5e-8f90-123456789abc.dat.tmp        ← 写入中转
@@ -647,8 +647,8 @@ saves/<world>/data/create_varied_vaults/
 - **坏档**：解析失败 / `v` 或 `kind` 校验失败 → 把文件改名成 `.broken-<时间戳>`、记日志、方块退化为空保险库，
   **绝不覆盖原文件**（那才是真的丢数据）。
 - **世界保存 / 关服**：先 flush 队列（超时 30 s 记日志），再停写线程。
-- **备份**：必须包含 `saves/<world>/data/create_varied_vaults/`；只拷 `region/` 会丢内容。
-  `/variedvaults stats` 打印这个路径与总大小。
+- **备份**：必须包含 `saves/<world>/data/create_vault_logistics/`；只拷 `region/` 会丢内容。
+  `/vaultlogistics stats` 打印这个路径与总大小。
 
 ##### 4.9.6 为什么不直接用 `DimensionDataStorage`（vanilla 的 SavedData）
 
@@ -768,13 +768,13 @@ public void writePickBlockData(ItemStack stack) {
 - 物品里**没有 payload**（不会往物品栏里塞几十 MB）；
 - 放下时 `ensureContents()` 看到 `CreativeSnapshot` → 读快照 → 复制成当前方块的新记录；
 - 快照**不在放置时删除**：同一个物品被复制成多份（`/give`、再 Ctrl+中键）时，每次放下都应该能复制出内容；
-- 代价：快照会累积，清理交给 `/variedvaults gc`（默认不自动删，§9 R15）。
+- 代价：快照会累积，清理交给 `/vaultlogistics gc`（默认不自动删，§9 R15）。
 
 ##### 4.11.3 快照的归属与清理
 
-- 快照仓在 `data/create_varied_vaults/<dim>/creative_snapshots/`，与正常记录**分开目录**；
+- 快照仓在 `data/create_vault_logistics/<dim>/creative_snapshots/`，与正常记录**分开目录**；
 - 快照的 `owner` 字段不参与归属判定（该仓探针永远回答"没人持有"），只留个来源坐标方便排查；
-- 条目里记 `savedAt`，`/variedvaults gc` 可按"超过 N 天没被放置"清理（默认关闭，管理员手动跑）。
+- 条目里记 `savedAt`，`/vaultlogistics gc` 可按"超过 N 天没被放置"清理（默认关闭，管理员手动跑）。
 
 ##### 4.11.4 为什么是"每方块一个地址"，不是"每多方块一个地址"
 
@@ -809,8 +809,8 @@ public void writePickBlockData(ItemStack stack) {
 ### 5.1 包与类
 
 ```
-io.github.Ling.create_varied_vaults
-├── CreateVariedVaults                 入口（已就位）
+io.github.Ling.create_vault_logistics
+├── CreateVaultLogistics                 入口（已就位）
 ├── vault
 │   ├── VaultTier                      枚举：IRON/GOLD/DIAMOND/NETHERITE（倍率 1/2/3/5，边框材质）
 │   ├── VaultFunction                  枚举：ITEM/ANDESITE/COPPER/BRASS/STURDY（主体材质、每方块容量、长宽比、存储类型）
@@ -852,7 +852,7 @@ io.github.Ling.create_varied_vaults
 │   ├── network/VaultSnapshotRequestPayload          Ctrl+中键的快照请求包（§4.11.2）
 │   ├── network/VaultNetwork                         包注册 + 服务端校验/拍照/发物品
 │   ├── selftest/VaultSelfTest                       端到端自检（放置→落盘→破坏→快照），`-PvvSelfTest=true`
-│   ├── command/VaultAdminCommand                   /variedvaults stats|gc|verify
+│   ├── command/VaultAdminCommand                   /vaultlogistics stats|gc|verify
 │   └── compat
 │       ├── VaultInventoryIdentifiers                打包机识别（§8.1）
 │       ├── VaultMountedItemStorage                  引用式：item / andesite / sturdy / brass（§8.2，已落地）
@@ -963,7 +963,7 @@ public final class VaultClientSetup {
 | 升级保内容 | 自定义 `ShapedRecipe` / `ShapelessRecipe` 子类（原版配方系统） |
 
 零 mixin = 对 Create 小版本更新最友好（前提是 §2.6 那几处"照抄"跟着对照）。
-**唯一的例外诱惑**是"拆卸被挡住时把内容塞回掉落物"（§8.2.1），用 `/variedvaults restore` 替代，不因此开 mixin 的口子。
+**唯一的例外诱惑**是"拆卸被挡住时把内容塞回掉落物"（§8.2.1），用 `/vaultlogistics restore` 替代，不因此开 mixin 的口子。
 
 ---
 
@@ -998,7 +998,7 @@ public final class VaultClientSetup {
    - 原版 20 个不透明色被分成 **8 个边框色 + 12 个主体色**；换色时按**行号一一对应**
      （最亮的边框像素 → 目标列最亮的边框像素，主体同理），所以原图的明暗层次原样保留。
 3. 一次产出（19 个变体）：
-   - 228 张 PNG → `assets/create_varied_vaults/textures/block/vault/<变体 id>/`；
+   - 228 张 PNG → `assets/create_vault_logistics/textures/block/vault/<变体 id>/`；
    - 19 个 `blockstates/*.json`、19 个方块模型、19 个物品模型；
    - 19 个空战利品表（掉落由代码给，§4.8.3）+ `mineable/pickaxe` 标签；
    - `lang/en_us.json` / `lang/zh_cn.json`（名字规则见 §6.4；脚本是**合并**已有 lang，
@@ -1019,7 +1019,7 @@ public final class VaultClientSetup {
 
 - `en_us.json` / `zh_cn.json` 两套（用户是中文用户，zh_cn 必须有）。文件名由
   `tools/gen_vault_assets.py` 按 `<等级>-Framed <功能> Vault` / 「<等级>框<功能>保险库」生成，例如
-  `Iron-Framed Andesite Vault` / 「铁框安山合金保险库」；创造页标题 `Create: Varied Vaults` /「机械动力：多元保险库」
+  `Iron-Framed Andesite Vault` / 「铁框安山合金保险库」；创造页标题 `Create: Vault Logistics` /「机械动力：多元保险库」
   （中文名仍待用户拍板，§11.2）。
 - 每个方块一条名字 +（以后）一条 tooltip，tooltip 必须写清三件事：**每方块容量 / 满配总量 / 最大尺寸**。
   例：
@@ -1066,7 +1066,7 @@ public final class VaultClientSetup {
   id 形如 `upgrade_iron_sturdy_to_gold`。
 - 下界合金：**5** 条，id 形如 `upgrade_diamond_brass_to_netherite`。
 - 合计 **19 条**（4 + 5 + 5 + 5），与 19 个新方块一一对应；每条同时生成一个解锁进度
-  （`data/create_varied_vaults/advancement/recipes/misc/<id>.json`，条件是"拿到输入保险库"），
+  （`data/create_vault_logistics/advancement/recipes/misc/<id>.json`，条件是"拿到输入保险库"），
   这样配方书里能看到。
 - 脚本幂等、会先清掉旧方案的残留文件；改了变体表或材料重跑一次即可。
   自检会核对"命名空间下正好 19 条"、真的跑三次合成，并确认"铁安山 + 铜板"没有配方（功能独立），见 §10.12。
@@ -1146,7 +1146,7 @@ public void setSize(int size) { stacks = NonNullList.withSize(size, ItemStack.EM
         └─ 删除旧记录
 ```
 
-任何一步崩溃，最坏结果是**多一条孤儿记录**（可用 `/variedvaults gc` 清），**不会丢内容**。
+任何一步崩溃，最坏结果是**多一条孤儿记录**（可用 `/vaultlogistics gc` 清），**不会丢内容**。
 反过来（先删旧再写新）就是数据事故，绝对不做。
 
 **"整单"的两层保证**：
@@ -1179,7 +1179,7 @@ public void setSize(int size) { stacks = NonNullList.withSize(size, ItemStack.EM
 ### 7.7 创造模式标签页（单开一页，**已落地**）
 
 - 类：`vault/registry/VaultCreativeTab`，`DeferredRegister<CreativeModeTab>` 注册
-  id `create_varied_vaults:varied_vaults`，图标用矩阵里最满的一格 `netherite_sturdy_vault`。
+  id `create_vault_logistics:vault_logistics`，图标用矩阵里最满的一格 `netherite_sturdy_vault`。
 - 位置：**排在 Create 的两个标签页之后**。
   `.withTabsBefore(AllCreativeModeTabs.BASE_CREATIVE_TAB.getKey(), AllCreativeModeTabs.PALETTES_CREATIVE_TAB.getKey())`
   ——已核对 21.1.265 的语义（`tabsBefore` 里的标签"在我的前面"，`CreativeModeTabRegistry` 用拓扑排序）；
@@ -1244,7 +1244,7 @@ world.setBlock(add, Blocks.AIR.defaultBlockState(), flags);   // 再放空气，
 
 **唯一一个"mixin 才有收益"的地方**：拆卸时目标位置被挡住，Create 会 `Block.dropResources(state, world, pos, null)`
 （`Contraption.java:1135`）——掉的是**没有方块实体数据的方块物品**，`VaultId` 就丢了，记录变孤儿。
-但那只是"少了一条自动恢复路径"，我们用 `/variedvaults restore <uuid>` 兜住即可，
+但那只是"少了一条自动恢复路径"，我们用 `/vaultlogistics restore <uuid>` 兜住即可，
 **不值得为它引入 mixin**（零 mixin 是本项目对 Create 版本升级的最大保护，§5.6）。
 
 #### 8.2.2 引用式搬运的设计（用户 2026-12-04 提议，采纳；**v1.24 已落地，见 §10.13**）
@@ -1272,7 +1272,7 @@ VaultMountedFluidStorage extends MountedFluidStorage  // 铜：多槽流体
 | 装配 | `Contraption.addBlock` → 我们的 `mount` 读方块实体的 `VaultId`，把记录挂到适配器上（**不复制内容**）；随后 `removeBlocksFromWorld` 删掉方块实体（不触发 `onRemove`，记录天然保留） |
 | 运输 | 漏斗 / 机械手 / 打包机通过 `Contraption.getStorage()` 拿到适配器 → 直接读写记录；脏了照常按 §4.8.4 的节奏落盘 |
 | 拆卸 | Create 先 `setBlock` + `loadWithComponents(tag)`（**注意顺序：BE 先加载，`unmount` 后调用**），然后 `storage.unmount(...)` → 我们把 `VaultId` 认领给新坐标、更新 `owner`、解除挂载。**内容一个字节都不用搬** |
-| 拆卸被挡 | 方块被 `dropResources` 成空物品，`unmount` 不会被调用 → 记录 `owner` 指向空气 → 孤儿；`/variedvaults restore <uuid>` 生成一只带内容的保险库物品 |
+| 拆卸被挡 | 方块被 `dropResources` 成空物品，`unmount` 不会被调用 → 记录 `owner` 指向空气 → 孤儿；`/vaultlogistics restore <uuid>` 生成一只带内容的保险库物品 |
 | 装置被毁（岩浆 / `/kill`） | 同上，记录留在盘上，可 restore |
 | 客户端 | `MountedStorageManager.write(..., clientPacket=true)` **只序列化 `SyncedMountedStorage`**（`MountedStorageManager.java:310-320`），我们的适配器不同步 → 客户端根本看不到它，也就不存在"客户端误写" |
 
@@ -1359,14 +1359,14 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
 | R9 | 贴图 228 张 | 美术工作量 | 生成脚本 + 9 张手绘素材（§6.2） |
 | R10 | 铜/黄铜/坚固板没有 GUI | 玩家不知道怎么取东西 | 护目镜信息 + 文档 + Ponder（可选） |
 | **R11** | 侧车存储：崩溃丢失窗口 | 最多丢最后一次 flush（默认 5 s）的改动 | 默认 flush 间隔 100 tick；世界保存/关服强制 flush；文档写明这是与原版同级（甚至更短）的窗口（§4.8.4） |
-| **R12** | 侧车存储：蓝图/结构粘贴 | 粘出来是空保险库（除非原件已确认拆掉，那是"恢复"） | 判定表见 §4.11.1；README 写明；`/variedvaults verify` 能列出"同一 uuid 被两个坐标持有" |
-| **R13** | 侧车存储：备份不完整 | 只备份 `region/` 会丢内容 | 文档 + README 用醒目段落写"备份必须包含 `world/data/create_varied_vaults/`"；`/variedvaults stats` 打印目录路径 |
+| **R12** | 侧车存储：蓝图/结构粘贴 | 粘出来是空保险库（除非原件已确认拆掉，那是"恢复"） | 判定表见 §4.11.1；README 写明；`/vaultlogistics verify` 能列出"同一 uuid 被两个坐标持有" |
+| **R13** | 侧车存储：备份不完整 | 只备份 `region/` 会丢内容 | 文档 + README 用醒目段落写"备份必须包含 `world/data/create_vault_logistics/`"；`/vaultlogistics stats` 打印目录路径 |
 | **R14** | 两套真相（记录 vs 方块实体）不一致 | 内容错位、幽灵内容 | 单一入口：BE 不直接写盘，只通过 `VaultDataStore`；记录带 `kind/tier/slots` 校验，不匹配就备份并在日志里喊（§7.3） |
-| **R15** | 创造快照会累积 | `creative_snapshots/` 里的文件不会被自动删除 | 每条记 `savedAt`；`/variedvaults gc` 按"超过 N 天"清理（默认关闭，管理员手动跑）；只有创造中键会产生快照，量级可控（§4.11.3） |
-| **R16** | 侧车目录漏进世界备份工具 | 换备份工具时丢内容 | P6 在 README 给出 `world/data/` 的路径与校验方法（`/variedvaults verify` 列出所有记录） |
-| **R17** | 装置被毁 / 拆卸位置被挡 → 记录变孤儿 | 内容还在盘上，但世界里没有对应方块或物品 | 不自动删；`/variedvaults gc` 列出孤儿（带时间、大小、前几样物品），`/variedvaults restore <uuid>` 生成一只带内容的保险库物品（§8.2.2） |
-| **R18** | 复制"装着保险库的装置物品"（`/give`、创造中键） | 装置物品里存的是 uuid，复制后两个装置引用同一条记录 = **共享**同一个库（不是各一份） | 装置物品路径没有"放置时复制"的钩子（Create 直接反序列化装置），暂按"共享"处理并在 `/variedvaults verify` 里报出来；文档写明。**方块形态**的复制（中键）是复制内容，见 §4.11 |
-| **R19** | 记录文件数量（每方块一个） | 大基地几千个文件；备份/同步工具可能很慢 | 空记录不落盘（§4.9.3）；`<uuid 前两位>` 分桶；`/variedvaults stats` 报告文件数与总大小；README 说明备份要整目录拷 |
+| **R15** | 创造快照会累积 | `creative_snapshots/` 里的文件不会被自动删除 | 每条记 `savedAt`；`/vaultlogistics gc` 按"超过 N 天"清理（默认关闭，管理员手动跑）；只有创造中键会产生快照，量级可控（§4.11.3） |
+| **R16** | 侧车目录漏进世界备份工具 | 换备份工具时丢内容 | P6 在 README 给出 `world/data/` 的路径与校验方法（`/vaultlogistics verify` 列出所有记录） |
+| **R17** | 装置被毁 / 拆卸位置被挡 → 记录变孤儿 | 内容还在盘上，但世界里没有对应方块或物品 | 不自动删；`/vaultlogistics gc` 列出孤儿（带时间、大小、前几样物品），`/vaultlogistics restore <uuid>` 生成一只带内容的保险库物品（§8.2.2） |
+| **R18** | 复制"装着保险库的装置物品"（`/give`、创造中键） | 装置物品里存的是 uuid，复制后两个装置引用同一条记录 = **共享**同一个库（不是各一份） | 装置物品路径没有"放置时复制"的钩子（Create 直接反序列化装置），暂按"共享"处理并在 `/vaultlogistics verify` 里报出来；文档写明。**方块形态**的复制（中键）是复制内容，见 §4.11 |
+| **R19** | 记录文件数量（每方块一个） | 大基地几千个文件；备份/同步工具可能很慢 | 空记录不落盘（§4.9.3）；`<uuid 前两位>` 分桶；`/vaultlogistics stats` 报告文件数与总大小；README 说明备份要整目录拷 |
 | **R20** | 第三方模组直接读方块 NBT 找内容 | 它们看到空库 | 无法兼容（内容不在区块是本方案的根基）；在 README 明确"只能用能力/管道/包裹交互"，与精妙背包同类限制 |
 
 ---
@@ -1376,10 +1376,10 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
 | 阶段 | 内容 | 验收（做到才算完） |
 | --- | --- | --- |
 | **P0**（已完成） | 清空模板示例；接 Create 6.0.10 必须前置；修正 Parchment；构建通过 | `gradlew build` 绿；jar 里只有空壳；`mods.toml` 里有 `create` required/AFTER/[6.0.10,6.1.0)；`dependencies` 能看到 create/ponder/flywheel；`runServer` 能连同 Create 6.0.10 一起启动 |
-| **P1**（主体已完成，剩异步写盘） | `VaultTier/VaultFunction/VaultVariant/VaultVariants`；**侧车存储（§4.8）**；19 方块 + 19 物品 + 19 BE 类型；物品槽存储（item/andesite）；能力；打包机标识；创造页 | 游戏里能放出 19 个方块；物品族容量对（金 40 组/方块）；3×3 能拼、3×3×9 满配；金框贴钻石框**不合并**；打包机能抽放；**区块 NBT 恒定在 ~64 B/方块**（`/variedvaults stats` + `region` 文件大小对比）；拆下→放下内容不丢；`kill -9` 后最多丢 5 s。**已完成：存储核心（§10.2）；19 个变体 + 自有创造页 + 资源脚本，自检 PASS、20 个单测全绿（§10.6）。剩：异步写盘 `VaultDataWriter` 与 `/variedvaults stats`（当前是同步 flush）** |
+| **P1**（主体已完成，剩异步写盘） | `VaultTier/VaultFunction/VaultVariant/VaultVariants`；**侧车存储（§4.8）**；19 方块 + 19 物品 + 19 BE 类型；物品槽存储（item/andesite）；能力；打包机标识；创造页 | 游戏里能放出 19 个方块；物品族容量对（金 40 组/方块）；3×3 能拼、3×3×9 满配；金框贴钻石框**不合并**；打包机能抽放；**区块 NBT 恒定在 ~64 B/方块**（`/vaultlogistics stats` + `region` 文件大小对比）；拆下→放下内容不丢；`kill -9` 后最多丢 5 s。**已完成：存储核心（§10.2）；19 个变体 + 自有创造页 + 资源脚本，自检 PASS、20 个单测全绿（§10.6）。剩：异步写盘 `VaultDataWriter` 与 `/vaultlogistics stats`（当前是同步 flush）** |
 | **P2**（已完成） | 坚固板（计数额度）、黄铜（类型表） | 400 件额度精确；超额度拒收；黄铜同种合并、异种占位、int 上限；拆块内容物正确保留/掉落。**已完成：存储抽象 + `SturdyStorage` + `BrassStorage`，16 条新单测 + 自检 P2 场景 PASS（§10.7）** |
 | **P3**（已完成） | 铜（每方块 1 流体槽） | 泵/管道能进能出；不同流体自动分槽；81 槽上限；比较器按比例。**已完成：`CopperStorage` + `CombinedFluidVaultHandler`，6 条单测 + 自检 PASS（§10.10）** |
-| **P4**（已完成，配方 + 装置搬运） | 19 个配方 + 升级套件 + 战利品表 + 标签；**引用式装置搬运全 19 种**（§8.2） | 每个配方产物正确；套件暂缓；火车装着满箱保险库开一圈回来内容一致；**装置实体 NBT 里每个保险库方块只有引用**；拆卸位置被挡时内容可用 `/variedvaults restore` 救回。**v1.23 配方 19 条 + v1.24 引用式搬运（物品 + 流体）已完成；自检 PASS；Aeronautics 未适配（§10.13）** |
+| **P4**（已完成，配方 + 装置搬运） | 19 个配方 + 升级套件 + 战利品表 + 标签；**引用式装置搬运全 19 种**（§8.2） | 每个配方产物正确；套件暂缓；火车装着满箱保险库开一圈回来内容一致；**装置实体 NBT 里每个保险库方块只有引用**；拆卸位置被挡时内容可用 `/vaultlogistics restore` 救回。**v1.23 配方 19 条 + v1.24 引用式搬运（物品 + 流体）已完成；自检 PASS；Aeronautics 未适配（§10.13）** |
 | **P5** | 228 张正式贴图 + 模型/blockstate + 中英语言 + tooltip；性能基准；护目镜 | 20 格里每一格都能靠外观一眼分辨等级与功能；§4.7 全部达标并写进本文 |
 | **P6** | Ponder/进度（可选）、README、发布检查 | `runClient` 与 `runServer` 各跑一遍无报错；存档回读一致 |
 
@@ -1402,8 +1402,8 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
 8. **持久化：区块 NBT 不含内容物**——把 3×3×9 塞满（坚固板塞到额度上限）后，
    断言该区块序列化后的 BE NBT 大小 < 4 KB/方块（直接对 `LevelChunk` 序列化取样，不是估算）。
 9. **持久化：破坏→放置往返**——带内容的保险库拆下再放下，逐格比对（含组件、黄铜计数、流体 mB）。
-10. **持久化：记录不泄漏**——反复放置/破坏 1,000 次后，`data/create_varied_vaults/` 下的文件数回到基线；
-    `/variedvaults gc` 报告 0 个孤儿。
+10. **持久化：记录不泄漏**——反复放置/破坏 1,000 次后，`data/create_vault_logistics/` 下的文件数回到基线；
+    `/vaultlogistics gc` 报告 0 个孤儿。
 11. **持久化：崩溃窗口**——改动后立刻 `Runtime.halt()`（模拟强杀），重启后要么是旧值要么是新值，
     **不能是半个**（验证原子替换真的生效）。
 12. 版本迁移：手工构造 `v:0` 的记录，加载后升级到 `v:1`，内容与 `slots` 都正确。
@@ -1415,8 +1415,8 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
     搬运期间用漏斗往车上保险库里塞 64 个物品，卸下后逐格对得上。
 16. **装置 NBT 大小**：同上场景，断言装置实体序列化后"每个保险库方块 ≤ 64 B"（引用式必须真的只存 uuid，
     这条防的是有人偷偷改回"复制内容"）。
-17. **孤儿与 restore**：拆卸位置被挡住 → 记录变孤儿 → `/variedvaults restore <uuid>` 产出的保险库物品
-    内容与拆卸前逐格一致；`/variedvaults gc` 能列出它而不是直接删。
+17. **孤儿与 restore**：拆卸位置被挡住 → 记录变孤儿 → `/vaultlogistics restore <uuid>` 产出的保险库物品
+    内容与拆卸前逐格一致；`/vaultlogistics gc` 能列出它而不是直接删。
 18. **未完成搬运器的变体**：装配必须**失败**（不是装配成功但内容清空），用"装配前后内容物比对"断言。
 19. **文件结构**：放一个空保险库 → 目录里**不产生**任何文件；塞入内容后才出现 `<uuid>.dat`；
     抽空后文件消失。写入过程中强杀 → 目标文件要么是旧内容要么是新内容（`.tmp` 不会被当成记录读）。
@@ -1493,7 +1493,7 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
 ### 10.3 P1 第一个变体已落地：`iron_andesite_vault`（2026-12-04）
 
 **范围守住了**：`create:item_vault` 一个字没动（它是"铁 + 原版功能"那一格），我们只新增
-`create_varied_vaults:iron_andesite_vault`（铁框 + 安山合金主体，20 组/方块，最长 3×3×24）。
+`create_vault_logistics:iron_andesite_vault`（铁框 + 安山合金主体，20 组/方块，最长 3×3×24）。
 
 落地清单：
 
@@ -1533,7 +1533,7 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
 > 自检验的是服务端那半边（`writePickBlockData` + 放置复制）。整条客户端链路需要 `runClient` 手测：
 > 普通中键应得到空库；Ctrl+中键应得到带快照的物品，且拆掉原件后放下仍完整。
 
-磁盘佐证：自检结束后 `run/world/data/create_varied_vaults/minecraft_overworld/` 下**只剩**
+磁盘佐证：自检结束后 `run/world/data/create_vault_logistics/minecraft_overworld/` 下**只剩**
 `creative_snapshots/<xx>/<uuid>.dat` 这类快照文件——普通记录按设计删掉、空库不落盘。
 
 **三个踩到的坑（已写进实现）**：
@@ -1542,7 +1542,7 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
    都用不了，除非把 jar 塞进 `libs/`。所以：装置搬运注册推迟（先用 `UNMOVABLE`）。
 2. **`LevelResource` 没有 `DATA`**：vanilla 的 `data/` 目录得用 `getWorldPath(LevelResource.ROOT).resolve("data")`。
 3. **连接纹理的模型 key 不是模型路径**（v1.13 修）：`ModelEvent.ModifyBakingResult` 的 key 是
-   `BlockModelShaper.stateToModelLocation(方块id, state)`，形如 `create_varied_vaults:iron_andesite_vault#axis=z,large=false`。
+   `BlockModelShaper.stateToModelLocation(方块id, state)`，形如 `create_vault_logistics:iron_andesite_vault#axis=z,large=false`。
    一开始按 `block/iron_andesite_vault` 去匹配 ⇒ 一个都没命中 ⇒ "能连、但纹理不连"。
    现在直接复用 Create 的 `ModelSwapper.getAllBlockStateModelLocations(block)`，并在命中数为 0 时打 WARN。
 
@@ -1641,7 +1641,7 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
 | 注册 | `vault/registry/AllVaults` | 19 方块 + 19 物品 + 19 BE 类型，一个 `static` 循环；`blockEntityType/block/item(variant)` 走 Map |
 | 能力 | `vault/registry/VaultCapabilities` | 19 个类型逐个注册 `ItemHandler.BLOCK` |
 | Create 集成 | `vault/registry/VaultCompat` | 19 个方块的 `InventoryIdentifier` + `UNMOVABLE` |
-| 创造页 | `vault/registry/VaultCreativeTab` | `create_varied_vaults:varied_vaults`，原版 + 19 = 20 格（§7.7） |
+| 创造页 | `vault/registry/VaultCreativeTab` | `create_vault_logistics:vault_logistics`，原版 + 19 = 20 格（§7.7） |
 | 资源 | `tools/gen_vault_assets.py` + `art/base/` | 228 张贴图 + 19 套 JSON + 中英语言 + 镐标签（§6.2） |
 | 测试 | `VaultSelfTest` / `VaultVariantsTest` | 19 变体扫描 + 7 条矩阵单测 |
 
@@ -1663,7 +1663,7 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
   （槽位数 = `vaultCapacity × 倍率`）。所以"铁框铜保险库"现在当物品箱是能用的，但**流体语义还没接**；
   这是刻意的中间态：先把 19 个方块、19 个 BE 类型、创造页、资源全部铺通，再一种一种替换存储；
 - 19 条配方 / 升级套件 / 战利品表（P4）、引用式装置搬运（P4，现在 `UNMOVABLE`）、tooltip / 护目镜（P5）；
-- 异步写盘与 `/variedvaults` 命令（P1 尾巴）。
+- 异步写盘与 `/vaultlogistics` 命令（P1 尾巴）。
 
 **需要你在 `runClient` 里看一眼的**：
 
@@ -1930,7 +1930,7 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
 | `VaultMountedItemStorage` / `VaultMountedFluidStorage` | 委托给 `VaultStorage` / `IFluidHandler`；NBT 只有 `dimension + uuid + variant`；世界重载后按 uuid 懒加载记录 |
 
 - 方块从 `ContraptionMovementSetting.UNMOVABLE` 改为 **`MOVABLE`**；同时新增
-  `data/create/tags/create/mounted_item_storage_type/fuel_blacklist.json` 把 `create_varied_vaults:vault`
+  `data/create/tags/create/mounted_item_storage_type/fuel_blacklist.json` 把 `create_vault_logistics:vault`
   加进燃料黑名单（否则火车会把保险库里的钻石当煤烧）。
 - **Registrate 依赖**：Create 的类型注册入口是 `CreateRegistrate.mountedItemStorage(...)`，必须用 Registrate。
   Create 把它作为 jar-in-jar 内嵌（`META-INF/jarjar/Registrate-MC1.21-1.3.0+67.jar`），我们取出放进 `libs/`
@@ -1960,7 +1960,7 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
   contraption 存储管理器，那么理论上自动生效；如果它有自己的一套物理结构方块存储，则不支持。
   在没有它的 jar 可测之前，不对这个模组做兼容承诺。
 - 装置被摧毁时记录留在盘上（`owner` 指向旧坐标）→ 成为孤儿记录，内容不会静默丢；
-  以后 `/variedvaults restore` 可以救回。
+  以后 `/vaultlogistics restore` 可以救回。
 
 ---
 
@@ -1996,7 +1996,7 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
 ```
 
 **副作用（可接受）**：爆炸、`/setblock`、第三方破坏等非玩家摧毁不再把内容掉到地上，记录留在盘上成为孤儿，
-以后可用 `/variedvaults restore` 救回；这是"绝不静默丢"的保守方向。
+以后可用 `/vaultlogistics restore` 救回；这是"绝不静默丢"的保守方向。
 
 **仍待观察**：日志显示活塞在推/拉过程中会短暂出现"旧方块还在原位、装置又放了一份"的重叠窗口
 （`onRemove ... mounted=false`），本修复让它不再造成数据损失和方块掉落；如果仍能看到重复方块，
@@ -2038,7 +2038,7 @@ ContraptionMovementSetting.REGISTRY.register(block, () -> ContraptionMovementSet
 **孤儿从哪来**：`EMPTY_DUPLICATE`（认领时原件区块不可确认）、跨维度搬运留下的源记录、
 装置实体被丢弃（不经过 `addBlocksToWorld`）、装配矿车物品丢失等。记录留在盘上不会自己消失，需要人工清理。
 
-**命令**（`/variedvaults records ...`，权限 2 才能删/恢复）：
+**命令**（`/vaultlogistics records ...`，权限 2 才能删/恢复）：
 
 | 命令 | 作用 |
 | --- | --- |
@@ -2121,7 +2121,7 @@ plot 区块不可确认 → `EMPTY_DUPLICATE`，是第二层风险。
 
 **物品**：`gold_vault_upgrade_kit` / `diamond_vault_upgrade_kit` / `netherite_vault_upgrade_kit`，
 注册在 `AllVaults.ITEMS`，创造页排在 20 个保险库之后（共 23 格）。
-三张手绘贴图已放入 `textures/item/`，模型 `layer0` 指向 `create_varied_vaults:item/<id>`（v1.31）。
+三张手绘贴图已放入 `textures/item/`，模型 `layer0` 指向 `create_vault_logistics:item/<id>`（v1.31）。
 
 **配方**（`tools/gen_vault_recipes.py` 生成，共 22 条配方 + 22 个解锁进度）：
 
@@ -2173,7 +2173,7 @@ plot 区块不可确认 → `EMPTY_DUPLICATE`，是第二层风险。
 
 **产出**：
 
-- `assets/create_varied_vaults/textures/block/vault/<variant>/<face>_<size>.png`：19 × 12 = **228 张**；
+- `assets/create_vault_logistics/textures/block/vault/<variant>/<face>_<size>.png`：19 × 12 = **228 张**；
 - 19 个 blockstate / 方块模型 / 物品模型 / 空战利品表、`mineable/pickaxe` 标签、合并后的 lang；
 - `art/colors/recolored_variants_preview.png`：19 个变体的 front_small 预览（4× 最近邻）；
 - `art/colors/recolor_mapping.md`：输入/映射说明。
@@ -2241,7 +2241,7 @@ plot 区块不可确认 → `EMPTY_DUPLICATE`，是第二层风险。
 10. **装置搬运 = 引用式**：不 mixin，用公开的 `MountedItemStorageType` / `MountedFluidStorageType` 注册 +
     自写 `MountedItemStorage` / `MountedFluidStorage`；装置里只存 `VaultId`，漏斗/机械手通过适配器直接读写记录（§8.2）。
     19 种变体全覆盖（item/andesite/sturdy/brass/copper）。
-11. **文件结构 = 每方块一条记录、一条一个文件**（`saves/<world>/data/create_varied_vaults/<dim>/<uuid前2位>/<uuid>.dat`）；
+11. **文件结构 = 每方块一条记录、一条一个文件**（`saves/<world>/data/create_vault_logistics/<dim>/<uuid前2位>/<uuid>.dat`）；
     空记录不落盘、不建索引、原子替换写入、坏档改名保留（§4.9）。**不用精妙背包那种"全局单文件"**，因为我们的单条记录大一个量级，写放大不可接受。
     地址按**方块**分配，不按多方块（§4.11.4）。
 12. **复制件语义**（用户 2026-12-04 定）：**普通中键 = 干净的空保险库**；**Ctrl+中键 = 带快照的物品**——
@@ -2287,14 +2287,14 @@ plot 区块不可确认 → `EMPTY_DUPLICATE`，是第二层风险。
 ### 11.2 仍需要你拍板（都不阻塞 P1/P4）
 
 1. ~~**套件配方**（§7.6 表：4 个材料 + 1 坚固板）~~ → v1.31 已按用户模板配方定稿（8 金 + 铁 / 8 钻石 + 金 / 下界合金 + 钻石）。
-2. **名字**：英文 `Create: Varied Vaults`；中文我暂定「机械动力：多元保险库」。要不要换（万象 / 多样 / 变体）？
+2. **名字**：英文 `Create: Vault Logistics`；中文我暂定「机械动力：多元保险库」。要不要换（万象 / 多样 / 变体）？
 
 另外两条低优先级、可随时改的：升级材料数量（金/钻石现定 8 个）、是否做 Ponder。
 
 ### 11.3 已明确"暂时不做"的（用户 2026-12-04）
 
 - **tooltip / 护目镜摘要**：原版保险库也没有这两样，先不做；等以后写 Ponder 时一起做。
-  在那之前，`/variedvaults stats` 之类的调试命令足够排查。
+  在那之前，`/vaultlogistics stats` 之类的调试命令足够排查。
 
 ---
 
@@ -2377,7 +2377,7 @@ plot 区块不可确认 → `EMPTY_DUPLICATE`，是第二层风险。
 
 **数据**：
 
-- `world/data/create_varied_vaults/templates/<controller-record-uuid>.dat`
+- `world/data/create_vault_logistics/templates/<controller-record-uuid>.dat`
 - 同名 `.dat.bak` 是上一代备份；
 - 记录 payload 不再内联同一份 Item NBT，而是
   `{TemplateTable: uuid, Templates: [{Template: id, Count: n}]}`；
@@ -2403,7 +2403,7 @@ plot 区块不可确认 → `EMPTY_DUPLICATE`，是第二层风险。
 
 **未做/边界**：
 
-- 模板表没有自动 GC：controller 升级/拆分会留下旧表，后续需要 `/variedvaults` 扫描或手动清理；
+- 模板表没有自动 GC：controller 升级/拆分会留下旧表，后续需要 `/vaultlogistics` 扫描或手动清理；
 - 只保留一代 `.bak`；最新一代模板若在写当前文件后、下一次备份前损坏，仍可能丢失引用；
 - 跨维度表目录是全局的（controller UUID 全局唯一），但记录仍按维度存放；
 - 全局（跨 controller）模板表未做。
@@ -2416,7 +2416,7 @@ plot 区块不可确认 → `EMPTY_DUPLICATE`，是第二层风险。
 **问题**：记录里保存的是 item id + components；卸载模组后 id 解析失败，
 旧逻辑会在反序列化时静默跳过，内容等于丢失。
 
-**兜底**：新增隐藏物品 `create_varied_vaults:missing_item`（不放进创造页）。
+**兜底**：新增隐藏物品 `create_vault_logistics:missing_item`（不放进创造页）。
 
 - 未知 ItemStack 的**原始完整 NBT** 存进占位物的
   `CustomData.Original`（id + components，count 固定 1）；

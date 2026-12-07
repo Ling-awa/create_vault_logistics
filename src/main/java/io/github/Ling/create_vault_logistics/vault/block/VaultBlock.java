@@ -1,0 +1,176 @@
+package io.github.Ling.create_vault_logistics.vault.block;
+
+import com.simibubi.create.api.connectivity.ConnectivityHandler;
+import com.simibubi.create.content.logistics.vault.ItemVaultBlock;
+import com.simibubi.create.content.logistics.vault.ItemVaultBlockEntity;
+
+import io.github.Ling.create_vault_logistics.vault.VaultVariant;
+import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+
+/**
+ * 保险库方块：继承 Create 的 {@link ItemVaultBlock}，只改"它认哪些方块是自己人"。
+ *
+ * <p>为什么必须重写几处：Create 的实现里到处用静态的 {@code ItemVaultBlock.isVault(state)}
+ * （只认 {@code create:item_vault}），我们的方块在那里一律是 false。凡是拿它做分支的地方，
+ * 要么会失效（{@code large} 状态不更新），要么会在拆卸时静默丢内容（`onRemove`）。
+ *
+ * <p>创造中键的两条路（PLAN §4.11.2）：
+ * <ul>
+ *   <li><b>普通中键</b>：vanilla 调 {@code getCloneItemStack}，默认返回空方块 → 干净的空保险库；</li>
+ *   <li><b>Ctrl+中键</b>：由 {@code VaultPickBlockClient} 拦下并请服务端存快照，不走这里。</li>
+ * </ul>
+ * 所以这个类**故意不重写** {@code getCloneItemStack}：让普通中键保持"干净"。
+ */
+public class VaultBlock extends ItemVaultBlock {
+
+    private final VaultVariant variant;
+
+    public VaultBlock(Properties properties, VaultVariant variant) {
+        super(properties);
+        this.variant = variant;
+    }
+
+    public VaultVariant variant() {
+        return variant;
+    }
+
+    /** 我们自己的"是不是保险库"判定（Create 的静态方法只认原版方块）。 */
+    public static boolean isVault(BlockState state) {
+        return state.getBlock() instanceof VaultBlock;
+    }
+
+    public static Direction.Axis axisOf(BlockState state) {
+        return state.hasProperty(HORIZONTAL_AXIS) ? state.getValue(HORIZONTAL_AXIS) : null;
+    }
+
+    public static boolean isLargeVault(BlockState state) {
+        return state.hasProperty(LARGE) && state.getValue(LARGE);
+    }
+
+    @Override
+    public BlockEntityType<? extends ItemVaultBlockEntity> getBlockEntityType() {
+        return AllVaults.blockEntityType(variant);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public Class<ItemVaultBlockEntity> getBlockEntityClass() {
+        // IBE 的返回类型被父类钉死成 ItemVaultBlockEntity（泛型不协变），只能这样转。
+        return (Class<ItemVaultBlockEntity>) (Class<?>) VaultBlockEntity.class;
+    }
+
+    @Override
+    public BlockState getStateForPlacement(BlockPlaceContext context) {
+        if (context.getPlayer() == null || !context.getPlayer().isShiftKeyDown()) {
+            BlockState placedOn = context.getLevel()
+                .getBlockState(context.getClickedPos().relative(context.getClickedFace().getOpposite()));
+            if (isVault(placedOn)) {
+                return defaultBlockState().setValue(HORIZONTAL_AXIS, axisOf(placedOn));
+            }
+        }
+        return defaultBlockState().setValue(HORIZONTAL_AXIS, context.getHorizontalDirection().getAxis());
+    }
+
+    /**
+     * 创造模式拆方块不掉方块本身（和原版行为一致：创造玩家不缺方块），但内容物照掉。
+     * 破坏流程里 {@code playerWillDestroy} 一定先于 {@code onRemove} 被调用，所以在这里把意图记到方块实体上。
+     */
+    @Override
+    public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
+        if (!level.isClientSide && level.getBlockEntity(pos) instanceof VaultBlockEntity vault) {
+            vault.markPlayerBroke();
+            vault.setDropBlockItem(!player.isCreative());
+        }
+        return super.playerWillDestroy(level, pos, state, player);
+    }
+
+    /**
+     * 比较器：父类走 {@code ItemHelper.calcRedstoneFromBlockEntity}，那是"格数占比"的算法，
+     * 对坚固板（件数）和黄铜（种类数）都不对。这里交给方块实体按存储类型自己算。
+     */
+    @Override
+    public int getAnalogOutputSignal(BlockState state, Level level, BlockPos pos) {
+        return level.getBlockEntity(pos) instanceof VaultBlockEntity vault ? vault.comparatorLevel() : 0;
+    }
+
+    /**
+     * 扳手拆解：父类会把整个多方块拆成单个方块。由于我们用自己的分区器在下一 tick 自动重排，
+     * 必须先把这次拆解的部件全部标记成"本次不要重组"，否则刚拆开就又被拼回去了。
+     */
+    @Override
+    public net.minecraft.world.InteractionResult onWrenched(BlockState state, net.minecraft.world.item.context.UseOnContext context) {
+        if (context.getClickedFace().getAxis().isVertical()
+            && context.getLevel().getBlockEntity(context.getClickedPos()) instanceof VaultBlockEntity clicked) {
+            VaultBlockEntity controller = clicked.getControllerBE() instanceof VaultBlockEntity resolved
+                ? resolved
+                : clicked;
+            boolean alongZ = axisOf(state) == Direction.Axis.Z;
+            for (int length = 0; length < controller.getHeight(); length++) {
+                for (int a = 0; a < controller.getWidth(); a++) {
+                    for (int b = 0; b < controller.getWidth(); b++) {
+                        BlockPos partPos = alongZ
+                            ? controller.getBlockPos().offset(a, b, length)
+                            : controller.getBlockPos().offset(length, a, b);
+                        if (context.getLevel().getBlockEntity(partPos) instanceof VaultBlockEntity part) {
+                            part.suppressReformOnce();
+                        }
+                    }
+                }
+            }
+        }
+        return super.onWrenched(state, context);
+    }
+
+    /**
+     * 拆方块：内容物逐格掉出来、删掉侧车记录、拆开多方块；掉落的只是一个空的保险库方块物品。
+     *
+     * <p>不能用父类实现——它走的是 {@code ItemVaultBlockEntity.inventory}（我们那边是 0 格占位），
+     * 而且不会删记录。
+     */
+    @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
+        if (level.isClientSide) {
+            return;
+        }
+        if (isMoving) {
+            // 被活塞/物理结构整体搬走：方块不是消失了，内容必须留在侧车记录里（§10.17）。
+            // Sable 的 LevelChunk.setBlockState(pos, air, true) 走的就是这个分支。
+            return;
+        }
+        if (io.github.Ling.create_vault_logistics.vault.upgrade.VaultUpgradeGuard.isUpgrading(pos)) {
+            // 套件换档：内容已经迁移到新记录，这里不能掉内容/删记录（§7.6）。
+            return;
+        }
+        boolean sameBlock = state.getBlock() == newState.getBlock() && newState.hasBlockEntity();
+        if (!state.hasBlockEntity() || sameBlock) {
+            return;
+        }
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        if (!(blockEntity instanceof VaultBlockEntity vault)) {
+            return;
+        }
+
+        boolean dropItem = vault.shouldDropBlockItem();
+        io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.info(
+            "[vv] onRemove pos={} uuid={} mounted={} dropItem={} new={}",
+            pos, vault.getVaultId(), vault.isMounted(), dropItem, newState.getBlock());
+        vault.dropOnBreak();
+        level.removeBlockEntity(pos);
+        ConnectivityHandler.splitMulti(vault);
+        if (dropItem) {
+            Block.popResource(level, pos, new ItemStack(this));
+        }
+    }
+}

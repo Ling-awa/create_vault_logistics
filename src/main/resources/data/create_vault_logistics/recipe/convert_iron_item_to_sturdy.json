@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " M ",
+    " V ",
+    " M "
+  ],
+  "key": {
+    "M": {
+      "item": "create:sturdy_sheet"
+    },
+    "V": {
+      "item": "create:item_vault"
+    }
+  },
+  "result": {
+    "id": "create_vault_logistics:iron_sturdy_vault",
+    "count": 1
+  }
+}

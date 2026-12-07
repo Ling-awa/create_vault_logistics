@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "MMM",
+    "MVM",
+    "MMM"
+  ],
+  "key": {
+    "M": {
+      "item": "minecraft:gold_ingot"
+    },
+    "V": {
+      "item": "create_vault_logistics:iron_brass_vault"
+    }
+  },
+  "result": {
+    "id": "create_vault_logistics:gold_brass_vault",
+    "count": 1
+  }
+}

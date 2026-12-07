@@ -1,0 +1,1405 @@
+package io.github.Ling.create_vault_logistics.vault.inbound;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.UUID;
+
+import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
+import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
+import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.core.component.DataComponents;
+import com.simibubi.create.content.logistics.BigItemStack;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.Container;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.wrapper.InvWrapper;
+import net.neoforged.neoforge.items.ItemStackHandler;
+import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
+
+import com.simibubi.create.content.logistics.box.PackageItem;
+import com.simibubi.create.content.logistics.packager.IdentifiedInventory;
+import com.simibubi.create.content.logistics.packager.InventorySummary;
+import com.simibubi.create.content.logistics.packager.PackagingRequest;
+import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
+import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBehaviour.RequestType;
+import com.simibubi.create.content.logistics.stockTicker.PackageOrder;
+import com.simibubi.create.content.logistics.stockTicker.PackageOrderWithCrafts;
+import com.simibubi.create.content.logistics.stockTicker.StockTickerBlockEntity;
+import com.simibubi.create.content.processing.burner.BlazeBurnerBlockEntity;
+
+/**
+ * 鍏ュ簱妫€鏌ョ珯锛氳鍙栫浉閭讳腑杞粨搴撻噷鐨勫寘瑁癸紝鏌ヨ鍚岄鐜囩珯鐐癸紝杩愯 ShipmentPlanner銆? * P2 鍙墦鍗拌鍒掞紝涓嶇敓鎴?鍙戦€佸寘瑁广€? */
+public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
+
+    private UUID frequency;
+    private Direction targetDirection;
+    private final ReservationLedger reservations = new ReservationLedger();
+    private final Map<String, CheckpointAddressSettings> addressConfigs = new LinkedHashMap<>();
+    private final List<String> clientStations = new ArrayList<>();
+    private List<BigItemStack> clientStockEntries = new ArrayList<>();
+
+    private int sortArrivalLower;
+    private int sortArrivalUpper;
+    private int sortPackagesLower;
+    private int sortPackagesUpper;
+    private int sortGroupsLower;
+    private int sortGroupsUpper;
+    private long arrivalStart;
+    private long sortRetryAt;
+    /** 整理任务的中转仓库地址；空表示未配置。 */
+    private String stagingAddress = "";
+
+    public InboundCheckpointBlockEntity(BlockPos pos, BlockState state) {
+        super(AllVaults.INBOUND_CHECKPOINT_BE.get(), pos, state);
+    }
+
+    public UUID frequency() {
+        return frequency;
+    }
+
+    /** P5 GUI/鍛戒护浼氳皟鐢紱P4 榛樿 priority=0銆乵axWorkers=1銆乫ilter 绌恒€?*/
+    public void setAddressSettings(String address, CheckpointAddressSettings settings) {
+        if (address == null || address.isBlank() || settings == null) {
+            return;
+        }
+        addressConfigs.put(address, settings);
+        setChanged();
+    }
+
+    public CheckpointAddressSettings addressSettings(String address) {
+        return addressConfigs.getOrDefault(address, CheckpointAddressSettings.defaults(0));
+    }
+
+    /** 瀹㈡埛绔?鏈嶅姟绔兘鑳借锛涙湇鍔＄瀹炴椂浠庣綉缁滃彇锛屽鎴风鐢ㄥ悓姝ヨ繃鏉ョ殑鍦板潃鍒楄〃銆?*/
+    public List<String> addresses() {
+        if (level == null || level.isClientSide) {
+            return List.copyOf(clientStations);
+        }
+        List<String> result = new ArrayList<>();
+        for (WarehouseStationBlockEntity station : InboundNetwork.stations(level, frequency)) {
+            if (!station.address().isBlank()) {
+                result.add(station.address());
+            }
+        }
+        result.sort(Comparator.comparingInt(this::orderOf).thenComparing(String::compareTo));
+        return result;
+    }
+
+    private int orderOf(String address) {
+        CheckpointAddressSettings settings = addressConfigs.get(address);
+        return settings == null ? Integer.MAX_VALUE : settings.order();
+    }
+
+    public void moveAddress(String address, int delta) {
+        List<String> ordered = new ArrayList<>(addresses());
+        int index = ordered.indexOf(address);
+        if (index < 0) {
+            return;
+        }
+        int next = Math.max(0, Math.min(ordered.size() - 1, index + delta));
+        if (next == index) {
+            return;
+        }
+        ordered.remove(index);
+        ordered.add(next, address);
+        for (int i = 0; i < ordered.size(); i++) {
+            String current = ordered.get(i);
+            CheckpointAddressSettings old = addressSettings(current);
+            addressConfigs.put(current,
+                new CheckpointAddressSettings(old.priority(), old.maxWorkers(), old.filter(), old.enabled(), i));
+        }
+        sync();
+    }
+
+    public void setFilter(String address, ItemStack filter) {
+        CheckpointAddressSettings old = addressSettings(address);
+        addressConfigs.put(address, new CheckpointAddressSettings(
+            old.priority(), old.maxWorkers(), filter, old.enabled(), old.order()));
+        sync();
+    }
+
+    public void setSortingSettings(int arrivalLower, int arrivalUpper,
+                                 int packagesLower, int packagesUpper,
+                                 int groupsLower, int groupsUpper) {
+        sortArrivalLower = Math.max(0, arrivalLower);
+        sortArrivalUpper = arrivalUpper <= 0 ? 0 : Math.max(sortArrivalLower, arrivalUpper);
+        sortPackagesLower = Math.max(0, packagesLower);
+        sortPackagesUpper = packagesUpper <= 0 ? 0 : Math.max(sortPackagesLower, packagesUpper);
+        sortGroupsLower = Math.max(0, groupsLower);
+        sortGroupsUpper = groupsUpper <= 0 ? 0 : Math.max(sortGroupsLower, groupsUpper);
+        sortRetryAt = 0;
+        setChanged();
+    }
+
+    public int sortArrivalLower() { return sortArrivalLower; }
+    public int sortArrivalUpper() { return sortArrivalUpper; }
+    public int sortPackagesLower() { return sortPackagesLower; }
+    public int sortPackagesUpper() { return sortPackagesUpper; }
+    public int sortGroupsLower() { return sortGroupsLower; }
+    public int sortGroupsUpper() { return sortGroupsUpper; }
+
+    public String stagingAddress() {
+        return stagingAddress;
+    }
+
+    /**
+     * 手动设置整理任务的中转地址。
+     *
+     * <p>staging 是**包裹路由地址**，不要求它是仓库站点：可以直接填 Frogport、锁链端口或其他
+     * 包裹接收端的地址。真正能否送达由发送时的 Create 物流网络决定。
+     *
+     * <p>空字符串表示清除。这里只做格式清理（去空白、去 # 前缀、限长），不检查地址是否存在。
+     *
+     * @return 原值未变化时也返回 true
+     */
+    public boolean setStagingAddress(String next) {
+        String trimmed = next == null ? "" : next.trim();
+        if (trimmed.startsWith("#")) {
+            trimmed = trimmed.substring(1).trim();
+        }
+        if (trimmed.length() > 64) {
+            trimmed = trimmed.substring(0, 64);
+        }
+        if (trimmed.equals(stagingAddress)) {
+            return true;
+        }
+        stagingAddress = trimmed;
+        sync();
+        return true;
+    }
+
+    public void sync() {
+        setChanged();
+        if (level != null) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        }
+    }
+
+    private Direction inputDirection() {
+        // The open/button side is FACING; the flat back is opposite.
+        return getBlockState().getValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING)
+            .getOpposite();
+    }
+
+    private IItemHandler targetHandler() {
+        if (level == null || level.isClientSide) {
+            return null;
+        }
+        return handlerAt(inputDirection());
+    }
+
+    private IItemHandler inputHandler() {
+        return targetHandler();
+    }
+
+    private IItemHandler handlerAt(Direction direction) {
+        if (level == null) {
+            return null;
+        }
+        BlockPos target = worldPosition.relative(direction);
+        // Our vault exposes a combined controller handler directly. Prefer it over
+        // the capability cache, which can be stale right after a multiblock reforms.
+        if (level.getBlockEntity(target) instanceof VaultBlockEntity vault) {
+            IItemHandler direct = vault.getItemHandlerForSide();
+            if (direct != null) {
+                return direct;
+            }
+        }
+        IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, target, direction.getOpposite());
+        if (handler == null) {
+            handler = level.getCapability(Capabilities.ItemHandler.BLOCK, target, null);
+        }
+        if (handler == null && level.getBlockEntity(target) instanceof Container container) {
+            handler = new InvWrapper(container);
+        }
+        return handler;
+    }
+
+    /** 读取输入：包裹内容 + 直接放在中间仓库里的散装物品。 */
+    public List<ItemStack> readIncoming() {
+        InputSnapshot snapshot = readInput();
+        return snapshot.incoming();
+    }
+
+    /** 整理任务执行器用：中转仓里是否还有待分拣的东西。 */
+    public boolean hasStagingWork() {
+        IItemHandler handler = inputHandler();
+        if (handler == null) {
+            return false;
+        }
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            if (!handler.getStackInSlot(slot).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasFluidPackages() {
+        return hasIncludedFluidPackages(true);
+    }
+
+    private boolean hasIncludedFluidPackages(boolean includeRebalance) {
+        IItemHandler handler = inputHandler();
+        if (handler == null) {
+            return false;
+        }
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack box = handler.getStackInSlot(slot);
+            if (!PackageItem.isPackage(box) || FluidPackageCompat.contents(box).isEmpty()) {
+                continue;
+            }
+            if (!includeRebalance && packageHasRebalanceTarget(box)) {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private boolean hasNormalStagingWork() {
+        IItemHandler handler = inputHandler();
+        if (handler == null) {
+            return false;
+        }
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack stack = handler.getStackInSlot(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (PackageItem.isPackage(stack)) {
+                if (!packageHasRebalanceTarget(stack)) {
+                    return true;
+                }
+            } else if (!stack.has(AllVaults.REBALANCE_TARGET.get())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasRebalanceStagingWork() {
+        IItemHandler handler = inputHandler();
+        if (handler == null) {
+            return false;
+        }
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack stack = handler.getStackInSlot(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (PackageItem.isPackage(stack)) {
+                if (packageHasRebalanceTarget(stack)) {
+                    return true;
+                }
+            } else if (stack.has(AllVaults.REBALANCE_TARGET.get())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean packageHasRebalanceTarget(ItemStack box) {
+        if (box.isEmpty() || !PackageItem.isPackage(box)) {
+            return false;
+        }
+        if (box.has(AllVaults.REBALANCE_TARGET.get())) {
+            return true;
+        }
+        ItemStackHandler contents = PackageItem.getContents(box);
+        for (int slot = 0; slot < contents.getSlots(); slot++) {
+            if (contents.getStackInSlot(slot).has(AllVaults.REBALANCE_TARGET.get())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private InputSnapshot readInput() {
+        return readInput(true);
+    }
+
+    private InputSnapshot readInput(boolean includeRebalance) {
+        List<ItemStack> packages = new ArrayList<>();
+        List<ItemStack> loose = new ArrayList<>();
+        List<ItemStack> fluidPackages = new ArrayList<>();
+        List<ItemStack> incoming = new ArrayList<>();
+        IItemHandler handler = inputHandler();
+        if (handler == null) {
+            return new InputSnapshot(List.copyOf(packages), List.copyOf(loose),
+                List.copyOf(fluidPackages), List.copyOf(incoming));
+        }
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack stack = handler.getStackInSlot(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (PackageItem.isPackage(stack)) {
+                if (!includeRebalance && packageHasRebalanceTarget(stack)) {
+                    continue;
+                }
+                packages.add(stack);
+                if (!FluidPackageCompat.contents(stack).isEmpty()) {
+                    fluidPackages.add(stack);
+                    continue;
+                }
+                ItemStackHandler contents = PackageItem.getContents(stack);
+                for (int contentSlot = 0; contentSlot < contents.getSlots(); contentSlot++) {
+                    ItemStack item = contents.getStackInSlot(contentSlot);
+                    if (!item.isEmpty()) {
+                        incoming.add(item.copy());
+                    }
+                }
+            } else {
+                if (!includeRebalance && stack.has(AllVaults.REBALANCE_TARGET.get())) {
+                    continue;
+                }
+                loose.add(stack.copy());
+                incoming.add(stack.copy());
+            }
+        }
+        return new InputSnapshot(List.copyOf(packages), List.copyOf(loose),
+            List.copyOf(fluidPackages), List.copyOf(incoming));
+    }
+
+    private record InputSnapshot(List<ItemStack> packages, List<ItemStack> loose,
+                                 List<ItemStack> fluidPackages, List<ItemStack> incoming) {
+    }
+
+    private List<ItemStack> readPackages(IItemHandler handler) {
+        List<ItemStack> packages = new ArrayList<>();
+        if (handler == null) {
+            return packages;
+        }
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack box = handler.getStackInSlot(slot);
+            if (PackageItem.isPackage(box)) {
+                packages.add(box);
+            }
+        }
+        return packages;
+    }
+
+    private int countGroups(InputSnapshot input) {
+        // A loose stack occupies one "package" and counts as one group by itself.
+        int groups = input.loose().size() + input.fluidPackages().size();
+        List<ItemStack> totals = new ArrayList<>();
+        for (ItemStack box : input.packages()) {
+            ItemStackHandler contents = PackageItem.getContents(box);
+            for (int slot = 0; slot < contents.getSlots(); slot++) {
+                ItemStack stack = contents.getStackInSlot(slot);
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                ItemStack found = null;
+                for (ItemStack total : totals) {
+                    if (ItemStack.isSameItemSameComponents(total, stack)) {
+                        found = total;
+                        break;
+                    }
+                }
+                if (found == null) {
+                    totals.add(stack.copyWithCount(stack.getCount()));
+                } else {
+                    found.grow(stack.getCount());
+                }
+            }
+        }
+        for (ItemStack total : totals) {
+            int max = Math.max(1, total.getMaxStackSize());
+            groups += (total.getCount() + max - 1) / max;
+        }
+        return groups;
+    }
+
+    private boolean shouldSort(long age, int packages, int groups) {
+        boolean anyLower = sortArrivalLower > 0 || sortPackagesLower > 0 || sortGroupsLower > 0;
+        boolean anyUpper = sortArrivalUpper > 0 || sortPackagesUpper > 0 || sortGroupsUpper > 0;
+        if (!anyLower && !anyUpper) {
+            return false;
+        }
+        if ((sortArrivalUpper > 0 && age >= sortArrivalUpper)
+            || (sortPackagesUpper > 0 && packages >= sortPackagesUpper)
+            || (sortGroupsUpper > 0 && groups >= sortGroupsUpper)) {
+            return true;
+        }
+        if (!anyLower) {
+            return false;
+        }
+        return (sortArrivalLower == 0 || age >= sortArrivalLower)
+            && (sortPackagesLower == 0 || packages >= sortPackagesLower)
+            && (sortGroupsLower == 0 || groups >= sortGroupsLower);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (level == null || level.isClientSide || level.getGameTime() % 20 != 0) {
+            return;
+        }
+        IItemHandler transit = inputHandler();
+        if (transit == null) {
+            return;
+        }
+        InputSnapshot input = readInput();
+        long now = level.getGameTime();
+        if (input.incoming().isEmpty() && input.fluidPackages().isEmpty()) {
+            arrivalStart = 0;
+            return;
+        }
+        if (arrivalStart <= 0) {
+            arrivalStart = now;
+        }
+        int packageUnits = input.packages().size() + input.loose().size();
+        int groups = countGroups(input);
+        long age = Math.max(0, now - arrivalStart);
+        if (!shouldSort(age, packageUnits, groups) || now < sortRetryAt) {
+            return;
+        }
+        try {
+            if (dispatch(null)) {
+                arrivalStart = 0;
+                sortRetryAt = 0;
+            } else {
+                sortRetryAt = now + 100;
+            }
+        } catch (RuntimeException failure) {
+            // A malformed staging package must not take the whole server down.
+            CreateVaultLogistics.LOGGER.error(
+                "[inbound] dispatch failed at {}; keeping staging contents for retry",
+                worldPosition, failure);
+            sortRetryAt = now + 200;
+        }
+    }
+
+    public void printPlan(Player player) {
+        if (level == null || level.isClientSide) {
+            return;
+        }
+        ShipmentPlan plan = buildPlan(player);
+        if (plan == null) {
+            return;
+        }
+        message(player, Component.translatable(
+            "create_vault_logistics.checkpoint.plan_header", plan.packageCount()), false);
+        for (var entry : plan.packagesByAddress().entrySet()) {
+            for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
+                StringBuilder line = new StringBuilder(entry.getKey()).append(": ");
+                for (ItemStack stack : pkg.contents()) {
+                    line.append(stack.getHoverName().getString())
+                        .append(" x").append(stack.getCount()).append("  ");
+                }
+                message(player, Component.literal(line.toString()), false);
+            }
+        }
+        if (!plan.unassigned().isEmpty()) {
+            message(player, Component.translatable(
+                "create_vault_logistics.checkpoint.unassigned", plan.unassigned().size()), false);
+        }
+    }
+
+    private boolean dispatchFluidPackages(boolean includeRebalance) {
+        if (level == null || level.isClientSide || frequency == null) {
+            return false;
+        }
+        IItemHandler transit = inputHandler();
+        if (transit == null) {
+            return false;
+        }
+
+        List<FluidTotal> normalTotals = new ArrayList<>();
+        List<FluidChunk> hintedChunks = new ArrayList<>();
+        List<FluidChunk> chunks = new ArrayList<>();
+        int fluidPackages = 0;
+        for (int slot = 0; slot < transit.getSlots(); slot++) {
+            ItemStack box = transit.getStackInSlot(slot);
+            if (!PackageItem.isPackage(box)) {
+                continue;
+            }
+            List<FluidStack> fluids = FluidPackageCompat.contents(box);
+            if (fluids.isEmpty()) {
+                continue;
+            }
+            if (!includeRebalance && packageHasRebalanceTarget(box)) {
+                continue;
+            }
+            fluidPackages++;
+            String targetHint = box.get(AllVaults.REBALANCE_TARGET.get());
+            if (targetHint != null && !targetHint.isBlank()) {
+                for (FluidStack fluid : fluids) {
+                    int remaining = fluid.getAmount();
+                    int max = maxFluidPerPackage(fluid);
+                    while (remaining > 0) {
+                        int amount = Math.min(remaining, max);
+                        hintedChunks.add(new FluidChunk(targetHint,
+                            fluid.copyWithAmount(amount), amount));
+                        remaining -= amount;
+                    }
+                }
+            } else {
+                mergeFluidTotal(normalTotals, fluids);
+            }
+        }
+        if (fluidPackages == 0) {
+            return false;
+        }
+
+        // Normal fluid packages keep the existing behavior: allocate by address order.
+        for (FluidTotal total : normalTotals) {
+            int remaining = total.amount;
+            int max = maxFluidPerPackage(total.fluid());
+            for (String address : addresses()) {
+                if (remaining <= 0) {
+                    break;
+                }
+                if (address.equals(stagingAddress)) {
+                    continue;
+                }
+                WarehouseStationBlockEntity station = InboundNetwork.station(level, frequency, address);
+                if (station == null) {
+                    continue;
+                }
+                IFluidHandler handler = station.targetFluidHandler();
+                if (handler == null) {
+                    continue;
+                }
+                int capacity = handler.fill(total.fluid().copyWithAmount(remaining), FluidAction.SIMULATE);
+                while (capacity > 0 && remaining > 0) {
+                    int amount = Math.min(Math.min(capacity, remaining), max);
+                    chunks.add(new FluidChunk(address, total.fluid().copyWithAmount(amount), amount));
+                    remaining -= amount;
+                    capacity -= amount;
+                }
+            }
+            if (remaining > 0) {
+                return false;
+            }
+        }
+        // Rebalance fluid only gets what normal fluid inbound did not claim.
+        chunks.addAll(hintedChunks);
+
+        // Validate the combined demand per target before creating any outgoing package.
+        Map<String, List<FluidTotal>> demandByAddress = new LinkedHashMap<>();
+        for (FluidChunk chunk : chunks) {
+            List<FluidTotal> demand = demandByAddress.computeIfAbsent(
+                chunk.address(), ignored -> new ArrayList<>());
+            mergeFluidTotal(demand, List.of(chunk.fluid()));
+        }
+        for (Map.Entry<String, List<FluidTotal>> entry : demandByAddress.entrySet()) {
+            WarehouseStationBlockEntity station =
+                InboundNetwork.station(level, frequency, entry.getKey());
+            if (station == null) {
+                return false;
+            }
+            IFluidHandler handler = station.targetFluidHandler();
+            if (handler == null) {
+                return false;
+            }
+            long totalDemand = 0;
+            for (FluidTotal total : entry.getValue()) {
+                totalDemand += total.amount;
+            }
+            long physicalFree = 0;
+            for (int tank = 0; tank < handler.getTanks(); tank++) {
+                physicalFree += Math.max(0,
+                    handler.getTankCapacity(tank) - handler.getFluidInTank(tank).getAmount());
+            }
+            if (totalDemand > physicalFree) {
+                return false;
+            }
+            for (FluidTotal total : entry.getValue()) {
+                int accepted = handler.fill(
+                    total.fluid().copyWithAmount(total.amount), FluidAction.SIMULATE);
+                if (accepted < total.amount) {
+                    return false;
+                }
+            }
+        }
+
+        List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
+        Map<SendPortBlockEntity, Integer> enqueued = new HashMap<>();
+        for (FluidChunk chunk : chunks) {
+            SendPortBlockEntity port = ports.stream()
+                .filter(SendPortBlockEntity::hasRoom)
+                .filter(candidate -> candidate.assignedAddress() == null
+                    || candidate.assignedAddress().equals(chunk.address())
+                    || !candidate.hasActiveWork())
+                .findFirst().orElse(null);
+            if (port == null) {
+                enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
+                return false;
+            }
+            ItemStack box = FluidPackageCompat.createPackage(chunk.fluid());
+            if (box.isEmpty() || !port.enqueueFluidPackage(chunk.address(), box)) {
+                enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
+                return false;
+            }
+            enqueued.merge(port, 1, Integer::sum);
+        }
+
+        // Only consume source packages after every destination package queued.
+        int slot = 0;
+        while (slot < transit.getSlots()) {
+            ItemStack box = transit.getStackInSlot(slot);
+            if (!PackageItem.isPackage(box) || FluidPackageCompat.contents(box).isEmpty()
+                || (!includeRebalance && packageHasRebalanceTarget(box))) {
+                slot++;
+                continue;
+            }
+            if (transit.extractItem(slot, 1, false).isEmpty()) {
+                slot++;
+            }
+        }
+        return true;
+    }
+
+    private static int maxFluidPerPackage(FluidStack fluid) {
+        return Math.max(1, Math.min(10_000,
+            FluidPackageCompat.maxPerPackage(FluidPackageCompat.key(fluid))));
+    }
+
+    private static void mergeFluidTotal(List<FluidTotal> totals, List<FluidStack> fluids) {
+        for (FluidStack fluid : fluids) {
+            FluidTotal total = null;
+            for (FluidTotal candidate : totals) {
+                if (FluidStack.isSameFluidSameComponents(candidate.fluid(), fluid)) {
+                    total = candidate;
+                    break;
+                }
+            }
+            if (total == null) {
+                totals.add(new FluidTotal(fluid.copy(), fluid.getAmount()));
+            } else {
+                total.amount += fluid.getAmount();
+            }
+        }
+    }
+
+    private static final class FluidTotal {
+        private final FluidStack fluid;
+        private int amount;
+
+        private FluidTotal(FluidStack fluid, int amount) {
+            this.fluid = fluid;
+            this.amount = amount;
+        }
+
+        private FluidStack fluid() {
+            return fluid;
+        }
+    }
+
+    private record FluidChunk(String address, FluidStack fluid, int amount) {
+    }
+
+    /**
+     * P3 鏈€灏忓彂璐э細鍙湁鍦ㄦ墍鏈夌墿鍝侀兘鑳藉垎閰嶃€佷笖鎵€鏈夊彂閫佺鍙ｉ兘鏈夌┖浣嶆椂鎵嶆墽琛屻€?     * 鐪熸鐨勫閲忛鐣?骞惰璋冨害鐣欑粰 P4銆?     */
+    public boolean dispatch(Player player) {
+        if (level == null || level.isClientSide) {
+            return false;
+        }
+        boolean normalWork = hasNormalStagingWork();
+        boolean rebalanceWork = hasRebalanceStagingWork();
+        boolean normalOnly = normalWork && rebalanceWork;
+        boolean fluidSent = dispatchFluidPackages(!normalOnly);
+        if (!fluidSent && hasIncludedFluidPackages(!normalOnly)) {
+            // Do not let the item path extract and discard fluid packages that could not
+            // be routed this pass.
+            return false;
+        }
+        ShipmentPlan plan = buildPlan(player, !normalOnly);
+        if (plan == null) {
+            return fluidSent;
+        }
+        if (!plan.unassigned().isEmpty()) {
+            message(player, Component.translatable(
+                "create_vault_logistics.checkpoint.no_capacity"), true);
+            return false;
+        }
+        List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
+        if (ports.isEmpty()) {
+            message(player, Component.translatable(
+                "create_vault_logistics.checkpoint.no_send_ports"), true);
+            return false;
+        }
+        int packages = plan.packageCount();
+        int freeSlots = 0;
+        for (SendPortBlockEntity port : ports) {
+            freeSlots += Math.max(0, 16 - port.queuedExitingPackages.size()
+                - (port.heldBox.isEmpty() ? 0 : 1));
+        }
+        if (freeSlots < packages) {
+            message(player, Component.translatable(
+                "create_vault_logistics.checkpoint.no_send_space"), true);
+            return false;
+        }
+
+        // P4: 鍏堜负鎵€鏈夊寘瑁归鐣欏閲忥紝鍐嶅厑璁告娊婧愬寘瑁?鍏ラ槦銆
+        long now = level.getGameTime();
+        reservations.releaseExpired(now);
+        List<Long> reservationIds = new ArrayList<>();
+        for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
+            for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
+                reservationIds.add(reservations.reserve(
+                    entry.getKey(), pkg.contents(), now, ReservationLedger.DEFAULT_TTL_TICKS));
+            }
+        }
+
+        // 姣忎釜鍦板潃鏈€澶氬垎閰?settings.maxWorkers 涓彂閫佺鍙ｏ紱宸叉湁鍚屽湴鍧€宸ヤ綔鐨勭鍙ｄ紭鍏堛€?        // 鍏抽敭锛氱鍙ｅ湪鏁翠釜璋冨害鎵规鍐呬笉鑳藉悓鏃跺垎閰嶇粰涓や釜鍦板潃锛屽惁鍒欑浜屼釜鍦板潃浼?enqueue 澶辫触銆
+        Map<String, List<SendPortBlockEntity>> portsByAddress = new HashMap<>();
+        Set<SendPortBlockEntity> usedPorts = new HashSet<>();
+        for (String address : plan.packagesByAddress().keySet()) {
+            int maxWorkers = addressSettings(address).maxWorkers();
+            List<SendPortBlockEntity> chosen = new ArrayList<>();
+            for (SendPortBlockEntity port : ports) {
+                if (chosen.size() >= maxWorkers) {
+                    break;
+                }
+                if (usedPorts.contains(port)) {
+                    continue;
+                }
+                if (address.equals(port.assignedAddress()) && port.hasActiveWork() && port.hasRoom()) {
+                    chosen.add(port);
+                    usedPorts.add(port);
+                }
+            }
+            for (SendPortBlockEntity port : ports) {
+                if (chosen.size() >= maxWorkers) {
+                    break;
+                }
+                if (usedPorts.contains(port)) {
+                    continue;
+                }
+                if (port.canAccept(address, now)) {
+                    chosen.add(port);
+                    usedPorts.add(port);
+                }
+            }
+            if (chosen.isEmpty()) {
+                releaseReservations(reservationIds);
+                message(player, Component.translatable(
+                    "create_vault_logistics.checkpoint.no_send_space"), true);
+                return false;
+            }
+            portsByAddress.put(address, chosen);
+        }
+
+        IItemHandler transit = inputHandler();
+        if (transit == null) {
+            message(player, Component.translatable(
+                "create_vault_logistics.checkpoint.no_packages"), true);
+            return false;
+        }
+        // Mixed input: both package items and loose stacks in the intermediate vault
+        // are consumed by this dispatch. Keep every extracted stack for rollback.
+        List<ItemStack> sourceStacks = new ArrayList<>();
+        extractTransit(transit, !normalOnly, sourceStacks);
+
+        int sent = 0;
+        boolean failed = false;
+        Map<SendPortBlockEntity, Integer> enqueued = new HashMap<>();
+        for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
+            List<SendPortBlockEntity> chosen = portsByAddress.get(entry.getKey());
+            int index = 0;
+            for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
+                SendPortBlockEntity port = chosen.get(index++ % chosen.size());
+                if (port == null || !port.enqueue(entry.getKey(), pkg.contents())) {
+                    failed = true;
+                    break;
+                }
+                enqueued.merge(port, 1, Integer::sum);
+                sent++;
+            }
+            if (failed) {
+                break;
+            }
+        }
+
+        if (failed) {
+            releaseReservations(reservationIds);
+            // Remove packages already queued this attempt before restoring the source
+            // boxes; otherwise a failed dispatch duplicates those contents.
+            enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
+            for (ItemStack stack : sourceStacks) {
+                net.neoforged.neoforge.items.ItemHandlerHelper.insertItemStacked(transit, stack, false);
+            }
+            message(player, Component.translatable(
+                "create_vault_logistics.checkpoint.send_failed"), true);
+            return false;
+        }
+        message(player, Component.translatable(
+            "create_vault_logistics.checkpoint.sent", sent), true);
+        return true;
+    }
+
+    /**
+     * Extract only the packages this dispatch is allowed to consume. Normal inbound can be
+     * processed while rebalance packages stay in staging for a later pass.
+     */
+    private void extractTransit(IItemHandler transit, boolean includeRebalance,
+                                List<ItemStack> extractedOut) {
+        int slot = 0;
+        while (slot < transit.getSlots()) {
+            ItemStack stack = transit.getStackInSlot(slot);
+            if (stack.isEmpty()) {
+                slot++;
+                continue;
+            }
+            if (!includeRebalance) {
+                if (PackageItem.isPackage(stack) && packageHasRebalanceTarget(stack)) {
+                    slot++;
+                    continue;
+                }
+                if (!PackageItem.isPackage(stack)
+                    && stack.has(AllVaults.REBALANCE_TARGET.get())) {
+                    slot++;
+                    continue;
+                }
+            }
+            ItemStack extracted = transit.extractItem(slot, stack.getCount(), false);
+            if (extracted.isEmpty()) {
+                slot++;
+            } else {
+                extractedOut.add(extracted);
+                // Slots shift after a removal; do not increment yet.
+            }
+        }
+    }
+
+    public List<String> debugLines() {
+        List<String> lines = new ArrayList<>();
+        Direction target = inputDirection();
+        BlockPos targetPos = worldPosition.relative(target);
+        lines.add("checkpoint=" + worldPosition + " facing=" + getBlockState().getValue(
+            net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING) + " target=" + target
+            + " targetBlock=" + level.getBlockState(targetPos).getBlock());
+        IItemHandler handler = inputHandler();
+        lines.add("handler=" + (handler == null ? "null" : handler.getClass().getSimpleName())
+            + " slots=" + (handler == null ? 0 : handler.getSlots()));
+        InputSnapshot input = readInput();
+        lines.add("packages=" + input.packages().size() + " loose=" + input.loose().size()
+            + " incoming=" + input.incoming().size() + " packageUnits="
+            + (input.packages().size() + input.loose().size())
+            + " groups=" + countGroups(input));
+        long age = arrivalStart <= 0 || level == null ? 0 : Math.max(0, level.getGameTime() - arrivalStart);
+        lines.add("age=" + age + " lower=[" + sortArrivalLower + "," + sortPackagesLower + ","
+            + sortGroupsLower + "] upper=[" + sortArrivalUpper + "," + sortPackagesUpper + ","
+            + sortGroupsUpper + "] shouldSort=" + shouldSort(age,
+            input.packages().size() + input.loose().size(), countGroups(input))
+            + " retryIn=" + Math.max(0, sortRetryAt - (level == null ? 0 : level.getGameTime())));
+        lines.add("frequency=" + frequency);
+        lines.add("staging=" + (stagingAddress.isBlank() ? "<unset>" : stagingAddress));
+        for (WarehouseBinding binding : bindings()) {
+            lines.add("binding=" + binding.address() + " status=" + binding.status()
+                + " packagers=" + binding.packagers().size());
+        }
+        ShipmentPlan plan = buildPlan(null);
+        if (plan == null) {
+            lines.add("plan=null");
+        } else {
+            lines.add("plan packages=" + plan.packageCount() + " unassigned=" + plan.unassigned().size());
+            for (var entry : plan.packagesByAddress().entrySet()) {
+                lines.add("  -> " + entry.getKey() + " packages=" + entry.getValue().size());
+            }
+            if (!plan.unassigned().isEmpty()) {
+                lines.add("  unassignedStacks=" + plan.unassigned().size());
+            }
+        }
+        if (frequency != null) {
+            List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
+            lines.add("sendPorts=" + ports.size());
+            for (SendPortBlockEntity port : ports) {
+                lines.add("  port=" + port.getBlockPos() + " address=" + port.assignedAddress()
+                    + " queued=" + port.queuedExitingPackages.size()
+                    + " held=" + !port.heldBox.isEmpty());
+            }
+        }
+        return lines;
+    }
+
+    private static void message(Player player, Component component, boolean actionBar) {
+        if (player != null) {
+            player.displayClientMessage(component, actionBar);
+        }
+    }
+
+    private void releaseReservations(List<Long> ids) {
+        for (long id : ids) {
+            reservations.release(id);
+        }
+    }
+
+    private ShipmentPlan buildPlan(Player player) {
+        return buildPlan(player, true);
+    }
+
+    private ShipmentPlan buildPlan(Player player, boolean includeRebalance) {
+        if (frequency == null) {
+            message(player, Component.translatable(
+                "create_vault_logistics.checkpoint.no_frequency"), true);
+            return null;
+        }
+        List<ItemStack> incoming = InboundOrdering.normalFirst(
+            readInput(includeRebalance).incoming(),
+            stack -> stack.has(AllVaults.REBALANCE_TARGET.get()));
+        if (incoming.isEmpty()) {
+            message(player, Component.translatable(
+                "create_vault_logistics.checkpoint.no_packages"), true);
+            return null;
+        }
+        List<WarehouseStationBlockEntity> stations = InboundNetwork.stations(level, frequency);
+        stations.sort(Comparator.comparing(WarehouseStationBlockEntity::address));
+        List<WarehouseCandidate> candidates = new ArrayList<>();
+        int order = 0;
+        for (WarehouseStationBlockEntity station : stations) {
+            String address = station.address();
+            if (address.isBlank() || station.isRemoved() || address.equals(stagingAddress)) {
+                continue;
+            }
+            CheckpointAddressSettings settings = addressConfigs.get(address);
+            if (settings != null && !settings.enabled()) {
+                continue;
+            }
+            int priority = settings == null ? 0 : settings.priority();
+            int slot = order++;
+            int effectiveOrder = settings == null ? slot : settings.order();
+            ItemStack filter = settings == null ? ItemStack.EMPTY : settings.filter();
+            candidates.add(new WarehouseCandidate(
+                address,
+                priority,
+                effectiveOrder,
+                filter,
+                station.contents(),
+                reservations.adjust(address, station.capacitySnapshot())
+            ));
+        }
+        if (candidates.isEmpty()) {
+            message(player, Component.translatable(
+                "create_vault_logistics.checkpoint.no_stations"), true);
+            return null;
+        }
+        return ShipmentPlanner.plan(level, incoming, candidates);
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        CompoundTag tag = new CompoundTag();
+        write(tag, registries, true);
+        if (level != null && !level.isClientSide) {
+            ListTag stationTag = new ListTag();
+            for (String address : addresses()) {
+                CompoundTag entry = new CompoundTag();
+                entry.putString("Address", address);
+                stationTag.add(entry);
+            }
+            tag.put("ClientStations", stationTag);
+        }
+        return tag;
+    }
+
+    @Override
+    public ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    public List<WarehouseBinding> bindings() {
+        if (level == null || level.isClientSide || frequency == null) {
+            return List.of();
+        }
+        return WarehouseBindingScanner.scan(level, frequency,
+            InboundNetwork.stations(level, frequency));
+    }
+
+    @Override
+    public InventorySummary getRecentSummary() {
+        return buildSummary();
+    }
+
+    @Override
+    public InventorySummary getAccurateSummary() {
+        return buildSummary();
+    }
+
+    private InventorySummary buildSummary() {
+        InventorySummary summary = new InventorySummary();
+        int links = 0;
+        for (WarehouseBinding binding : bindings()) {
+            if (binding.address().isBlank()) {
+                continue;
+            }
+            WarehouseStationBlockEntity station = InboundNetwork.station(level, frequency, binding.address());
+            if (station == null) {
+                continue;
+            }
+            links++;
+            boolean sellable = binding.status() == WarehouseBindingStatus.READY;
+            for (ItemStack stack : station.stockContents()) {
+                ItemStack display = WarehouseRef.mark(stack, binding.address());
+                if (!sellable) {
+                    display = WarehouseRef.markUnsellable(display);
+                }
+                summary.add(display, stack.getCount());
+            }
+            for (net.neoforged.neoforge.fluids.FluidStack fluid : station.fluidContents()) {
+                ItemStack key = FluidPackageCompat.key(fluid);
+                if (key.isEmpty()) {
+                    continue;
+                }
+                ItemStack display = WarehouseRef.mark(key, binding.address());
+                boolean fluidSellable = sellable && binding.packagers().stream()
+                    .anyMatch(packager -> FluidPackageCompat.supports(packager, key));
+                if (!fluidSellable) {
+                    display = WarehouseRef.markUnsellable(display);
+                }
+                summary.add(display, fluid.getAmount());
+            }
+        }
+        summary.contributingLinks = links;
+        return summary;
+    }
+
+    @Override
+    public boolean broadcastPackageRequest(RequestType type, PackageOrderWithCrafts order,
+                                          IdentifiedInventory ignoredHandler, String address) {
+        // StockTickerBlockEntity normally does this in its override; keep it for UI address persistence.
+        previouslyUsedAddress = address;
+        notifyUpdate();
+        Map<String, List<WarehouseLine>> byWarehouse = new java.util.LinkedHashMap<>();
+        Map<String, List<WarehouseLine>> fluidByWarehouse = new java.util.LinkedHashMap<>();
+        for (var entry : order.stacks()) {
+            String warehouse = WarehouseRef.address(entry.stack);
+            if (warehouse == null || warehouse.isBlank()) {
+                continue;
+            }
+            ItemStack real = WarehouseRef.strip(entry.stack);
+            if (real.isEmpty()) {
+                continue;
+            }
+            if (FluidPackageCompat.isFluidKey(real)) {
+                fluidByWarehouse.computeIfAbsent(warehouse, ignored -> new ArrayList<>())
+                    .add(new WarehouseLine(real, entry.count));
+            } else {
+                byWarehouse.computeIfAbsent(warehouse, ignored -> new ArrayList<>())
+                    .add(new WarehouseLine(real, entry.count));
+            }
+        }
+        if (byWarehouse.isEmpty() && fluidByWarehouse.isEmpty()) {
+            return false;
+        }
+
+        // 整个订单共用一个 orderId；每个仓库一个 linkIndex，最后一个仓库 finalLink。
+        List<BigItemStack> cleanStacks = order.stacks().stream()
+            .map(entry -> new BigItemStack(WarehouseRef.strip(entry.stack), entry.count))
+            .toList();
+        List<PackageOrderWithCrafts.CraftingEntry> cleanCrafts = new ArrayList<>();
+        for (PackageOrderWithCrafts.CraftingEntry craft : order.orderedCrafts()) {
+            List<BigItemStack> pattern = craft.pattern().stacks().stream()
+                .map(entry -> new BigItemStack(WarehouseRef.strip(entry.stack), entry.count))
+                .toList();
+            cleanCrafts.add(new PackageOrderWithCrafts.CraftingEntry(new PackageOrder(pattern), craft.count()));
+        }
+        PackageOrderWithCrafts cleanContext = new PackageOrderWithCrafts(
+            new PackageOrder(cleanStacks), cleanCrafts);
+
+        int orderId = level.random.nextInt();
+        int linkIndex = 0;
+        int links = byWarehouse.size() + fluidByWarehouse.size();
+        boolean any = false;
+        for (Map.Entry<String, List<WarehouseLine>> entry : byWarehouse.entrySet()) {
+            boolean finalLink = linkIndex == links - 1;
+            WarehouseBinding binding = bindings().stream()
+                .filter(candidate -> candidate.address().equals(entry.getKey()))
+                .filter(candidate -> candidate.status() == WarehouseBindingStatus.READY)
+                .findFirst().orElse(null);
+            PackagerBlockEntity packager = binding == null ? null
+                : binding.packagers().stream().findFirst().orElse(null);
+            if (packager == null) {
+                linkIndex++;
+                continue;
+            }
+
+            List<PackagingRequest> requests = new ArrayList<>();
+            for (WarehouseLine line : entry.getValue()) {
+                requests.add(PackagingRequest.create(
+                    line.stack().copyWithCount(1), line.count(), address, linkIndex,
+                    new org.apache.commons.lang3.mutable.MutableBoolean(finalLink), 0,
+                    orderId, cleanContext));
+            }
+
+            int guard = 0;
+            while (guard++ < 128) {
+                int before = requests.stream().mapToInt(PackagingRequest::getCount).sum();
+                if (before <= 0) {
+                    break;
+                }
+                packager.attemptToSend(requests);
+                int after = requests.stream().mapToInt(PackagingRequest::getCount).sum();
+                if (after >= before) {
+                    break;
+                }
+            }
+            any = true;
+            linkIndex++;
+        }
+
+        for (Map.Entry<String, List<WarehouseLine>> entry : fluidByWarehouse.entrySet()) {
+            boolean finalLink = linkIndex == links - 1;
+            WarehouseBinding binding = bindings().stream()
+                .filter(candidate -> candidate.address().equals(entry.getKey()))
+                .filter(candidate -> candidate.status() == WarehouseBindingStatus.READY)
+                .findFirst().orElse(null);
+            if (binding == null) {
+                linkIndex++;
+                continue;
+            }
+            PackagerBlockEntity packager = binding.packagers().stream()
+                .filter(candidate -> entry.getValue().stream()
+                    .allMatch(line -> FluidPackageCompat.supports(candidate, line.stack())))
+                .findFirst().orElse(null);
+            if (packager == null) {
+                linkIndex++;
+                continue;
+            }
+            List<PackagingRequest> requests = new ArrayList<>();
+            for (WarehouseLine line : entry.getValue()) {
+                requests.add(PackagingRequest.create(
+                    line.stack().copyWithCount(1), line.count(), address, linkIndex,
+                    new org.apache.commons.lang3.mutable.MutableBoolean(finalLink), 0,
+                    orderId, cleanContext));
+            }
+            int guard = 0;
+            while (guard++ < 128) {
+                int before = requests.stream().mapToInt(PackagingRequest::getCount).sum();
+                if (before <= 0) {
+                    break;
+                }
+                if (!FluidPackageCompat.send(packager, requests)) {
+                    break;
+                }
+                int after = requests.stream().mapToInt(PackagingRequest::getCount).sum();
+                if (after >= before) {
+                    break;
+                }
+            }
+            any = true;
+            linkIndex++;
+        }
+        return any;
+    }
+
+    private record WarehouseLine(ItemStack stack, int count) {
+    }
+
+
+    @Override
+    public List<List<BigItemStack>> getClientStockSnapshot() {
+        if (lastClientsideStockSnapshot != null
+            && lastClientsideStockSnapshot.size() != categories.size() + 1) {
+            rebuildClientSnapshot();
+        }
+        return super.getClientStockSnapshot();
+    }
+
+    private void rebuildClientSnapshot() {
+        if (lastClientsideStockSnapshotAsSummary == null) {
+            return;
+        }
+        List<BigItemStack> remaining = clientStockEntries.isEmpty()
+            ? new ArrayList<>(lastClientsideStockSnapshotAsSummary.getStacksByCount())
+            : new ArrayList<>(clientStockEntries);
+        List<List<BigItemStack>> rebuilt = new ArrayList<>();
+        for (ItemStack category : categories) {
+            String address = WarehouseRef.address(category);
+            List<BigItemStack> inCategory = new ArrayList<>();
+            for (java.util.Iterator<BigItemStack> iterator = remaining.iterator(); iterator.hasNext();) {
+                BigItemStack entry = iterator.next();
+                if (address != null && address.equals(WarehouseRef.address(entry.stack))) {
+                    inCategory.add(entry);
+                    iterator.remove();
+                }
+            }
+            rebuilt.add(inCategory);
+        }
+        rebuilt.add(new ArrayList<>(remaining));
+        lastClientsideStockSnapshot = rebuilt;
+    }
+
+    @Override
+    public void receiveStockPacket(List<BigItemStack> stacks, boolean endOfTransmission) {
+        if (newlyReceivedStockSnapshot == null) {
+            newlyReceivedStockSnapshot = new ArrayList<>();
+        }
+        newlyReceivedStockSnapshot.addAll(stacks);
+        if (!endOfTransmission) {
+            return;
+        }
+
+        clientStockEntries = new ArrayList<>(newlyReceivedStockSnapshot);
+        lastClientsideStockSnapshotAsSummary = new InventorySummary();
+        lastClientsideStockSnapshot = new ArrayList<>();
+        for (BigItemStack entry : newlyReceivedStockSnapshot) {
+            if (!WarehouseRef.isUnsellable(entry.stack)) {
+                lastClientsideStockSnapshotAsSummary.add(entry);
+            }
+        }
+
+        categories = new ArrayList<>();
+        java.util.LinkedHashSet<String> addresses = new java.util.LinkedHashSet<>(clientStations);
+        java.util.Set<String> snapshotAddresses = new java.util.TreeSet<>();
+        for (BigItemStack entry : newlyReceivedStockSnapshot) {
+            String address = WarehouseRef.address(entry.stack);
+            if (address != null && !address.isBlank()) {
+                snapshotAddresses.add(address);
+            }
+        }
+        addresses.addAll(snapshotAddresses);
+        for (String address : addresses) {
+            if (address.isBlank()) {
+                continue;
+            }
+            ItemStack station = new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get());
+            station.set(DataComponents.CUSTOM_NAME, Component.literal(address));
+            categories.add(WarehouseRef.mark(station, address));
+        }
+
+        List<BigItemStack> remaining = new ArrayList<>(newlyReceivedStockSnapshot);
+        for (ItemStack category : categories) {
+            String address = WarehouseRef.address(category);
+            List<BigItemStack> inCategory = new ArrayList<>();
+            for (java.util.Iterator<BigItemStack> iterator = remaining.iterator(); iterator.hasNext();) {
+                BigItemStack entry = iterator.next();
+                if (address != null && address.equals(WarehouseRef.address(entry.stack))) {
+                    inCategory.add(entry);
+                    iterator.remove();
+                }
+            }
+            lastClientsideStockSnapshot.add(inCategory);
+        }
+        lastClientsideStockSnapshot.add(new ArrayList<>(remaining));
+        newlyReceivedStockSnapshot = null;
+    }
+
+    private void rebuildClientCategories() {
+        if (level == null || !level.isClientSide || clientStations.isEmpty()) {
+            return;
+        }
+        categories.clear();
+        for (String address : clientStations) {
+            if (address.isBlank()) {
+                continue;
+            }
+            ItemStack station = new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get());
+            station.set(DataComponents.CUSTOM_NAME, Component.literal(address));
+            categories.add(WarehouseRef.mark(station, address));
+        }
+    }
+
+    public void refreshCategories() {
+        if (level == null || level.isClientSide) {
+            return;
+        }
+        categories = new ArrayList<>();
+        for (String address : addresses()) {
+            ItemStack station = new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get());
+            station.set(DataComponents.CUSTOM_NAME, Component.literal(address));
+            categories.add(WarehouseRef.mark(station, address));
+        }
+    }
+
+    @Override
+    protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
+        super.write(tag, registries, clientPacket);
+        if (frequency != null) {
+            tag.putUUID("Freq", frequency);
+        }
+        if (targetDirection != null) {
+            tag.putString("Target", targetDirection.getName());
+        }
+        tag.putString("StagingAddress", stagingAddress);
+        tag.putInt("SortArrivalLower", sortArrivalLower);
+        tag.putInt("SortArrivalUpper", sortArrivalUpper);
+        tag.putInt("SortPackagesLower", sortPackagesLower);
+        tag.putInt("SortPackagesUpper", sortPackagesUpper);
+        tag.putInt("SortGroupsLower", sortGroupsLower);
+        tag.putInt("SortGroupsUpper", sortGroupsUpper);
+        tag.putLong("SortArrivalStart", arrivalStart);
+        tag.putLong("SortRetryAt", sortRetryAt);
+        ListTag settingsTag = new ListTag();
+        for (Map.Entry<String, CheckpointAddressSettings> entry : addressConfigs.entrySet()) {
+            CompoundTag settings = new CompoundTag();
+            settings.putString("Address", entry.getKey());
+            settings.putInt("Priority", entry.getValue().priority());
+            settings.putInt("MaxWorkers", entry.getValue().maxWorkers());
+            settings.putBoolean("Enabled", entry.getValue().enabled());
+            settings.putInt("Order", entry.getValue().order());
+            settings.put("Filter", entry.getValue().filter().saveOptional(registries));
+            settingsTag.add(settings);
+        }
+        tag.put("AddressSettings", settingsTag);
+    }
+
+    @Override
+    protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
+        super.read(tag, registries, clientPacket);
+        frequency = tag.hasUUID("Freq") ? tag.getUUID("Freq") : null;
+        targetDirection = tag.contains("Target") ? Direction.byName(tag.getString("Target")) : null;
+        stagingAddress = tag.getString("StagingAddress");
+        sortArrivalLower = tag.getInt("SortArrivalLower");
+        sortArrivalUpper = tag.getInt("SortArrivalUpper");
+        sortPackagesLower = tag.getInt("SortPackagesLower");
+        sortPackagesUpper = tag.getInt("SortPackagesUpper");
+        sortGroupsLower = tag.getInt("SortGroupsLower");
+        sortGroupsUpper = tag.getInt("SortGroupsUpper");
+        arrivalStart = tag.getLong("SortArrivalStart");
+        sortRetryAt = tag.getLong("SortRetryAt");
+        addressConfigs.clear();
+        clientStations.clear();
+        ListTag settingsTag = tag.getList("AddressSettings", Tag.TAG_COMPOUND);
+        for (int i = 0; i < settingsTag.size(); i++) {
+            CompoundTag settings = settingsTag.getCompound(i);
+            String address = settings.getString("Address");
+            if (address.isBlank()) {
+                continue;
+            }
+            addressConfigs.put(address, new CheckpointAddressSettings(
+                settings.getInt("Priority"),
+                Math.max(1, settings.getInt("MaxWorkers")),
+                ItemStack.parseOptional(registries, settings.getCompound("Filter")),
+                !settings.contains("Enabled") || settings.getBoolean("Enabled"),
+                settings.getInt("Order")
+            ));
+        }
+        ListTag stationTag = tag.getList("ClientStations", Tag.TAG_COMPOUND);
+        for (int i = 0; i < stationTag.size(); i++) {
+            String address = stationTag.getCompound(i).getString("Address");
+            if (!address.isBlank()) {
+                clientStations.add(address);
+            }
+        }
+        rebuildClientCategories();
+        rebuildClientSnapshot();
+    }
+}

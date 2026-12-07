@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "create_vault_logistics:item/diamond_vault_upgrade_kit"
+  }
+}

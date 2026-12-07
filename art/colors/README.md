@@ -27,25 +27,25 @@ frame tiers first (rows 0-3), then body functions (rows 4-8).
 | variant | frame | body |
 | --- | --- | --- |
 | `create:item_vault (vanilla)` | `iron` | `item` |
-| `create_varied_vaults:iron_andesite_vault` | `iron` | `andesite` |
-| `create_varied_vaults:iron_copper_vault` | `iron` | `copper` |
-| `create_varied_vaults:iron_brass_vault` | `iron` | `brass` |
-| `create_varied_vaults:iron_sturdy_vault` | `iron` | `sturdy` |
-| `create_varied_vaults:gold_item_vault` | `gold` | `item` |
-| `create_varied_vaults:gold_andesite_vault` | `gold` | `andesite` |
-| `create_varied_vaults:gold_copper_vault` | `gold` | `copper` |
-| `create_varied_vaults:gold_brass_vault` | `gold` | `brass` |
-| `create_varied_vaults:gold_sturdy_vault` | `gold` | `sturdy` |
-| `create_varied_vaults:diamond_item_vault` | `diamond` | `item` |
-| `create_varied_vaults:diamond_andesite_vault` | `diamond` | `andesite` |
-| `create_varied_vaults:diamond_copper_vault` | `diamond` | `copper` |
-| `create_varied_vaults:diamond_brass_vault` | `diamond` | `brass` |
-| `create_varied_vaults:diamond_sturdy_vault` | `diamond` | `sturdy` |
-| `create_varied_vaults:netherite_item_vault` | `netherite` | `item` |
-| `create_varied_vaults:netherite_andesite_vault` | `netherite` | `andesite` |
-| `create_varied_vaults:netherite_copper_vault` | `netherite` | `copper` |
-| `create_varied_vaults:netherite_brass_vault` | `netherite` | `brass` |
-| `create_varied_vaults:netherite_sturdy_vault` | `netherite` | `sturdy` |
+| `create_vault_logistics:iron_andesite_vault` | `iron` | `andesite` |
+| `create_vault_logistics:iron_copper_vault` | `iron` | `copper` |
+| `create_vault_logistics:iron_brass_vault` | `iron` | `brass` |
+| `create_vault_logistics:iron_sturdy_vault` | `iron` | `sturdy` |
+| `create_vault_logistics:gold_item_vault` | `gold` | `item` |
+| `create_vault_logistics:gold_andesite_vault` | `gold` | `andesite` |
+| `create_vault_logistics:gold_copper_vault` | `gold` | `copper` |
+| `create_vault_logistics:gold_brass_vault` | `gold` | `brass` |
+| `create_vault_logistics:gold_sturdy_vault` | `gold` | `sturdy` |
+| `create_vault_logistics:diamond_item_vault` | `diamond` | `item` |
+| `create_vault_logistics:diamond_andesite_vault` | `diamond` | `andesite` |
+| `create_vault_logistics:diamond_copper_vault` | `diamond` | `copper` |
+| `create_vault_logistics:diamond_brass_vault` | `diamond` | `brass` |
+| `create_vault_logistics:diamond_sturdy_vault` | `diamond` | `sturdy` |
+| `create_vault_logistics:netherite_item_vault` | `netherite` | `item` |
+| `create_vault_logistics:netherite_andesite_vault` | `netherite` | `andesite` |
+| `create_vault_logistics:netherite_copper_vault` | `netherite` | `copper` |
+| `create_vault_logistics:netherite_brass_vault` | `netherite` | `brass` |
+| `create_vault_logistics:netherite_sturdy_vault` | `netherite` | `sturdy` |
 
 ## About the generated textures
 

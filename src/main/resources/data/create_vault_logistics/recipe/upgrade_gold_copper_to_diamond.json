@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "MMM",
+    "MVM",
+    "MMM"
+  ],
+  "key": {
+    "M": {
+      "item": "minecraft:diamond"
+    },
+    "V": {
+      "item": "create_vault_logistics:gold_copper_vault"
+    }
+  },
+  "result": {
+    "id": "create_vault_logistics:diamond_copper_vault",
+    "count": 1
+  }
+}

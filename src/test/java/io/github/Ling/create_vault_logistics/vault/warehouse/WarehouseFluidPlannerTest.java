@@ -1,0 +1,70 @@
+package io.github.Ling.create_vault_logistics.vault.warehouse;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+
+import net.minecraft.world.level.material.Fluids;
+import net.neoforged.neoforge.fluids.FluidStack;
+
+import org.junit.jupiter.api.Test;
+
+class WarehouseFluidPlannerTest {
+
+    @Test
+    void threeFluidTypeVaultDoesNotAcceptAFourthType() {
+        WarehouseFluidPlanner.Station full = new WarehouseFluidPlanner.Station("F", true, List.of(
+            new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER)),
+            new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.LAVA)),
+            new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.FLOWING_WATER))));
+        WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station("D", false, List.of(
+            new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.FLOWING_LAVA))));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(source, full));
+
+        assertTrue(plan.batches().isEmpty());
+        assertFalse(plan.unresolved().isEmpty());
+    }
+
+    @Test
+    void oneEmptyTankCannotBeClaimedByTwoDifferentFluids() {
+        WarehouseFluidPlanner.Station target = new WarehouseFluidPlanner.Station("F", true, List.of(
+            new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER)),
+            new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.LAVA)),
+            new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)));
+        WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station("D", false, List.of(
+            new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.FLOWING_WATER)),
+            new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.FLOWING_LAVA))));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(source, target));
+
+        assertFalse(plan.batches().isEmpty());
+        assertFalse(plan.unresolved().isEmpty());
+    }
+
+    @Test
+    void eachBlockContributesItsOwnTierCapacity() {
+        WarehouseFluidPlanner.Station target = new WarehouseFluidPlanner.Station("F", true, List.of(
+            new WarehouseFluidPlanner.Tank(100_000, FluidStack.EMPTY),
+            new WarehouseFluidPlanner.Tank(40_000, FluidStack.EMPTY)));
+        WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station("D", false, List.of(
+            new WarehouseFluidPlanner.Tank(200_000, new FluidStack(Fluids.WATER, 120_000))));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(source, target));
+
+        int moved = plan.batches().stream()
+            .mapToInt(batch -> batch.fluid().getAmount())
+            .sum();
+        assertEquals(120_000, moved);
+        assertTrue(plan.unresolved().isEmpty());
+    }
+
+    private static FluidStack fluid(net.minecraft.world.level.material.Fluid fluid) {
+        return new FluidStack(fluid, 1_000);
+    }
+}

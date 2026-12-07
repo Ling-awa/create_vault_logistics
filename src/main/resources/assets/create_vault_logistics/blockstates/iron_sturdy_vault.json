@@ -1,0 +1,18 @@
+{
+  "variants": {
+    "axis=x,large=false": {
+      "model": "create_vault_logistics:block/iron_sturdy_vault",
+      "y": 90
+    },
+    "axis=x,large=true": {
+      "model": "create_vault_logistics:block/iron_sturdy_vault",
+      "y": 90
+    },
+    "axis=z,large=false": {
+      "model": "create_vault_logistics:block/iron_sturdy_vault"
+    },
+    "axis=z,large=true": {
+      "model": "create_vault_logistics:block/iron_sturdy_vault"
+    }
+  }
+}

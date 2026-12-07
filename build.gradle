@@ -60,7 +60,7 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
             // P1 自检：`gradlew runServer -PvvSelfTest=true` 会在服务器启动后跑一遍
             // 「放置 → 塞东西 → 落盘 → 破坏带内容 → 放回恢复」，然后自动关服。
-            systemProperty 'create_varied_vaults.selftest', (project.findProperty('vvSelfTest') ?: 'false').toString()
+            systemProperty 'create_vault_logistics.selftest', (project.findProperty('vvSelfTest') ?: 'false').toString()
         }
 
         // This run config launches GameTestServer and runs all registered gametests, then exits.
@@ -111,7 +111,7 @@ neoForge {
     // 把本模组（以及 Create）装进测试运行时。只测纯数据层，不启动世界。
     unitTest {
         enable()
-        testedMod = mods.create_varied_vaults
+        testedMod = mods.create_vault_logistics
     }
 }
 

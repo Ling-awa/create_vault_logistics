@@ -1,0 +1,333 @@
+package io.github.Ling.create_vault_logistics.vault.warehouse;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.data.VaultKind;
+import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointAddressSettings;
+import io.github.Ling.create_vault_logistics.vault.inbound.FluidPackageCompat;
+import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork;
+import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
+
+import net.minecraft.server.level.ServerLevel;
+import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
+
+/**
+ * 铜流体库的整理规划。
+ *
+ * <p>铜是专用流体容器：每个方块一个槽，一个槽只能装一种流体，所以“剩余容量”不等于
+ * “还能再装几种流体”。这里按**槽位**分配，而不是按整个站点的总容量分配：
+ * 同种流体优先留在原槽，空槽一次只分配给一种流体，已经有别的流体的槽不会借给新流体。
+ *
+ * <p>分配是“出纳式”的：目标按该流体可用槽容量从大到小选，装不下就换下一个；
+ * 一个包裹只装一种流体，且不超过流体物流的单包上限（通常 10B）。
+ */
+public final class WarehouseFluidPlanner {
+
+    private WarehouseFluidPlanner() {
+    }
+
+    public static Plan plan(ServerLevel level, InboundCheckpointBlockEntity checkpoint,
+                            WarehouseTask task) {
+        if (!FluidPackageCompat.available()) {
+            return Plan.EMPTY;
+        }
+        return planWithStations(readStations(level, checkpoint, task.stagingAddress()));
+    }
+
+    /** Pure tank-level allocation entry point; also used by unit tests. */
+    static Plan planWithStations(List<Station> stations) {
+        if (stations.isEmpty()) {
+            return Plan.EMPTY;
+        }
+        Map<FluidKey, Long> totals = new LinkedHashMap<>();
+        for (Station station : stations) {
+            for (Tank tank : station.tanks) {
+                if (!tank.fluid.isEmpty()) {
+                    totals.merge(FluidKey.of(tank.fluid), (long) tank.fluid.getAmount(), Long::sum);
+                }
+            }
+        }
+
+        // Assign whole tanks to fluids. Existing same-fluid tanks stay with their fluid;
+        // empty tanks are claimed by at most one fluid. This is what enforces the type cap.
+        Map<Tank, FluidKey> assigned = new HashMap<>();
+        Map<FluidKey, Long> unresolved = new LinkedHashMap<>();
+        List<FluidKey> fluids = new ArrayList<>(totals.keySet());
+        fluids.sort(Comparator
+            .comparingLong((FluidKey key) -> totals.getOrDefault(key, 0L)).reversed()
+            .thenComparing(Object::toString));
+
+        for (FluidKey key : fluids) {
+            long total = totals.getOrDefault(key, 0L);
+            long remaining = total;
+
+            // Existing same-fluid tanks stay with this fluid; they can also take top-ups.
+            List<Tank> same = new ArrayList<>();
+            List<Tank> empty = new ArrayList<>();
+            for (Station station : stations) {
+                if (!station.copper) {
+                    continue;
+                }
+                for (Tank tank : station.tanks) {
+                    if (tank.matches(key)) {
+                        assigned.put(tank, key);
+                        remaining -= tank.fluid.getAmount();
+                        same.add(tank);
+                    } else if (tank.fluid.isEmpty() && !assigned.containsKey(tank)) {
+                        empty.add(tank);
+                    }
+                }
+            }
+            same.sort(Comparator
+                .comparingLong(Tank::free).reversed()
+                .thenComparingLong(tank -> tank.capacity));
+            empty.sort(Comparator
+                .comparingLong((Tank tank) -> tank.capacity).reversed());
+            for (Tank tank : same) {
+                if (remaining <= 0) {
+                    break;
+                }
+                long add = Math.min(remaining, tank.free());
+                if (add > 0) {
+                    tank.desiredAmount += add;
+                    remaining -= add;
+                }
+            }
+            for (Tank tank : empty) {
+                if (remaining <= 0) {
+                    break;
+                }
+                long add = Math.min(remaining, tank.capacity);
+                if (add > 0) {
+                    tank.desiredAmount = add;
+                    assigned.put(tank, key);
+                    remaining -= add;
+                }
+            }
+            if (remaining > 0) {
+                unresolved.put(key, remaining);
+            }
+        }
+
+        // For every station and fluid, compare current amount with desired final amount.
+        // Everything above desired is a source; everything below is demand.
+        List<Move> moves = new ArrayList<>();
+        for (FluidKey key : fluids) {
+            List<Surplus> surplus = new ArrayList<>();
+            List<Demand> demand = new ArrayList<>();
+            for (Station station : stations) {
+                long current = station.amount(key);
+                long keep = 0;
+                if (station.copper) {
+                    for (Tank tank : station.tanks) {
+                        if (assigned.get(tank) == key) {
+                            keep += tank.desiredAmount;
+                        }
+                    }
+                }
+                long delta = current - keep;
+                if (delta > 0) {
+                    surplus.add(new Surplus(station, delta));
+                } else if (delta < 0) {
+                    demand.add(new Demand(station, -delta));
+                }
+            }
+            int si = 0;
+            int di = 0;
+            while (si < surplus.size() && di < demand.size()) {
+                Surplus source = surplus.get(si);
+                Demand target = demand.get(di);
+                long moved = Math.min(source.remaining, target.remaining);
+                if (moved > 0) {
+                    moves.add(new Move(source.station.address, target.station.address,
+                        key.prototype().copyWithAmount((int) Math.min(moved, Integer.MAX_VALUE))));
+                    source.remaining -= moved;
+                    target.remaining -= moved;
+                }
+                if (source.remaining <= 0) {
+                    si++;
+                }
+                if (target.remaining <= 0) {
+                    di++;
+                }
+            }
+        }
+        List<FluidStack> unresolvedStacks = new ArrayList<>();
+        for (Map.Entry<FluidKey, Long> entry : unresolved.entrySet()) {
+            unresolvedStacks.add(entry.getKey().prototype().copyWithAmount(
+                (int) Math.min(entry.getValue(), Integer.MAX_VALUE)));
+        }
+        return batches(moves, unresolvedStacks);
+    }
+
+    private static List<Station> readStations(ServerLevel level,
+                                              InboundCheckpointBlockEntity checkpoint,
+                                              String stagingAddress) {
+        List<Station> result = new ArrayList<>();
+        for (String address : checkpoint.addresses()) {
+            if (address.equals(stagingAddress)) {
+                continue;
+            }
+            WarehouseStationBlockEntity station =
+                InboundNetwork.station(level, checkpoint.frequency(), address);
+            if (station == null || station.isRemoved()) {
+                continue;
+            }
+            CheckpointAddressSettings settings = checkpoint.addressSettings(address);
+            if (!settings.enabled()) {
+                continue;
+            }
+            boolean copper = station.target() instanceof VaultBlockEntity vault
+                && vault.variant().kind() == VaultKind.COPPER;
+            List<Tank> tanks = new ArrayList<>();
+            if (copper) {
+                VaultBlockEntity vault = (VaultBlockEntity) station.target();
+                VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
+                    ? resolved : vault;
+                for (VaultBlockEntity part : controller.parts()) {
+                    IFluidHandler handler = part.storage().asFluidHandler();
+                    if (handler == null) {
+                        continue;
+                    }
+                    for (int i = 0; i < handler.getTanks(); i++) {
+                        tanks.add(new Tank(handler.getTankCapacity(i),
+                            handler.getFluidInTank(i).copy()));
+                    }
+                }
+            } else {
+                IFluidHandler handler = station.targetFluidHandler();
+                if (handler == null) {
+                    continue;
+                }
+                for (int i = 0; i < handler.getTanks(); i++) {
+                    tanks.add(new Tank(handler.getTankCapacity(i),
+                        handler.getFluidInTank(i).copy()));
+                }
+            }
+            if (!tanks.isEmpty()) {
+                result.add(new Station(address, copper, tanks));
+            }
+        }
+        return result;
+    }
+
+    private static Plan batches(List<Move> moves, List<FluidStack> unresolved) {
+        Map<String, List<FluidStack>> grouped = new LinkedHashMap<>();
+        for (Move move : moves) {
+            if (move.fluid.isEmpty()) {
+                continue;
+            }
+            int max = Math.max(1, Math.min(10_000,
+                FluidPackageCompat.maxPerPackage(FluidPackageCompat.key(move.fluid))));
+            int remaining = move.fluid.getAmount();
+            while (remaining > 0) {
+                int amount = Math.min(remaining, max);
+                grouped.computeIfAbsent(move.source + "\u0000" + move.target,
+                        ignored -> new ArrayList<>())
+                    .add(move.fluid.copyWithAmount(amount));
+                remaining -= amount;
+            }
+        }
+        List<FluidBatch> batches = new ArrayList<>();
+        for (Map.Entry<String, List<FluidStack>> entry : grouped.entrySet()) {
+            String[] parts = entry.getKey().split("\u0000", 2);
+            for (FluidStack fluid : entry.getValue()) {
+                batches.add(new FluidBatch(parts[0], parts[1], fluid));
+            }
+        }
+        return new Plan(List.copyOf(batches), List.copyOf(unresolved));
+    }
+
+    static final class Tank {
+        private final int capacity;
+        private final FluidStack fluid;
+        private long desiredAmount;
+
+        Tank(int capacity, FluidStack fluid) {
+            this.capacity = Math.max(0, capacity);
+            this.fluid = fluid == null ? FluidStack.EMPTY : fluid;
+            this.desiredAmount = this.fluid.getAmount();
+        }
+
+        private long free() {
+            return Math.max(0, capacity - fluid.getAmount());
+        }
+
+        private boolean matches(FluidKey key) {
+            return !fluid.isEmpty() && key.matches(fluid);
+        }
+    }
+
+    static final class Station {
+        private final String address;
+        private final boolean copper;
+        private final List<Tank> tanks;
+
+        Station(String address, boolean copper, List<Tank> tanks) {
+            this.address = address;
+            this.copper = copper;
+            this.tanks = tanks;
+        }
+
+        private long amount(FluidKey key) {
+            long total = 0;
+            for (Tank tank : tanks) {
+                if (tank.matches(key)) {
+                    total += tank.fluid.getAmount();
+                }
+            }
+            return total;
+        }
+    }
+
+    private static final class Surplus {
+        private final Station station;
+        private long remaining;
+
+        private Surplus(Station station, long remaining) {
+            this.station = station;
+            this.remaining = remaining;
+        }
+    }
+
+    private static final class Demand {
+        private final Station station;
+        private long remaining;
+
+        private Demand(Station station, long remaining) {
+            this.station = station;
+            this.remaining = remaining;
+        }
+    }
+
+    private record Move(String source, String target, FluidStack fluid) {
+    }
+
+    public record FluidBatch(String sourceAddress, String targetAddress, FluidStack fluid) {
+        public FluidBatch {
+            fluid = fluid.copy();
+        }
+    }
+
+    public record Plan(List<FluidBatch> batches, List<FluidStack> unresolved) {
+        public static final Plan EMPTY = new Plan(List.of(), List.of());
+
+        public Plan {
+            batches = List.copyOf(batches);
+            unresolved = List.copyOf(unresolved);
+        }
+
+        public boolean isEmpty() {
+            return batches.isEmpty();
+        }
+    }
+}
