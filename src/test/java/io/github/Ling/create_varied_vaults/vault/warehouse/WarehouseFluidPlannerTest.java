@@ -1,5 +1,6 @@
 package io.github.Ling.create_varied_vaults.vault.warehouse;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -43,6 +44,24 @@ class WarehouseFluidPlannerTest {
 
         assertFalse(plan.batches().isEmpty());
         assertFalse(plan.unresolved().isEmpty());
+    }
+
+    @Test
+    void eachBlockContributesItsOwnTierCapacity() {
+        WarehouseFluidPlanner.Station target = new WarehouseFluidPlanner.Station("F", true, List.of(
+            new WarehouseFluidPlanner.Tank(100_000, FluidStack.EMPTY),
+            new WarehouseFluidPlanner.Tank(40_000, FluidStack.EMPTY)));
+        WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station("D", false, List.of(
+            new WarehouseFluidPlanner.Tank(200_000, new FluidStack(Fluids.WATER, 120_000))));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(source, target));
+
+        int moved = plan.batches().stream()
+            .mapToInt(batch -> batch.fluid().getAmount())
+            .sum();
+        assertEquals(120_000, moved);
+        assertTrue(plan.unresolved().isEmpty());
     }
 
     private static FluidStack fluid(net.minecraft.world.level.material.Fluid fluid) {
