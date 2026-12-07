@@ -1939,7 +1939,10 @@ public final class VaultSelfTest {
         }
         var taskData = io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskSavedData.get(level);
         var task = taskData.create(level, checkpoint,
-            io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskType.CONSOLIDATE, 0);
+            io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseMergeMode.STRONG,
+            io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTask.DEFAULT_STURDY_THRESHOLD,
+            io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTask.DEFAULT_BRASS_THRESHOLD,
+            io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTask.DEFAULT_MAX_IN_FLIGHT);
         if (task == null || taskData.tasksAt(checkpointPos).size() != 1
             || !"frogport_test".equals(task.stagingAddress())) {
             return fail("warehouse task was not created with the staging snapshot");

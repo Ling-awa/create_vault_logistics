@@ -97,8 +97,10 @@ public final class InboundMenus {
                 buffer.writeVarInt(tasks.size());
                 for (var task : tasks) {
                     buffer.writeUUID(task.id());
-                    buffer.writeUtf(task.type().id());
-                    buffer.writeVarInt(task.threshold());
+                    buffer.writeUtf(task.mergeMode().id());
+                    buffer.writeVarInt(task.sturdyThreshold());
+                    buffer.writeVarInt(task.brassThreshold());
+                    buffer.writeVarInt(task.maxInFlight());
                     buffer.writeUtf(task.state().name());
                     buffer.writeUtf(task.stagingAddress());
                 }

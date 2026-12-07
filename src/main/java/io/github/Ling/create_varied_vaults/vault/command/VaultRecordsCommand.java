@@ -247,9 +247,10 @@ public final class VaultRecordsCommand {
                 break;
             }
             source.sendSuccess(() -> Component.literal(String.format(
-                "%s type=%s state=%s checkpoint=%s threshold=%d staging=%s",
-                shortId(task.id()), task.type().id(), task.state(),
-                task.checkpointPos().toShortString(), task.threshold(),
+                "%s mode=%s state=%s checkpoint=%s sturdy<%d brass>%d inFlight=%d staging=%s",
+                shortId(task.id()), task.mergeMode().id(), task.state(),
+                task.checkpointPos().toShortString(), task.sturdyThreshold(),
+                task.brassThreshold(), task.maxInFlight(),
                 task.stagingAddress().isBlank() ? "<unset>" : task.stagingAddress())), false);
         }
         source.sendSuccess(() -> Component.literal(

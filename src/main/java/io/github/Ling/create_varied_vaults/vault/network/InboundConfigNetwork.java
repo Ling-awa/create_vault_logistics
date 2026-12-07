@@ -4,8 +4,8 @@ import io.github.Ling.create_varied_vaults.CreateVariedVaults;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.CheckpointAddressSettings;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseMergeMode;
 import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskSavedData;
-import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskType;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -136,19 +136,20 @@ public final class InboundConfigNetwork {
                 checkpoint.sync();
                 return;
             }
-            WarehouseTaskType type = WarehouseTaskType.byId(payload.typeId()).orElse(null);
-            if (type == null) {
+            WarehouseMergeMode mode = WarehouseMergeMode.byId(payload.modeId()).orElse(null);
+            if (mode == null) {
                 return;
             }
             var task = WarehouseTaskSavedData.get(level).create(
-                level, checkpoint, type, payload.threshold());
+                level, checkpoint, mode, payload.sturdyThreshold(),
+                payload.brassThreshold(), payload.maxInFlight());
             if (task == null) {
                 player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                     "create_varied_vaults.task.limit"), true);
             } else {
                 player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                     "create_varied_vaults.task.created",
-                    net.minecraft.network.chat.Component.translatable(type.translationKey())), true);
+                    net.minecraft.network.chat.Component.translatable(mode.translationKey())), true);
             }
             checkpoint.sync();
             player.closeContainer();
@@ -233,15 +234,18 @@ public final class InboundConfigNetwork {
         }
     }
 
-    public record CreateWarehouseTaskPayload(BlockPos pos, String typeId, int threshold,
+    public record CreateWarehouseTaskPayload(BlockPos pos, String modeId, int sturdyThreshold,
+                                             int brassThreshold, int maxInFlight,
                                              String stagingAddress) implements CustomPacketPayload {
         public static final Type<CreateWarehouseTaskPayload> TYPE =
             new Type<>(CreateVariedVaults.asResource("warehouse_task_create"));
         public static final StreamCodec<RegistryFriendlyByteBuf, CreateWarehouseTaskPayload> STREAM_CODEC =
             StreamCodec.composite(
                 BlockPos.STREAM_CODEC, CreateWarehouseTaskPayload::pos,
-                ByteBufCodecs.STRING_UTF8, CreateWarehouseTaskPayload::typeId,
-                ByteBufCodecs.VAR_INT, CreateWarehouseTaskPayload::threshold,
+                ByteBufCodecs.STRING_UTF8, CreateWarehouseTaskPayload::modeId,
+                ByteBufCodecs.VAR_INT, CreateWarehouseTaskPayload::sturdyThreshold,
+                ByteBufCodecs.VAR_INT, CreateWarehouseTaskPayload::brassThreshold,
+                ByteBufCodecs.VAR_INT, CreateWarehouseTaskPayload::maxInFlight,
                 ByteBufCodecs.STRING_UTF8, CreateWarehouseTaskPayload::stagingAddress,
                 CreateWarehouseTaskPayload::new
             );

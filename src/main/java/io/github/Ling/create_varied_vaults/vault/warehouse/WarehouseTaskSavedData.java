@@ -99,19 +99,21 @@ public final class WarehouseTaskSavedData extends SavedData {
     }
 
     public WarehouseTask create(ServerLevel level, InboundCheckpointBlockEntity checkpoint,
-                                WarehouseTaskType type, int threshold) {
-        if (type == null || checkpoint.frequency() == null
+                                WarehouseMergeMode mergeMode, int sturdyThreshold,
+                                int brassThreshold, int maxInFlight) {
+        if (mergeMode == null || checkpoint.frequency() == null
             || checkpoint.stagingAddress().isBlank()
             || tasksAt(checkpoint.getBlockPos()).size() >= MAX_TASKS_PER_CHECKPOINT) {
             return null;
         }
-        int storedThreshold = type.usesThreshold() ? Math.max(1, threshold) : 0;
         WarehouseTask task = new WarehouseTask(
             UUID.randomUUID(),
             checkpoint.frequency(),
             checkpoint.getBlockPos(),
-            type,
-            storedThreshold,
+            mergeMode,
+            Math.max(0, sturdyThreshold),
+            Math.max(0, brassThreshold),
+            Math.max(1, Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT, maxInFlight)),
             checkpoint.stagingAddress(),
             level.getGameTime(),
             WarehouseTaskState.PLANNED);

@@ -56,13 +56,11 @@ public final class WarehouseTaskExecutor {
         for (ServerLevel level : server.getAllLevels()) {
             WarehouseTaskSavedData data = WarehouseTaskSavedData.get(level);
             for (WarehouseTask task : data.all()) {
-                if (task.type() == WarehouseTaskType.CONSOLIDATE) {
-                    try {
-                        tickTask(level, data, task);
-                    } catch (RuntimeException failure) {
-                        CreateVariedVaults.LOGGER.error("[tasks] task {} failed", task.id(), failure);
-                        data.updateState(task.id(), WarehouseTaskState.FAILED);
-                    }
+                try {
+                    tickTask(level, data, task);
+                } catch (RuntimeException failure) {
+                    CreateVariedVaults.LOGGER.error("[tasks] task {} failed", task.id(), failure);
+                    data.updateState(task.id(), WarehouseTaskState.FAILED);
                 }
             }
         }

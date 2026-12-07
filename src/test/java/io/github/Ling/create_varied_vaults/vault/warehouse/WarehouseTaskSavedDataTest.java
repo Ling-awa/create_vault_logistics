@@ -25,8 +25,10 @@ class WarehouseTaskSavedDataTest {
             UUID.randomUUID(),
             UUID.randomUUID(),
             new BlockPos(10, 64, -20),
-            WarehouseTaskType.HIGH_COUNT_TO_BRASS,
+            WarehouseMergeMode.STRONG,
+            64,
             1024,
+            8,
             "frogport_staging",
             12345,
             WarehouseTaskState.PLANNED);
@@ -39,8 +41,10 @@ class WarehouseTaskSavedDataTest {
         assertNotNull(restored);
         assertEquals(task.network(), restored.network());
         assertEquals(task.checkpointPos(), restored.checkpointPos());
-        assertEquals(task.type(), restored.type());
-        assertEquals(1024, restored.threshold());
+        assertEquals(task.mergeMode(), restored.mergeMode());
+        assertEquals(64, restored.sturdyThreshold());
+        assertEquals(1024, restored.brassThreshold());
+        assertEquals(8, restored.maxInFlight());
         assertEquals("frogport_staging", restored.stagingAddress());
         assertEquals(task.createdAt(), restored.createdAt());
         assertEquals(WarehouseTaskState.PLANNED, restored.state());
@@ -53,7 +57,7 @@ class WarehouseTaskSavedDataTest {
         BlockPos checkpoint = new BlockPos(1, 2, 3);
         WarehouseTask task = new WarehouseTask(
             UUID.randomUUID(), UUID.randomUUID(), checkpoint,
-            WarehouseTaskType.CONSOLIDATE, 0, "staging", 1,
+            WarehouseMergeMode.WEAK, 64, 1024, 8, "staging", 1,
             WarehouseTaskState.PLANNED);
         data.put(task);
 
@@ -68,11 +72,11 @@ class WarehouseTaskSavedDataTest {
         BlockPos checkpoint = new BlockPos(4, 5, 6);
         WarehouseTask older = new WarehouseTask(
             UUID.randomUUID(), UUID.randomUUID(), checkpoint,
-            WarehouseTaskType.CONSOLIDATE, 0, "old", 10,
+            WarehouseMergeMode.WEAK, 64, 1024, 8, "old", 10,
             WarehouseTaskState.PLANNED);
         WarehouseTask newer = new WarehouseTask(
             UUID.randomUUID(), UUID.randomUUID(), checkpoint,
-            WarehouseTaskType.HIGH_COUNT_TO_BRASS, 128, "new", 20,
+            WarehouseMergeMode.STRONG, 64, 128, 4, "new", 20,
             WarehouseTaskState.PLANNED);
         data.put(older);
         data.put(newer);

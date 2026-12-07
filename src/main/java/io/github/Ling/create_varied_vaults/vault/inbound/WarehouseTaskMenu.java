@@ -34,7 +34,8 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
     public BlockPos checkpointPos;
     public List<TaskView> tasks;
 
-    public record TaskView(UUID id, String typeId, int threshold, String state, String stagingAddress) {
+    public record TaskView(UUID id, String modeId, int sturdyThreshold, int brassThreshold,
+                           int maxInFlight, String state, String stagingAddress) {
     }
 
     public WarehouseTaskMenu(MenuType<?> type, int id, Inventory inv, RegistryFriendlyByteBuf data) {
@@ -77,8 +78,8 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
         }
         List<TaskView> result = new ArrayList<>();
         for (WarehouseTask task : WarehouseTaskSavedData.get(level).tasksAt(checkpoint.getBlockPos())) {
-            result.add(new TaskView(task.id(), task.type().id(), task.threshold(),
-                task.state().name(), task.stagingAddress()));
+            result.add(new TaskView(task.id(), task.mergeMode().id(), task.sturdyThreshold(),
+                task.brassThreshold(), task.maxInFlight(), task.state().name(), task.stagingAddress()));
         }
         return List.copyOf(result);
     }
@@ -92,7 +93,7 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
         List<TaskView> views = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             views.add(new TaskView(data.readUUID(), data.readUtf(), data.readVarInt(),
-                data.readUtf(), data.readUtf()));
+                data.readVarInt(), data.readVarInt(), data.readUtf(), data.readUtf()));
         }
         tasks = List.copyOf(views);
         return Minecraft.getInstance().level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint
