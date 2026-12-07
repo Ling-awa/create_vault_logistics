@@ -243,6 +243,20 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return snapshot.incoming();
     }
 
+    /** 整理任务执行器用：中转仓里是否还有待分拣的东西。 */
+    public boolean hasStagingWork() {
+        IItemHandler handler = inputHandler();
+        if (handler == null) {
+            return false;
+        }
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            if (!handler.getStackInSlot(slot).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private InputSnapshot readInput() {
         List<ItemStack> packages = new ArrayList<>();
         List<ItemStack> loose = new ArrayList<>();

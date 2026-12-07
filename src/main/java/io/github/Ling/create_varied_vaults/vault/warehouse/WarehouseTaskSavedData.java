@@ -136,4 +136,12 @@ public final class WarehouseTaskSavedData extends SavedData {
         tasks.put(task.id(), task);
         setDirty(true);
     }
+
+    public void updateState(UUID taskId, WarehouseTaskState state) {
+        WarehouseTask task = tasks.get(taskId);
+        if (task != null && task.state() != state) {
+            tasks.put(taskId, task.withState(state));
+            setDirty(true);
+        }
+    }
 }
