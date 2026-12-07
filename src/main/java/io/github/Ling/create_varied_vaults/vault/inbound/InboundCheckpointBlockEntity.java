@@ -566,6 +566,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 if (remaining <= 0) {
                     break;
                 }
+                if (address.equals(stagingAddress)) {
+                    continue;
+                }
                 WarehouseStationBlockEntity station = InboundNetwork.station(level, frequency, address);
                 if (station == null) {
                     continue;
@@ -965,7 +968,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         int order = 0;
         for (WarehouseStationBlockEntity station : stations) {
             String address = station.address();
-            if (address.isBlank() || station.isRemoved()) {
+            if (address.isBlank() || station.isRemoved() || address.equals(stagingAddress)) {
                 continue;
             }
             CheckpointAddressSettings settings = addressConfigs.get(address);
