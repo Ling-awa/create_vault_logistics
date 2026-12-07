@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshot;
+import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -41,8 +42,18 @@ public final class ShipmentPlanner {
             if (original.isEmpty()) {
                 continue;
             }
-            ItemStack remaining = original.copy();
-            for (WarehouseCandidate candidate : sortCandidates(level, remaining, candidates)) {
+            String forcedTarget = original.get(AllVaults.REBALANCE_TARGET.get());
+            ItemStack clean = original.copy();
+            clean.remove(AllVaults.REBALANCE_TARGET.get());
+            ItemStack remaining = clean.copy();
+            List<WarehouseCandidate> candidatesForStack = sortCandidates(level, remaining, candidates);
+            if (forcedTarget != null && !forcedTarget.isBlank()) {
+                String target = forcedTarget;
+                candidatesForStack = candidatesForStack.stream()
+                    .filter(candidate -> candidate.address().equals(target))
+                    .toList();
+            }
+            for (WarehouseCandidate candidate : candidatesForStack) {
                 if (remaining.isEmpty()) {
                     break;
                 }

@@ -1,0 +1,661 @@
+package io.github.Ling.create_varied_vaults.vault.warehouse;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import io.github.Ling.create_varied_vaults.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.data.VaultKind;
+import io.github.Ling.create_varied_vaults.vault.inbound.CheckpointAddressSettings;
+import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.inbound.InboundNetwork;
+import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity;
+
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.items.IItemHandler;
+
+/**
+ * 统一仓库整理规划器。
+ *
+ * <p>先建立每个容器的可模拟库存，再按“过滤封闭域 -> 分类策略 -> 合并策略 -> 优先级/顺序”
+ * 计算一次完整移动方案。规划器只读真实库存，不抽物品；执行器按批次执行。
+ */
+public final class WarehouseRebalancePlanner {
+
+    private WarehouseRebalancePlanner() {
+    }
+
+    public static Plan plan(ServerLevel level, InboundCheckpointBlockEntity checkpoint,
+                            WarehouseTask task) {
+        return planWithContainers(readContainers(level, checkpoint), task);
+    }
+
+    /** Pure planning entry point; also used by unit tests. */
+    static Plan planWithContainers(List<Container> containers, WarehouseTask task) {
+        if (containers.isEmpty()) {
+            return Plan.EMPTY;
+        }
+
+        Map<StockKey, Info> infos = analyze(containers, task);
+        List<Pending> pending = new ArrayList<>();
+        List<Move> moves = new ArrayList<>();
+        List<ItemStack> unresolved = new ArrayList<>();
+
+        // 1. Evict everything that cannot stay where it is.
+        for (Container container : containers) {
+            for (StockKey key : new ArrayList<>(container.storage.keys())) {
+                Info info = infos.get(key);
+                if (info == null) {
+                    continue;
+                }
+                Placement placement = placement(container, info);
+                if (placement == Placement.MUST_MOVE) {
+                    long amount = container.storage.extract(key, container.storage.amount(key));
+                    if (amount > 0) {
+                        pending.add(new Pending(info, container, amount, true, true));
+                    }
+                } else if (placement == Placement.PREFER_MOVE) {
+                    long amount = container.storage.amount(key);
+                    if (amount > 0) {
+                        pending.add(new Pending(info, container, amount, false, false));
+                    }
+                }
+            }
+        }
+
+        // 2. Non-stackables are all-or-nothing: if brass cannot take the whole type,
+        //    every copy goes to sturdy instead. Re-evaluate after evictions freed space.
+        for (Info info : infos.values()) {
+            if (!info.nonStackable || !info.acceptors.isEmpty()
+                || info.preferred != Kind.BRASS || info.effectivePreferred != Kind.BRASS) {
+                continue;
+            }
+            long capacity = 0;
+            for (Container container : containers) {
+                if (container.kind != Kind.BRASS || container.hasFilter && !container.accepts(info.key)) {
+                    continue;
+                }
+                capacity += container.storage.amount(info.key)
+                    + container.storage.freeFor(info.key.prototype());
+            }
+            if (capacity >= info.total) {
+                continue;
+            }
+            info.effectivePreferred = Kind.STURDY;
+            // Brass copies are now in the wrong category; move them to the pending list.
+            for (Container container : containers) {
+                if (container.kind != Kind.BRASS || !container.storage.keys().contains(info.key)) {
+                    continue;
+                }
+                long amount = container.storage.extract(info.key, container.storage.amount(info.key));
+                if (amount > 0) {
+                    pending.add(new Pending(info, container, amount, true, true));
+                }
+            }
+        }
+
+        // 3. Allocate pending items. Mandatory moves first, non-stackables before low-count
+        //    stackables, then larger totals (harder to place).
+        pending.sort(Comparator
+            .comparing((Pending p) -> p.forced ? 0 : 1)
+            .thenComparing(p -> p.info.nonStackable ? 0 : 1)
+            .thenComparing((Pending p) -> -p.info.total)
+            .thenComparing(p -> p.info.key.toString()));
+        for (Pending item : pending) {
+            allocatePending(item, containers, moves, unresolved);
+        }
+
+        if (task.mergeMode() == WarehouseMergeMode.STRONG) {
+            strongMerge(infos, containers, moves);
+        } else {
+            weakMerge(infos, containers, moves);
+        }
+
+        collectBlocked(containers, infos, unresolved);
+        return batches(moves, unresolved);
+    }
+
+    // ------------------------------------------------------------------ read
+
+    private static List<Container> readContainers(ServerLevel level,
+                                                  InboundCheckpointBlockEntity checkpoint) {
+        List<Container> result = new ArrayList<>();
+        for (String address : checkpoint.addresses()) {
+            WarehouseStationBlockEntity station =
+                InboundNetwork.station(level, checkpoint.frequency(), address);
+            if (station == null || station.isRemoved()) {
+                continue;
+            }
+            CheckpointAddressSettings settings = checkpoint.addressSettings(address);
+            if (!settings.enabled()) {
+                continue;
+            }
+            if (!(station.target() instanceof net.minecraft.world.level.block.entity.BlockEntity target)) {
+                continue;
+            }
+            if (target instanceof VaultBlockEntity vault) {
+                VaultKind kind = vault.variant().kind();
+                if (kind == VaultKind.COPPER) {
+                    continue; // fluids are planned separately
+                }
+                List<ItemStack> contents = station.stockContents();
+                WarehouseStorageModel storage;
+                Kind containerKind;
+                if (kind == VaultKind.STURDY) {
+                    int budget = vaultParts(vault).stream()
+                        .mapToInt(part -> part.variant().sturdyBudget()).sum();
+                    storage = WarehouseStorageModel.sturdy(budget, contents);
+                    containerKind = Kind.STURDY;
+                } else if (kind == VaultKind.BRASS) {
+                    int types = vaultParts(vault).stream()
+                        .mapToInt(part -> part.variant().brassTypes()).sum();
+                    storage = WarehouseStorageModel.brass(types, contents);
+                    containerKind = Kind.BRASS;
+                } else {
+                    storage = general(station);
+                    if (storage == null) {
+                        continue;
+                    }
+                    containerKind = Kind.GENERAL;
+                }
+                result.add(new Container(address, station, settings, containerKind, storage));
+            } else {
+                WarehouseStorageModel storage = general(station);
+                if (storage != null) {
+                    result.add(new Container(address, station, settings, Kind.GENERAL, storage));
+                }
+            }
+        }
+        return result;
+    }
+
+    private static List<VaultBlockEntity> vaultParts(VaultBlockEntity vault) {
+        VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
+            ? resolved : vault;
+        return controller.parts();
+    }
+
+    private static WarehouseStorageModel general(WarehouseStationBlockEntity station) {
+        IItemHandler handler = station.itemHandler();
+        if (handler != null) {
+            List<ItemStack> contents = new ArrayList<>(handler.getSlots());
+            for (int slot = 0; slot < handler.getSlots(); slot++) {
+                contents.add(handler.getStackInSlot(slot).copy());
+            }
+            return WarehouseStorageModel.general(contents, handler.getSlots());
+        }
+        List<ItemStack> contents = station.stockContents();
+        if (contents.isEmpty()) {
+            return null;
+        }
+        return WarehouseStorageModel.general(contents, contents.size());
+    }
+
+    private static Map<StockKey, Info> analyze(List<Container> containers, WarehouseTask task) {
+        Map<StockKey, Long> totals = new LinkedHashMap<>();
+        for (Container container : containers) {
+            for (StockKey key : container.storage.keys()) {
+                totals.merge(key, container.storage.amount(key), Long::sum);
+            }
+        }
+        Map<StockKey, Info> result = new LinkedHashMap<>();
+        for (Map.Entry<StockKey, Long> entry : totals.entrySet()) {
+            StockKey key = entry.getKey();
+            List<Container> acceptors = new ArrayList<>();
+            for (Container container : containers) {
+                if (container.hasFilter && container.accepts(key)) {
+                    acceptors.add(container);
+                }
+            }
+            boolean nonStackable = key.prototype().getMaxStackSize() <= 1;
+            Kind preferred = preferredKind(key.prototype(), entry.getValue(), nonStackable, task);
+            result.put(key, new Info(key, entry.getValue(), acceptors, nonStackable, preferred));
+        }
+        return result;
+    }
+
+    private static Kind preferredKind(ItemStack prototype, long total, boolean nonStackable,
+                                      WarehouseTask task) {
+        if (nonStackable) {
+            return task.brassThreshold() > 0 && total > task.brassThreshold()
+                ? Kind.BRASS : Kind.STURDY;
+        }
+        if (task.sturdyThreshold() > 0 && total < task.sturdyThreshold()) {
+            return Kind.STURDY;
+        }
+        if (task.brassThreshold() > 0 && total > task.brassThreshold()) {
+            return Kind.BRASS;
+        }
+        return Kind.GENERAL;
+    }
+
+    // ------------------------------------------------------------------ placement
+
+    private static Placement placement(Container container, Info info) {
+        if (container.hasFilter) {
+            return container.accepts(info.key) ? Placement.PROTECTED : Placement.MUST_MOVE;
+        }
+        if (!info.acceptors.isEmpty()) {
+            return Placement.PREFER_MOVE;
+        }
+        return container.kind == info.effectivePreferred ? Placement.LEGAL : Placement.MUST_MOVE;
+    }
+
+    // ------------------------------------------------------------------ allocation
+
+    private static void allocatePending(Pending item, List<Container> containers,
+                                        List<Move> moves, List<ItemStack> unresolved) {
+        List<Container> candidates = candidates(item, containers);
+        long remaining = item.amount;
+        for (Container target : candidates) {
+            if (remaining <= 0) {
+                break;
+            }
+            if (target == item.source) {
+                continue;
+            }
+            long accepted = insert(target.storage, item.info.key.prototype(), remaining);
+            if (accepted <= 0) {
+                continue;
+            }
+            if (!item.removed) {
+                long extracted = item.source.storage.extract(item.info.key,
+                    Math.min(accepted, item.source.storage.amount(item.info.key)));
+                if (extracted < accepted) {
+                    // Should not happen: target insertion was bounded by the source amount
+                    // only indirectly. Roll the target back and continue.
+                    target.storage.extract(item.info.key, accepted);
+                    continue;
+                }
+                accepted = extracted;
+            }
+            moves.add(new Move(item.source.address, target.address,
+                item.info.key.prototype().copyWithCount((int) Math.min(accepted, Integer.MAX_VALUE))));
+            remaining -= accepted;
+        }
+        // Forced items were already removed from the virtual source. If nothing could
+        // take them, put them back so the model does not silently lose stock.
+        if (item.forced && remaining > 0) {
+            insert(item.source.storage, item.info.key.prototype(), remaining);
+            unresolved.add(item.info.key.prototype().copyWithCount(
+                (int) Math.min(remaining, Integer.MAX_VALUE)));
+        }
+    }
+
+    private static List<Container> candidates(Pending item, List<Container> containers) {
+        Info info = item.info;
+        List<Container> primary = new ArrayList<>();
+        List<Container> fallback = new ArrayList<>();
+        if (!info.acceptors.isEmpty()) {
+            primary.addAll(info.acceptors);
+            if (item.forced) {
+                for (Container container : containers) {
+                    if (!container.hasFilter && !primary.contains(container)) {
+                        fallback.add(container);
+                    }
+                }
+            }
+            sortTargets(primary, info);
+            sortTargets(fallback, info);
+            primary.addAll(fallback);
+            return primary;
+        }
+        Kind preferred = info.effectivePreferred;
+        for (Container container : containers) {
+            if (container.hasFilter && !container.accepts(info.key)) {
+                continue;
+            }
+            if (container.kind == preferred) {
+                primary.add(container);
+            } else if (preferred == Kind.STURDY && container.kind == Kind.GENERAL) {
+                fallback.add(container);
+            } else if (preferred == Kind.BRASS && container.kind == Kind.GENERAL) {
+                fallback.add(container);
+            } else if (preferred == Kind.BRASS && info.nonStackable && container.kind == Kind.STURDY) {
+                fallback.add(container);
+            } else if (preferred == Kind.GENERAL && container.kind == Kind.GENERAL) {
+                primary.add(container);
+            }
+        }
+        sortTargets(primary, info);
+        sortTargets(fallback, info);
+        primary.addAll(fallback);
+        return primary;
+    }
+
+    private static void sortTargets(List<Container> targets, Info info) {
+        targets.sort(Comparator
+            .comparingLong((Container c) -> c.storage.amount(info.key)).reversed()
+            .thenComparingLong(c -> -c.storage.freeFor(info.key.prototype()))
+            .thenComparing(Comparator.comparingInt((Container c) -> c.settings.priority()).reversed())
+            .thenComparingInt(c -> c.settings.order())
+            .thenComparing(c -> c.address));
+    }
+
+    private static long insert(WarehouseStorageModel storage, ItemStack prototype, long amount) {
+        long remaining = amount;
+        long accepted = 0;
+        while (remaining > 0) {
+            int chunk = (int) Math.min(remaining, Integer.MAX_VALUE);
+            long moved = storage.insert(prototype.copyWithCount(chunk));
+            if (moved <= 0) {
+                break;
+            }
+            accepted += moved;
+            remaining -= moved;
+            if (moved < chunk) {
+                break;
+            }
+        }
+        return accepted;
+    }
+
+    // ------------------------------------------------------------------ merging
+
+    private static void strongMerge(Map<StockKey, Info> infos, List<Container> containers,
+                                    List<Move> moves) {
+        for (Info info : infos.values()) {
+            List<Container> group = mergeGroup(info, containers);
+            if (group.size() < 2) {
+                continue;
+            }
+            group.sort(Comparator
+                .comparingLong((Container c) -> c.storage.amount(info.key)).reversed()
+                .thenComparing(Comparator.comparingInt(
+                    (Container c) -> c.settings.priority()).reversed())
+                .thenComparingInt(c -> c.settings.order())
+                .thenComparing(c -> c.address));
+            for (int sourceIndex = 1; sourceIndex < group.size(); sourceIndex++) {
+                Container source = group.get(sourceIndex);
+                long amount = source.storage.amount(info.key);
+                if (amount <= 0) {
+                    continue;
+                }
+                for (int targetIndex = 0; targetIndex < sourceIndex && amount > 0; targetIndex++) {
+                    Container target = group.get(targetIndex);
+                    if (target == source) {
+                        continue;
+                    }
+                    long accepted = insert(target.storage, info.key.prototype(), amount);
+                    if (accepted <= 0) {
+                        continue;
+                    }
+                    long extracted = source.storage.extract(info.key, accepted);
+                    if (extracted < accepted) {
+                        target.storage.extract(info.key, accepted);
+                        continue;
+                    }
+                    amount -= extracted;
+                    moves.add(new Move(source.address, target.address,
+                        info.key.prototype().copyWithCount((int) Math.min(extracted, Integer.MAX_VALUE))));
+                }
+            }
+        }
+    }
+
+    private static List<Container> mergeGroup(Info info, List<Container> containers) {
+        List<Container> group = new ArrayList<>();
+        if (!info.acceptors.isEmpty()) {
+            group.addAll(info.acceptors);
+            return group;
+        }
+        Kind preferred = info.effectivePreferred;
+        for (Container container : containers) {
+            if (container.hasFilter && !container.accepts(info.key)) {
+                continue;
+            }
+            if (container.kind == preferred
+                || (preferred == Kind.BRASS && info.nonStackable && container.kind == Kind.STURDY)
+                || (preferred == Kind.BRASS && container.kind == Kind.GENERAL)
+                || (preferred == Kind.STURDY && container.kind == Kind.GENERAL)) {
+                group.add(container);
+            }
+        }
+        return group;
+    }
+
+    private static void weakMerge(Map<StockKey, Info> infos, List<Container> containers,
+                                  List<Move> moves) {
+        for (Info info : infos.values()) {
+            if (!info.acceptors.isEmpty()) {
+                continue;
+            }
+            if (info.effectivePreferred == Kind.BRASS) {
+                weakMergeBrass(info, containers, moves);
+            } else if (info.effectivePreferred == Kind.GENERAL) {
+                weakMergeGeneral(info, containers, moves);
+            }
+            // Sturdy has no weak same-item merge by design.
+        }
+    }
+
+    private static void weakMergeBrass(Info info, List<Container> containers, List<Move> moves) {
+        List<Container> brass = new ArrayList<>();
+        for (Container container : containers) {
+            if (container.kind == Kind.BRASS && container.storage.amount(info.key) > 0) {
+                brass.add(container);
+            }
+        }
+        if (brass.size() < 2) {
+            return;
+        }
+        brass.sort(Comparator
+            .comparingLong((Container c) -> c.storage.amount(info.key)).reversed()
+            .thenComparing(Comparator.comparingInt((Container c) -> c.settings.priority()).reversed())
+            .thenComparingInt(c -> c.settings.order()));
+        for (int i = 1; i < brass.size(); i++) {
+            Container source = brass.get(i);
+            long amount = source.storage.amount(info.key);
+            for (int j = 0; j < i && amount > 0; j++) {
+                Container target = brass.get(j);
+                long accepted = insert(target.storage, info.key.prototype(), amount);
+                if (accepted <= 0) {
+                    continue;
+                }
+                long extracted = source.storage.extract(info.key, accepted);
+                if (extracted < accepted) {
+                    target.storage.extract(info.key, accepted);
+                    continue;
+                }
+                amount -= extracted;
+                moves.add(new Move(source.address, target.address,
+                    info.key.prototype().copyWithCount((int) Math.min(extracted, Integer.MAX_VALUE))));
+            }
+        }
+    }
+
+    /**
+     * Weak merge for ordinary slot inventories: move a whole partial source stack into the
+     * free space of a partial target stack. Only whole-source moves count as capacity gain,
+     * because they empty the source slot.
+     */
+    private static void weakMergeGeneral(Info info, List<Container> containers, List<Move> moves) {
+        record Partial(Container container, int slot, int count, int free) {
+        }
+        List<Partial> partials = new ArrayList<>();
+        for (Container container : containers) {
+            if (container.kind != Kind.GENERAL || container.storage.slots().isEmpty()) {
+                continue;
+            }
+            List<ItemStack> slots = container.storage.slots();
+            for (int slot = 0; slot < slots.size(); slot++) {
+                ItemStack stack = slots.get(slot);
+                if (!info.key.matches(stack)) {
+                    continue;
+                }
+                int max = Math.max(1, stack.getMaxStackSize());
+                int free = max - stack.getCount();
+                if (free > 0) {
+                    partials.add(new Partial(container, slot, stack.getCount(), free));
+                }
+            }
+        }
+        if (partials.size() < 2) {
+            return;
+        }
+        partials.sort(Comparator
+            .comparingInt(Partial::free).reversed()
+            .thenComparingInt(Partial::count));
+        for (Partial source : new ArrayList<>(partials)) {
+            ItemStack sourceStack = source.container.storage.slots().get(source.slot);
+            if (sourceStack.isEmpty() || !info.key.matches(sourceStack)) {
+                continue;
+            }
+            int sourceCount = sourceStack.getCount();
+            int sourceMax = Math.max(1, sourceStack.getMaxStackSize());
+            if (sourceCount >= sourceMax) {
+                continue;
+            }
+            for (Partial target : partials) {
+                if (target == source || target.container == source.container) {
+                    continue;
+                }
+                ItemStack targetStack = target.container.storage.slots().get(target.slot);
+                if (!info.key.matches(targetStack)) {
+                    continue;
+                }
+                int targetMax = Math.max(1, targetStack.getMaxStackSize());
+                int free = targetMax - targetStack.getCount();
+                if (free < sourceCount) {
+                    continue;
+                }
+                targetStack.grow(sourceCount);
+                source.container.storage.slots().set(source.slot, ItemStack.EMPTY);
+                moves.add(new Move(source.container.address, target.container.address,
+                    info.key.prototype().copyWithCount(sourceCount)));
+                break;
+            }
+        }
+    }
+
+    private static void collectBlocked(List<Container> containers, Map<StockKey, Info> infos,
+                                       List<ItemStack> unresolved) {
+        for (Info info : infos.values()) {
+            if (!info.acceptors.isEmpty()) {
+                continue;
+            }
+            for (Container container : containers) {
+                if (container.hasFilter && !container.accepts(info.key)) {
+                    long amount = container.storage.amount(info.key);
+                    if (amount > 0) {
+                        unresolved.add(info.key.prototype().copyWithCount(
+                            (int) Math.min(amount, Integer.MAX_VALUE)));
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ output
+
+    private static Plan batches(List<Move> moves, List<ItemStack> unresolved) {
+        Map<String, List<ItemStack>> grouped = new LinkedHashMap<>();
+        for (Move move : moves) {
+            if (move.stack.isEmpty()) {
+                continue;
+            }
+            List<ItemStack> contents = grouped.computeIfAbsent(
+                move.source + "\u0000" + move.target, ignored -> new ArrayList<>());
+            int remaining = move.stack.getCount();
+            int max = Math.max(1, move.stack.getMaxStackSize());
+            while (remaining > 0) {
+                int count = Math.min(remaining, max);
+                contents.add(move.stack.copyWithCount(count));
+                remaining -= count;
+            }
+        }
+        List<Batch> batches = new ArrayList<>();
+        for (Map.Entry<String, List<ItemStack>> entry : grouped.entrySet()) {
+            String[] parts = entry.getKey().split("\u0000", 2);
+            List<ItemStack> flat = entry.getValue();
+            for (int start = 0; start < flat.size(); start += 9) {
+                int end = Math.min(start + 9, flat.size());
+                batches.add(new Batch(parts[0], parts[1], List.copyOf(flat.subList(start, end))));
+            }
+        }
+        return new Plan(List.copyOf(batches), List.copyOf(unresolved));
+    }
+
+    // ------------------------------------------------------------------ types
+
+    enum Kind {
+        GENERAL, STURDY, BRASS
+    }
+
+    private enum Placement {
+        PROTECTED, LEGAL, PREFER_MOVE, MUST_MOVE
+    }
+
+    private static final class Info {
+        private final StockKey key;
+        private final long total;
+        private final List<Container> acceptors;
+        private final boolean nonStackable;
+        private final Kind preferred;
+        private Kind effectivePreferred;
+
+        private Info(StockKey key, long total, List<Container> acceptors,
+                     boolean nonStackable, Kind preferred) {
+            this.key = key;
+            this.total = total;
+            this.acceptors = List.copyOf(acceptors);
+            this.nonStackable = nonStackable;
+            this.preferred = preferred;
+            this.effectivePreferred = preferred;
+        }
+    }
+
+    static final class Container {
+        private final String address;
+        private final WarehouseStationBlockEntity station;
+        private final CheckpointAddressSettings settings;
+        private final Kind kind;
+        private final WarehouseStorageModel storage;
+        private final boolean hasFilter;
+
+        Container(String address, WarehouseStationBlockEntity station,
+                  CheckpointAddressSettings settings, Kind kind,
+                  WarehouseStorageModel storage) {
+            this.address = address;
+            this.station = station;
+            this.settings = settings;
+            this.kind = kind;
+            this.storage = storage;
+            this.hasFilter = !settings.filter().isEmpty();
+        }
+
+        private boolean accepts(StockKey key) {
+            return hasFilter && settings.accepts(station.getLevel(), key.prototype());
+        }
+    }
+
+    private record Pending(Info info, Container source, long amount, boolean forced, boolean removed) {
+    }
+
+    private record Move(String source, String target, ItemStack stack) {
+    }
+
+    public record Batch(String sourceAddress, String targetAddress, List<ItemStack> contents) {
+        public Batch {
+            contents = List.copyOf(contents);
+        }
+    }
+
+    public record Plan(List<Batch> batches, List<ItemStack> unresolved) {
+        public static final Plan EMPTY = new Plan(List.of(), List.of());
+
+        public Plan {
+            batches = List.copyOf(batches);
+            unresolved = List.copyOf(unresolved);
+        }
+
+        public boolean isEmpty() {
+            return batches.isEmpty();
+        }
+    }
+}

@@ -14,9 +14,17 @@ import net.minecraft.world.item.ItemStack;
 public class InboundStationMenu extends MenuBase<WarehouseStationBlockEntity> {
 
     private String initialAddress;
+    private ItemStack icon;
 
     public String initialAddress() {
         return initialAddress == null ? "" : initialAddress;
+    }
+
+    public ItemStack icon() {
+        if (icon != null && !icon.isEmpty()) {
+            return icon;
+        }
+        return contentHolder == null ? ItemStack.EMPTY : contentHolder.icon();
     }
 
     public InboundStationMenu(MenuType<?> type, int id, Inventory inv, RegistryFriendlyByteBuf data) {
@@ -35,6 +43,7 @@ public class InboundStationMenu extends MenuBase<WarehouseStationBlockEntity> {
     protected WarehouseStationBlockEntity createOnClient(RegistryFriendlyByteBuf data) {
         BlockPos pos = data.readBlockPos();
         initialAddress = data.readUtf();
+        icon = ItemStack.OPTIONAL_STREAM_CODEC.decode(data);
         return Minecraft.getInstance().level.getBlockEntity(pos) instanceof WarehouseStationBlockEntity station
             ? station : null;
     }

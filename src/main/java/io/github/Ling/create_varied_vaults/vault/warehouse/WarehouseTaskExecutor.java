@@ -38,11 +38,14 @@ public final class WarehouseTaskExecutor {
 
     private static final int SCAN_INTERVAL_TICKS = 20;
     private static final int COMPLETION_GRACE_TICKS = 600;
+    private static final int IN_FLIGHT_TIMEOUT_TICKS = 1200;
     private static final int MAX_PACKAGES_PER_CYCLE = 16;
     private static final long NEVER_SENT = Long.MIN_VALUE / 2;
 
-    private static final Map<UUID, ConsolidationPlanner.Plan> PLANS = new HashMap<>();
+    private static final Map<UUID, WarehouseRebalancePlanner.Plan> PLANS = new HashMap<>();
     private static final Map<UUID, Long> LAST_SEND = new HashMap<>();
+    /** Tasks that sent a cycle and wait for those packages to reach staging before sending more. */
+    private static final Map<UUID, Long> WAITING_FOR_STAGING = new HashMap<>();
 
     private WarehouseTaskExecutor() {
     }
@@ -80,30 +83,54 @@ public final class WarehouseTaskExecutor {
             return;
         }
 
+        Long waitingSince = WAITING_FOR_STAGING.get(task.id());
+        if (waitingSince != null) {
+            if (checkpoint.hasStagingWork()) {
+                checkpoint.dispatch(null);
+                WAITING_FOR_STAGING.remove(task.id());
+                return;
+            }
+            if (level.getGameTime() - waitingSince < IN_FLIGHT_TIMEOUT_TICKS) {
+                return;
+            }
+            WAITING_FOR_STAGING.remove(task.id());
+            CreateVariedVaults.LOGGER.warn(
+                "[tasks] {} timed out waiting for staging after {} ticks; continuing",
+                task.id(), IN_FLIGHT_TIMEOUT_TICKS);
+        }
+
         // Drain what has arrived before sending the next batch.
         if (checkpoint.hasStagingWork()) {
             checkpoint.dispatch(null);
             return;
         }
 
-        ConsolidationPlanner.Plan plan = PLANS.get(task.id());
+        WarehouseRebalancePlanner.Plan plan = PLANS.get(task.id());
         if (plan == null) {
             long started = System.nanoTime();
-            plan = ConsolidationPlanner.plan(level, checkpoint);
+            plan = WarehouseRebalancePlanner.plan(level, checkpoint, task);
             long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
             if (elapsedMs >= 10) {
                 CreateVariedVaults.LOGGER.info("[tasks] {} planning took {} ms", task.id(), elapsedMs);
             }
             if (plan.isEmpty()) {
+                if (!plan.unresolved().isEmpty()) {
+                    data.updateState(task.id(), WarehouseTaskState.PAUSED);
+                    CreateVariedVaults.LOGGER.warn(
+                        "[tasks] {} blocked: {} item type(s) have no legal destination",
+                        task.id(), plan.unresolved().size());
+                    return;
+                }
                 data.updateState(task.id(), WarehouseTaskState.COMPLETED);
                 LAST_SEND.remove(task.id());
+                WAITING_FOR_STAGING.remove(task.id());
                 PLANS.remove(task.id());
                 CreateVariedVaults.LOGGER.info("[tasks] {} completed (nothing to consolidate) at {}",
                     task.id(), task.checkpointPos());
                 return;
             }
             PLANS.put(task.id(), plan);
-            for (ConsolidationPlanner.Batch batch : plan.batches()) {
+            for (WarehouseRebalancePlanner.Batch batch : plan.batches()) {
                 int items = batch.contents().stream().mapToInt(ItemStack::getCount).sum();
                 CreateVariedVaults.LOGGER.info(
                     "[tasks] {} plan {} -> {}: {} stack(s), {} item(s)",
@@ -123,14 +150,15 @@ public final class WarehouseTaskExecutor {
             data.updateState(task.id(), WarehouseTaskState.COMPLETED);
             PLANS.remove(task.id());
             LAST_SEND.remove(task.id());
+            WAITING_FOR_STAGING.remove(task.id());
             CreateVariedVaults.LOGGER.info("[tasks] {} completed at {}", task.id(), task.checkpointPos());
             return;
         }
 
-        List<ConsolidationPlanner.Batch> remaining = new ArrayList<>(plan.batches());
+        List<WarehouseRebalancePlanner.Batch> remaining = new ArrayList<>(plan.batches());
         int sent = 0;
-        int budget = MAX_PACKAGES_PER_CYCLE;
-        for (ConsolidationPlanner.Batch batch : plan.batches()) {
+        int budget = Math.min(MAX_PACKAGES_PER_CYCLE, task.maxInFlight());
+        for (WarehouseRebalancePlanner.Batch batch : plan.batches()) {
             if (budget <= 0) {
                 break;
             }
@@ -141,17 +169,18 @@ public final class WarehouseTaskExecutor {
             budget--;
             sent++;
         }
-        PLANS.put(task.id(), new ConsolidationPlanner.Plan(remaining));
+        PLANS.put(task.id(), new WarehouseRebalancePlanner.Plan(remaining, plan.unresolved()));
         if (sent > 0) {
             data.updateState(task.id(), WarehouseTaskState.RUNNING);
             LAST_SEND.put(task.id(), level.getGameTime());
+            WAITING_FOR_STAGING.put(task.id(), level.getGameTime());
             CreateVariedVaults.LOGGER.info("[tasks] {} sent {} package(s), {} remaining",
                 task.id(), sent, remaining.size());
         }
     }
 
     private static boolean sendBatch(ServerLevel level, InboundCheckpointBlockEntity checkpoint,
-                                     WarehouseTask task, ConsolidationPlanner.Batch batch) {
+                                     WarehouseTask task, WarehouseRebalancePlanner.Batch batch) {
         WarehouseBinding binding = checkpoint.bindings().stream()
             .filter(candidate -> candidate.address().equals(batch.sourceAddress()))
             .filter(candidate -> candidate.status() == WarehouseBindingStatus.READY)
@@ -177,7 +206,8 @@ public final class WarehouseTaskExecutor {
         if (extracted == null) {
             return false;
         }
-        ItemStack box = SendPortBlockEntity.createPackage(task.stagingAddress(), extracted);
+        ItemStack box = SendPortBlockEntity.createPackage(
+            task.stagingAddress(), extracted, batch.targetAddress());
         if (box.isEmpty()) {
             restore(level, station.getBlockPos(), source, extracted);
             return false;

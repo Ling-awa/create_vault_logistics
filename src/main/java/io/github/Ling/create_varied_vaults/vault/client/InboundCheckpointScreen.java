@@ -40,7 +40,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
     private int editing = -1;
     private final LerpedFloat scroll = LerpedFloat.linear().startWithValue(0);
 
-    private record Entry(String address, ItemStack filter, int maxWorkers) {
+    private record Entry(String address, ItemStack filter, int maxWorkers, ItemStack icon) {
     }
 
     public InboundCheckpointScreen(InboundCheckpointMenu menu, Inventory inv, Component title) {
@@ -48,12 +48,14 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         menu.slotsActive = false;
         if (!menu.clientAddresses().isEmpty()) {
             for (InboundCheckpointMenu.AddressView view : menu.clientAddresses()) {
-                entries.add(new Entry(view.address(), view.filter().copy(), view.maxWorkers()));
+                entries.add(new Entry(view.address(), view.filter().copy(), view.maxWorkers(),
+                    view.icon().copy()));
             }
         } else if (menu.contentHolder != null) {
             for (String address : menu.contentHolder.addresses()) {
                 CheckpointAddressSettings settings = menu.contentHolder.addressSettings(address);
-                entries.add(new Entry(address, settings.filter().copy(), settings.maxWorkers()));
+                entries.add(new Entry(address, settings.filter().copy(), settings.maxWorkers(),
+                    ItemStack.EMPTY));
             }
         }
     }
@@ -88,7 +90,8 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
             .titled(Component.translatable("create_varied_vaults.gui.max_workers").plainCopy())
             .writingTo(maxWorkersLabel)
             .calling(value -> entries.set(editing,
-                new Entry(entries.get(editing).address(), entries.get(editing).filter(), value)));
+                new Entry(entries.get(editing).address(), entries.get(editing).filter(), value,
+                    entries.get(editing).icon())));
         maxWorkersInput.setState(entries.get(editing).maxWorkers());
         maxWorkersInput.onChanged();
         addRenderableWidget(maxWorkersInput);
@@ -101,7 +104,8 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         }
         Entry old = entries.get(editing);
         int workers = maxWorkersInput == null ? old.maxWorkers() : maxWorkersInput.getState();
-        entries.set(editing, new Entry(old.address(), menu.proxyInventory.getStackInSlot(0).copy(), workers));
+        entries.set(editing, new Entry(old.address(), menu.proxyInventory.getStackInSlot(0).copy(),
+            workers, old.icon()));
         editing = -1;
         menu.slotsActive = false;
         maxWorkersInput = null;
@@ -166,7 +170,10 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
             if (index < entries.size() - 1) {
                 AllGuiTextures.STOCK_KEEPER_CATEGORY_DOWN.render(graphics, x + 172, y + 10);
             }
-            graphics.renderItem(new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get()), x + 14, y + 1);
+            ItemStack icon = entries.get(index).icon();
+            graphics.renderItem(icon.isEmpty()
+                    ? new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get()) : icon,
+                x + 14, y + 1);
             graphics.drawString(font, entries.get(index).address(), x + 35, y + 5, 0x656565, false);
             pose.popPose();
         }
@@ -290,7 +297,8 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         if (editing >= 0) {
             Entry old = entries.get(editing);
             int workers = maxWorkersInput == null ? old.maxWorkers() : maxWorkersInput.getState();
-            entries.set(editing, new Entry(old.address(), menu.proxyInventory.getStackInSlot(0).copy(), workers));
+            entries.set(editing, new Entry(old.address(), menu.proxyInventory.getStackInSlot(0).copy(),
+                workers, old.icon()));
         }
         if (menu.contentHolder != null && minecraft != null && minecraft.level != null) {
             CompoundTag config = new CompoundTag();

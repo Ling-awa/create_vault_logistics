@@ -58,7 +58,11 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
         Component title = Component.translatable("block.create_varied_vaults.warehouse_station");
         graphics.drawString(font, title, leftPos + 96 - font.width(title) / 2, topPos - 1, 0x3D3C48, false);
 
-        graphics.renderItem(new ItemStack(io.github.Ling.create_varied_vaults.vault.registry.AllVaults.WAREHOUSE_STATION_ITEM.get()),
+        ItemStack icon = menu.icon();
+        graphics.renderItem(icon.isEmpty()
+                ? new ItemStack(io.github.Ling.create_varied_vaults.vault.registry.AllVaults
+                    .WAREHOUSE_STATION_ITEM.get())
+                : icon,
             leftPos + 17, topPos + 25);
     }
 

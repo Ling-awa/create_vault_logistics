@@ -110,6 +110,21 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         return level == null ? null : level.getBlockEntity(targetPos());
     }
 
+    /**
+     * 地址列表左侧显示的图标：用所贴容器的方块物品，而不是千篇一律的站点物品。
+     * 玩家一眼就能看出这个地址对应铜流体库、黄铜库、坚固板库还是普通箱子。
+     */
+    public ItemStack icon() {
+        BlockEntity target = target();
+        if (target != null) {
+            ItemStack icon = new ItemStack(target.getBlockState().getBlock().asItem());
+            if (!icon.isEmpty()) {
+                return icon;
+            }
+        }
+        return new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get());
+    }
+
     public List<BlockPos> containerBlocks() {
         BlockEntity target = target();
         if (target instanceof VaultBlockEntity vault) {

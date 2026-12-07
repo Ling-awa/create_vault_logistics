@@ -118,6 +118,15 @@ public class SendPortBlockEntity extends PackagerBlockEntity {
     }
 
     public static ItemStack createPackage(String address, List<ItemStack> contents) {
+        return createPackage(address, contents, null);
+    }
+
+    /**
+     * 整理任务用：给包裹内每件物品写入最终目标地址。检查站读到后会只按这个地址分拣，
+     * 并在生成下一段包裹前剥掉该组件，避免组件污染真实仓库库存。
+     */
+    public static ItemStack createPackage(String address, List<ItemStack> contents,
+                                          String targetHint) {
         ItemStackHandler packageContents = new ItemStackHandler(PackageItem.SLOTS);
         int slot = 0;
         for (ItemStack stack : contents) {
@@ -127,7 +136,11 @@ public class SendPortBlockEntity extends PackagerBlockEntity {
             if (slot >= PackageItem.SLOTS) {
                 return ItemStack.EMPTY;
             }
-            packageContents.setStackInSlot(slot++, stack.copy());
+            ItemStack copy = stack.copy();
+            if (targetHint != null && !targetHint.isBlank()) {
+                copy.set(AllVaults.REBALANCE_TARGET.get(), targetHint);
+            }
+            packageContents.setStackInSlot(slot++, copy);
         }
         if (slot == 0) {
             return ItemStack.EMPTY;

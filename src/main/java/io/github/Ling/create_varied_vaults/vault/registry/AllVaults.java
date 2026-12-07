@@ -70,6 +70,15 @@ public final class AllVaults {
             .persistent(Codec.BOOL)
             .networkSynchronized(ByteBufCodecs.BOOL)
             .build());
+    /**
+     * 整理包裹的“最终目标地址”。它只存在于 staging 之前的物品上；检查站分拣时读取并剥掉，
+     * 从而保证规划器选的目标不会被检查站自己的优先级改掉。
+     */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<String>> REBALANCE_TARGET =
+        DATA_COMPONENTS.register("rebalance_target", () -> DataComponentType.<String>builder()
+            .persistent(Codec.STRING)
+            .networkSynchronized(ByteBufCodecs.STRING_UTF8)
+            .build());
 
     public static final DeferredHolder<MenuType<?>, MenuType<InboundCheckpointMenu>> INBOUND_CHECKPOINT_MENU =
         MENUS.register("inbound_checkpoint", () -> IMenuTypeExtension.create(

@@ -39,6 +39,10 @@ public final class InboundMenus {
                     ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer,
                         checkpoint.addressSettings(address).filter());
                     buffer.writeVarInt(checkpoint.addressSettings(address).maxWorkers());
+                    WarehouseStationBlockEntity station =
+                        InboundNetwork.station(checkpoint.getLevel(), checkpoint.frequency(), address);
+                    ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer,
+                        station == null ? ItemStack.EMPTY : station.icon());
                 }
             }
         });
@@ -129,6 +133,7 @@ public final class InboundMenus {
             public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
                 buffer.writeBlockPos(station.getBlockPos());
                 buffer.writeUtf(station.address());
+                ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, station.icon());
             }
         });
     }
