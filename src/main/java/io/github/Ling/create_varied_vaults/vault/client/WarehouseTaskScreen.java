@@ -53,6 +53,8 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
             Component.translatable("create_varied_vaults.gui.staging_address"));
         stagingBox.setMaxLength(64);
         stagingBox.setValue(menu.stagingAddress);
+        // Keep the text readable against the dark EditBox background.
+        stagingBox.setTextColor(0xEEEEEE);
         stagingBox.setTooltip(Tooltip.create(
             Component.translatable("create_varied_vaults.gui.staging_hint")));
         addRenderableWidget(stagingBox);
@@ -70,6 +72,7 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         thresholdBox.setMaxLength(9);
         thresholdBox.setFilter(value -> value.matches("\\d*"));
         thresholdBox.setValue("64");
+        thresholdBox.setTextColor(0xEEEEEE);
         addRenderableWidget(thresholdBox);
         updateThresholdState();
 
