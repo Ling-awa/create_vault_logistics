@@ -314,7 +314,12 @@ public final class VaultSelfTest {
             return false;
         }
 
-        // ---- 22. 收尾：不污染世界
+        // ---- 22. 仓库账本：真实站点审计 + 版本递增 + 快照聚合
+        if (!checkWarehouseLedger(level, pos)) {
+            return false;
+        }
+
+        // ---- 23. 收尾：不污染世界
         level.removeBlock(pos, false);
         itemsNear(level, pos, stack -> true).forEach(ItemEntity::discard);
         return true;
@@ -1847,6 +1852,74 @@ public final class VaultSelfTest {
 
         clearRegion(level, brassPos.offset(-3, -2, -3), brassPos.offset(3, 3, 3));
         clearRegion(level, sturdyPos.offset(-3, -2, -3), sturdyPos.offset(3, 3, 3));
+        return true;
+    }
+
+    /**
+     * 仓库账本：站点审计必须读到真实库存，内容变化后版本递增，同种物品合并。
+     *
+     * <p>这里没有玩家，所以直接写站点的 Freq/Address NBT 并手动注册网络；审计逻辑与正式路径相同。
+     */
+    private static boolean checkWarehouseLedger(ServerLevel level, BlockPos origin) {
+        BlockPos vaultPos = origin.offset(8, 3, 28);
+        BlockPos stationPos = vaultPos.above();
+        clearRegion(level, vaultPos.offset(-2, -2, -2), stationPos.offset(2, 2, 2));
+
+        VaultVariant variant = VaultVariants.byId("iron_andesite_vault").orElseThrow();
+        level.setBlockAndUpdate(vaultPos, AllVaults.block(variant).defaultBlockState());
+        if (!(level.getBlockEntity(vaultPos) instanceof VaultBlockEntity vault)) {
+            return fail("no vault block entity for the warehouse ledger check");
+        }
+        vault.ensureContents();
+        vault.storage().insertItem(0, new ItemStack(Items.DIAMOND, 5), false);
+
+        var stationBlock = AllVaults.WAREHOUSE_STATION.get();
+        level.setBlockAndUpdate(stationPos, stationBlock.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
+        if (!(level.getBlockEntity(stationPos)
+            instanceof io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity station)) {
+            return fail("no warehouse station block entity for the ledger check");
+        }
+        if (!station.targetPos().equals(vaultPos)) {
+            return fail("warehouse station target is " + station.targetPos() + ", expected " + vaultPos);
+        }
+
+        UUID network = UUID.randomUUID();
+        CompoundTag stationTag = new CompoundTag();
+        stationTag.putUUID("Freq", network);
+        stationTag.putString("Address", "ledger_test");
+        station.loadWithComponents(stationTag, level.registryAccess());
+        io.github.Ling.create_varied_vaults.vault.inbound.InboundNetwork.register(station);
+
+        io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseLedger.auditStation(level, station);
+        var first = io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseLedger.snapshot(
+            level, network, "ledger_test");
+        if (first == null || first.count(new ItemStack(Items.DIAMOND)) != 5) {
+            return fail("warehouse ledger did not record 5 diamonds: " + first);
+        }
+        long firstVersion = first.version();
+
+        vault.storage().insertItem(0, new ItemStack(Items.DIAMOND, 3), false);
+        io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseLedger.auditStation(level, station);
+        var second = io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseLedger.snapshot(
+            level, network, "ledger_test");
+        if (second == null || second.count(new ItemStack(Items.DIAMOND)) != 8) {
+            return fail("warehouse ledger did not see the 8 diamonds after insertion: " + second);
+        }
+        if (second.version() <= firstVersion) {
+            return fail("warehouse ledger version did not advance after the contents changed");
+        }
+
+        level.removeBlockEntity(stationPos);
+        level.setBlockAndUpdate(stationPos, Blocks.AIR.defaultBlockState());
+        breakVault(level, vaultPos);
+        itemsNear(level, vaultPos, stack -> true).forEach(ItemEntity::discard);
+        clearRegion(level, vaultPos.offset(-2, -2, -2), stationPos.offset(2, 2, 2));
+        CreateVariedVaults.LOGGER.info("[selftest] warehouse ledger: 5 -> 8 diamonds, version {} -> {}",
+            firstVersion, second.version());
         return true;
     }
 

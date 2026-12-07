@@ -118,6 +118,7 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
         if (loading || dropping) {
             return;
         }
+        io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseLedgerEvents.onVaultChanged(this);
         if (!mounted) {
             updateComparators();
             if (level != null) {

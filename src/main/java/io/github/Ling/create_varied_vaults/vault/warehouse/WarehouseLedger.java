@@ -1,0 +1,177 @@
+package io.github.Ling.create_varied_vaults.vault.warehouse;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import io.github.Ling.create_varied_vaults.vault.inbound.InboundNetwork;
+import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.fluids.FluidStack;
+
+/**
+ * 仓库快照服务：事件失效 + 低频轮流审计。
+ *
+ * <p>正常规划读 {@link WarehouseLedgerSavedData}，不遍历真实槽位。这里每 10 tick 只审计一个站点，
+ * 有脏标记的站点优先；世界重启后所有已知站点都会先被标记为脏。
+ */
+public final class WarehouseLedger {
+
+    /** 每个维度每 10 tick 审计一个站点；100 个仓库轮流一圈约 50 秒。 */
+    public static final int AUDIT_INTERVAL_TICKS = 10;
+
+    private static final Map<ResourceKey<Level>, Integer> CURSORS = new HashMap<>();
+
+    private WarehouseLedger() {
+    }
+
+    public static WarehouseLedgerSavedData data(ServerLevel level) {
+        return WarehouseLedgerSavedData.get(level);
+    }
+
+    public static WarehouseSnapshot snapshot(ServerLevel level, UUID network, String address) {
+        if (network == null || address == null || address.isBlank()) {
+            return null;
+        }
+        return data(level).snapshot(network, address);
+    }
+
+    public static void markDirty(ServerLevel level, UUID network, String address) {
+        if (network == null || address == null || address.isBlank()) {
+            return;
+        }
+        data(level).markDirty(new WarehouseLedgerSavedData.LedgerKey(network, address));
+    }
+
+    /**
+     * 保险库内容变化时调用：只标记真正以这个方块为容器的站点，不动整个网络。
+     */
+    public static void markDirtyForVault(ServerLevel level, BlockPos changedPos) {
+        for (WarehouseStationBlockEntity station : InboundNetwork.allStations(level)) {
+            if (station.isRemoved() || station.frequency() == null || station.address().isBlank()) {
+                continue;
+            }
+            boolean matches = station.covers(changedPos);
+            if (matches) {
+                markDirty(level, station.frequency(), station.address());
+            }
+        }
+    }
+
+    public static int auditAll(ServerLevel level) {
+        int audited = 0;
+        for (WarehouseStationBlockEntity station : InboundNetwork.allStations(level)) {
+            if (auditStation(level, station)) {
+                audited++;
+            }
+        }
+        return audited;
+    }
+
+    public static boolean auditStation(ServerLevel level, WarehouseStationBlockEntity station) {
+        if (station.isRemoved() || station.frequency() == null || station.address().isBlank()) {
+            return false;
+        }
+        WarehouseLedgerSavedData store = data(level);
+        WarehouseLedgerSavedData.LedgerKey key =
+            new WarehouseLedgerSavedData.LedgerKey(station.frequency(), station.address());
+        WarehouseSnapshot previous = store.snapshot(key);
+
+        boolean present = station.target() != null;
+        WarehouseSnapshot.Builder builder = WarehouseSnapshot.builder();
+        if (present) {
+            for (ItemStack stack : station.stockContents()) {
+                builder.add(stack);
+            }
+            for (FluidStack fluid : station.fluidContents()) {
+                builder.add(fluid);
+            }
+        }
+
+        long now = level.getGameTime();
+        WarehouseSnapshot raw = builder.build(now, 0, present);
+        WarehouseSnapshot next;
+        if (previous == null) {
+            next = raw.withVersion(1, now, present);
+        } else if (!previous.sameContents(raw)) {
+            next = raw.withVersion(previous.version() + 1, now, present);
+        } else {
+            next = previous.refreshed(now, present);
+        }
+
+        store.put(key, next);
+        store.clearDirty(key);
+        return true;
+    }
+
+    /** 每个服务端 tick 检查一次节拍；每个维度最多审计一个站点。 */
+    public static void tick(MinecraftServer server) {
+        if (server.getTickCount() % AUDIT_INTERVAL_TICKS != 0) {
+            return;
+        }
+        for (ServerLevel level : server.getAllLevels()) {
+            auditOne(level);
+        }
+    }
+
+    private static void auditOne(ServerLevel level) {
+        List<WarehouseStationBlockEntity> stations = new ArrayList<>(InboundNetwork.allStations(level));
+        stations.removeIf(station -> station.isRemoved()
+            || station.frequency() == null || station.address().isBlank());
+        if (stations.isEmpty()) {
+            CURSORS.remove(level.dimension());
+            return;
+        }
+        stations.sort(Comparator
+            .comparing(WarehouseStationBlockEntity::address)
+            .thenComparing(station -> station.frequency().toString()));
+
+        WarehouseLedgerSavedData store = data(level);
+        int cursor = CURSORS.getOrDefault(level.dimension(), 0);
+        WarehouseStationBlockEntity chosen = null;
+        for (int i = 0; i < stations.size(); i++) {
+            WarehouseStationBlockEntity candidate = stations.get((cursor + i) % stations.size());
+            WarehouseLedgerSavedData.LedgerKey key =
+                new WarehouseLedgerSavedData.LedgerKey(candidate.frequency(), candidate.address());
+            if (store.isDirty(key)) {
+                chosen = candidate;
+                break;
+            }
+        }
+
+        if (chosen == null) {
+            chosen = stations.get(Math.floorMod(cursor, stations.size()));
+        }
+        auditStation(level, chosen);
+        CURSORS.put(level.dimension(), (cursor + 1) % stations.size());
+    }
+
+    public static List<Entry> entries(ServerLevel level) {
+        WarehouseLedgerSavedData store = data(level);
+        List<Entry> entries = new ArrayList<>();
+        for (Map.Entry<WarehouseLedgerSavedData.LedgerKey, WarehouseSnapshot> entry
+            : store.all().entrySet()) {
+            entries.add(new Entry(entry.getKey(), entry.getValue(),
+                store.isDirty(entry.getKey())));
+        }
+        entries.sort(Comparator.comparing(entry -> entry.key().address()));
+        return entries;
+    }
+
+    public static void clearCursors() {
+        CURSORS.clear();
+    }
+
+    public record Entry(WarehouseLedgerSavedData.LedgerKey key, WarehouseSnapshot snapshot,
+                        boolean dirty) {
+    }
+}

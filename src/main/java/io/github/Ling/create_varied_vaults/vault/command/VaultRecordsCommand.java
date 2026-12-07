@@ -28,6 +28,9 @@ import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.storage.VaultStorage;
 import io.github.Ling.create_varied_vaults.vault.storage.VaultStorages;
+import io.github.Ling.create_varied_vaults.vault.warehouse.ChainPackageIndex;
+import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseLedger;
+import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseSnapshot;
 
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -80,6 +83,15 @@ public final class VaultRecordsCommand {
                 .then(Commands.argument("pos", BlockPosArgument.blockPos())
                     .executes(ctx -> debugInbound(ctx.getSource(),
                         BlockPosArgument.getLoadedBlockPos(ctx, "pos")))))
+            .then(Commands.literal("warehouse")
+                .executes(ctx -> listWarehouses(ctx.getSource(), null))
+                .then(Commands.literal("audit")
+                    .executes(ctx -> auditWarehouses(ctx.getSource())))
+                .then(Commands.literal("packages")
+                    .executes(ctx -> listChainPackages(ctx.getSource())))
+                .then(Commands.argument("address", StringArgumentType.greedyString())
+                    .executes(ctx -> listWarehouses(ctx.getSource(),
+                        StringArgumentType.getString(ctx, "address")))))
             .then(Commands.literal("records")
                 .then(Commands.literal("list")
                     .executes(ctx -> list(ctx.getSource(), false, 0)))
@@ -136,6 +148,112 @@ public final class VaultRecordsCommand {
         }
         return 1;
     }
+
+    private static int listWarehouses(CommandSourceStack source, @javax.annotation.Nullable String address) {
+        ServerLevel level = source.getLevel();
+        List<WarehouseLedger.Entry> entries = WarehouseLedger.entries(level);
+        if (address != null && !address.isBlank()) {
+            entries.removeIf(entry -> !entry.key().address().equals(address));
+        }
+        if (entries.isEmpty()) {
+            source.sendFailure(Component.literal(address == null
+                ? "No warehouse snapshots in " + level.dimension().location()
+                : "No warehouse snapshot for '" + address + "' in " + level.dimension().location()));
+            return 0;
+        }
+
+        if (address != null && !address.isBlank()) {
+            WarehouseLedger.Entry entry = entries.get(0);
+            WarehouseSnapshot snapshot = entry.snapshot();
+            long age = Math.max(0, level.getGameTime() - snapshot.auditedAt());
+            source.sendSuccess(() -> Component.literal(String.format(
+                "warehouse %s network=%s present=%s items=%d types=%d fluids=%d fluidTypes=%d "
+                    + "version=%d age=%dt%s",
+                entry.key().address(), entry.key().shortNetwork(), snapshot.present(),
+                snapshot.totalItems(), snapshot.itemTypes(), snapshot.totalFluidAmount(),
+                snapshot.fluidTypes(), snapshot.version(), age,
+                entry.dirty() ? " DIRTY" : "")), false);
+
+            var items = new ArrayList<>(snapshot.items().entrySet());
+            items.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+            int shown = 0;
+            for (var item : items) {
+                if (shown++ >= 20) {
+                    source.sendSuccess(() -> Component.literal("  ..."), false);
+                    break;
+                }
+                source.sendSuccess(() -> Component.literal(String.format("  %s x%d",
+                    item.getKey().prototype().getHoverName().getString(), item.getValue())), false);
+            }
+            var fluids = new ArrayList<>(snapshot.fluids().entrySet());
+            fluids.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+            int fluidShown = 0;
+            for (var fluid : fluids) {
+                if (fluidShown++ >= 10) {
+                    source.sendSuccess(() -> Component.literal("  ..."), false);
+                    break;
+                }
+                source.sendSuccess(() -> Component.literal(String.format("  %s x%dmB",
+                    fluid.getKey().prototype().getHoverName().getString(), fluid.getValue())), false);
+            }
+            return 1;
+        }
+
+        int shown = 0;
+        int dirty = 0;
+        for (WarehouseLedger.Entry entry : entries) {
+            if (entry.dirty()) {
+                dirty++;
+            }
+            if (shown++ >= 40) {
+                continue;
+            }
+            WarehouseSnapshot snapshot = entry.snapshot();
+            long age = Math.max(0, level.getGameTime() - snapshot.auditedAt());
+            source.sendSuccess(() -> Component.literal(String.format(
+                "%-24s net=%s items=%d types=%d fluids=%d/%d v=%d age=%dt%s",
+                entry.key().address(), entry.key().shortNetwork(),
+                snapshot.totalItems(), snapshot.itemTypes(),
+                snapshot.totalFluidAmount(), snapshot.fluidTypes(),
+                snapshot.version(), age, entry.dirty() ? " DIRTY" : "")), false);
+        }
+        int total = entries.size();
+        int finalDirty = dirty;
+        int finalShown = Math.min(shown, total);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "%d/%d warehouse snapshot(s) in %s, %d dirty; chain packages=%d",
+            finalShown, total, level.dimension().location(), finalDirty,
+            ChainPackageIndex.packages(level).size())), false);
+        return total;
+    }
+
+    private static int auditWarehouses(CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        int audited = WarehouseLedger.auditAll(level);
+        source.sendSuccess(() -> Component.literal(
+            "Audited " + audited + " warehouse(s) in " + level.dimension().location()), true);
+        return audited;
+    }
+
+    private static int listChainPackages(CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        List<ChainPackageIndex.PackageInfo> packages = ChainPackageIndex.packages(level);
+        int shown = 0;
+        for (ChainPackageIndex.PackageInfo pack : packages) {
+            if (shown++ >= 30) {
+                break;
+            }
+            String address = pack.address().isBlank() ? "<no-address>" : pack.address();
+            source.sendSuccess(() -> Component.literal(String.format(
+                "chain package netId=%d address=%s at=%s",
+                pack.netId(), address, pack.conveyorPos().toShortString())), false);
+        }
+        source.sendSuccess(() -> Component.literal(
+            packages.size() + " chain package(s) currently loaded in "
+                + level.dimension().location()), false);
+        return packages.size();
+    }
+
 
     private static int list(CommandSourceStack source, boolean orphansOnly, int days) {
         ServerLevel level = source.getLevel();

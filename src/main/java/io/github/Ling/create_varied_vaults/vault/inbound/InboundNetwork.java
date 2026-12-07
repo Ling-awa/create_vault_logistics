@@ -83,6 +83,22 @@ public final class InboundNetwork {
         return stations == null ? List.of() : new ArrayList<>(stations.values());
     }
 
+    /** 当前维度所有已注册站点；库存审计/命令用。 */
+    public static List<WarehouseStationBlockEntity> allStations(Level level) {
+        if (level.isClientSide) {
+            return List.of();
+        }
+        Map<UUID, Map<String, WarehouseStationBlockEntity>> byFrequency = STATIONS.get(level.dimension());
+        if (byFrequency == null) {
+            return List.of();
+        }
+        List<WarehouseStationBlockEntity> result = new ArrayList<>();
+        for (Map<String, WarehouseStationBlockEntity> stations : byFrequency.values()) {
+            result.addAll(stations.values());
+        }
+        return result;
+    }
+
     public static WarehouseStationBlockEntity station(Level level, UUID frequency, String address) {
         if (level.isClientSide || frequency == null) {
             return null;

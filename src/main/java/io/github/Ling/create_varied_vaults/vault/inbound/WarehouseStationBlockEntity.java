@@ -11,6 +11,7 @@ import io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshot;
 import io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshots;
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 import io.github.Ling.create_varied_vaults.vault.client.WarehouseStationHighlightClient;
+import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseLedger;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -83,6 +84,10 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         setChanged();
         if (level != null) {
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+            if (level instanceof net.minecraft.server.level.ServerLevel serverLevel
+                && frequency != null && !address.isBlank()) {
+                WarehouseLedger.markDirty(serverLevel, frequency, address);
+            }
         }
         return true;
     }
@@ -117,6 +122,24 @@ public class WarehouseStationBlockEntity extends BlockEntity {
             return parts;
         }
         return target == null ? List.of() : List.of(target.getBlockPos());
+    }
+
+    /** 这个站点是否以给定方块为容器（含多方块的任意部件）。热路径不分配列表。 */
+    public boolean covers(BlockPos pos) {
+        if (targetPos().equals(pos)) {
+            return true;
+        }
+        BlockEntity target = target();
+        if (target instanceof VaultBlockEntity vault) {
+            VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
+                ? resolved : vault;
+            for (VaultBlockEntity part : controller.parts()) {
+                if (part.getBlockPos().equals(pos)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private IItemHandler targetHandler() {
@@ -281,6 +304,9 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         if (level != null && !level.isClientSide && !address.isBlank()) {
             if (!InboundNetwork.register(this)) {
                 CreateVariedVaults.LOGGER.warn("[inbound] duplicate station address '{}' at {}", address, worldPosition);
+            }
+            if (level instanceof net.minecraft.server.level.ServerLevel serverLevel && frequency != null) {
+                WarehouseLedger.markDirty(serverLevel, frequency, address);
             }
         }
     }

@@ -1,0 +1,294 @@
+# 仓库整理任务 / 库存模型开发规划
+
+> 目标：在不影响正常入库速度的前提下，让仓库管理员能够发起「同类归并、低数量进坚固库、过滤不符搬迁、高数量进黄铜库」等整理任务。
+>
+> 核心约束：
+>
+> 1. **整理包裹不得直接从源仓库进入目标仓库**。必须走 `源仓库 -> 中间仓库（staging） -> 检查站分拣 -> 目标仓库`。
+> 2. **正常入库优先**。整理任务只能使用剩余打包/Frogport 带宽，不能把正常入库饿死。
+> 3. **staging 地址由玩家手动填写并持久化**，不自动探测 Frogport。
+> 4. 服务端重启后，任务、在途、staging 内容、目标预留都不能凭空消失。
+> 5. 日常规划读缓存，不每次遍历真实库存；真实库存靠「事件失效 + 低频对账」修正。
+
+---
+
+## 1. 分层架构
+
+```text
+真实容器 / 锁链 / Frogport / PackageEntity
+        │  低频审计（每 10 tick 一个仓库，轮流）
+        ▼
+WarehouseSnapshot 持久缓存  ←── 事件脏标记（保险库内容变化、站点地址变化）
+        │
+        ├── WarehouseLedger（每个维度一份 SavedData）
+        └── WarehouseTaskSavedData（任务、批次、在途、预留）
+                    │
+                    ├── 规划器：只读「实际缓存 + 在途账本 - 预留」
+                    ├── 执行器：先写 intent，再抽源，再发 staging
+                    └── 检查站：正常入库优先，整理包裹限速
+```
+
+### 1.1 为什么不是“文件即真相”
+
+文件/账本只记录**我们已知的操作意图**，真实容器和锁链才是最终权威：
+
+- 玩家可以手动往仓库塞东西；
+- 其他模组/漏斗可以改容器；
+- 区块卸载时锁链包裹不可见；
+- 崩溃可能发生在“已扣库存、未发包裹”之间。
+
+所以采用：
+
+```text
+ProjectedStock = auditedActualStock + inTransitInbound - reservations
+```
+
+定时对账修正 `auditedActualStock`；账本只负责解释差异。
+
+---
+
+## 2. 数据模型
+
+### 2.1 Inventory snapshot（本轮已实现）
+
+```text
+WarehouseSnapshot
+  items: Map<ItemStackKey, long>         // 同 item + components 才合并
+  fluids: Map<FluidStackKey, long>
+  version: long                          // 内容变化时 +1
+  auditedAt: long                        // 游戏 tick
+  present: boolean                       // 站点目标是否仍然存在
+```
+
+`WarehouseLedgerSavedData` 按 `(networkFrequency, address)` 保存快照。
+
+### 2.2 任务账本（后续阶段）
+
+```text
+WarehouseTask
+  taskId, type, createdAt, state
+  stagingAddress
+  policies / parameters
+  selected source addresses
+  selected target addresses
+
+TransferRecord
+  transferId, taskId
+  sourceAddress, stagingAddress, targetAddress
+  resourceType, resourceKey, amount
+  packageCount, packageIds
+  state: PLANNED | PACKED | TO_STAGING | IN_STAGING | TO_TARGET | DELIVERED | FAILED | ORPHAN
+  createdAt, sentAt, expiresAt
+
+Batch
+  batchId, targetAddress, resourceKey
+  plannedAmount, packedAmount
+  packageLimit, flushAt
+```
+
+### 2.3 包裹清单组件（后续阶段）
+
+每个由我们生成的包裹写入：
+
+```text
+create_varied_vaults:transfer_id
+create_varied_vaults:task_id
+create_varied_vaults:package_sequence
+```
+
+这样锁链/漏斗/玩家搬运后仍能认领包裹；无法识别的包裹进入 `ORPHAN`，只告警，不自动销毁。
+
+---
+
+## 3. 分阶段实施
+
+### P1 库存快照模型（本轮已完成）
+
+- 新增 `WarehouseSnapshot`：物品/流体的类型-数量聚合。
+- 新增 `WarehouseLedgerSavedData`：按维度持久化，每个 `(frequency,address)` 一份。
+- 数量用 `long`，避免黄铜库/大量堆叠溢出。
+- 物品按 `ItemStack.isSameItemSameComponents` 合并，不同 NBT 视为不同物品。
+
+验收：
+
+- 同物品不同数量合并；
+- 同物品不同组件分开；
+- NBT 存读后数量、类型、版本不丢。
+
+### P2 事件失效 + 低频对账（本轮已完成）
+
+- 保险库内容变化时标记对应站点快照为脏。
+- 站点地址变化/加载时标记为脏。
+- `ServerTickEvent` 每 10 tick 审计一个站点；脏站点优先，其余轮流。
+- 读取 `stockContents()` 和 `fluidContents()`，更新版本号。
+- 区块/世界停止时清理运行时索引。
+- 新增 `/variedvaults warehouse`、`audit` 命令用于观察。
+
+验收：
+
+- 往保险库塞东西后，下一次审计能看到数量变化；
+- 没有变化时不递增 version；
+- 服务端重启后，账本仍在，且所有记录重新标记为待审计。
+
+### P3 锁链包裹索引（本轮已完成基础索引）
+
+- Mixin 在 `ChainConveyorBlockEntity.initialize` 注册，`invalidate` 注销。
+- 扫描 `getLoopingPackages()` + `getTravellingPackages()`，按 `netId` 去重。
+- 只统计已加载锁链；未加载的包裹不会被误判为丢失。
+- `/variedvaults warehouse packages` 查看当前已加载锁链包裹。
+
+后续：
+
+- 将包裹中的 `transfer_id` 与账本关联；
+- 对未加载区间保留在途记录，等待重新出现；
+- 超时/目的地不存在的包裹进入 `ORPHAN`。
+
+### P4 staging 地址（下一步）
+
+- 在仓库管理员/检查站配置中增加一个文本输入框。
+- 手动输入 staging 仓库地址，写入 block entity NBT。
+- 校验：地址存在、不是源仓库、不是目标仓库、不能为空。
+- 显示在管理员 UI 和 `/variedvaults warehouse` 输出。
+- 没有配置 staging 时，拒绝创建整理任务。
+
+验收：
+
+- 输入地址后重进世界仍存在；
+- 非法地址不保存；
+- 任务规划前必须能读到 staging 地址。
+
+### P5 整理任务 UI 与任务对象
+
+- 潜行右键仓库管理员打开任务 UI，与检查站的排序配置分开。
+- 任务类型：
+  - 同类归并；
+  - 低数量/不可堆叠 -> 坚固库；
+  - 过滤不符 -> 其他库；
+  - 高数量 -> 黄铜库；
+  - 后续扩展。
+- 任务参数先做保守版本：范围、目标仓库类型、数量阈值、预算。
+- 任务持久化到 `WarehouseTaskSavedData`。
+
+### P6 规划器
+
+只读 `WarehouseSnapshot + TransferRecord + Reservation`：
+
+1. 枚举候选资源（类型/数量/NBT）。
+2. 按任务策略选源仓库和目标仓库。
+3. 排除：
+   - staging 自身；
+   - 未 READY 的站点；
+   - 目标容量不足；
+   - 已有冲突预留；
+   - 资源在途重复计算。
+4. 生成 `MovePlan`，按 `目标地址 + 资源 key` 分批。
+5. 规划器**不抽物品**。
+
+### P7 执行器与批次
+
+- 先写 `TransferRecord(PLANNED)`，再抽取源库存。
+- 抽取成功 -> `PACKED`，再交给 SendPort/Frogport。
+- 发送到 staging -> `TO_STAGING`。
+- staging 检查站识别到 `transfer_id` -> `IN_STAGING`，进入正常分拣队列。
+- 目标仓库到达 -> `DELIVERED`，释放在途和预留。
+- 失败/超时 -> `FAILED`，按记录回滚或告警。
+
+打包规则：
+
+- 同目标 + 同资源合批；
+- 同目标不同物品可共用一个 9 格包裹；
+- 流体一包一种，最多 10B；
+- 达到满包、超时、staging 空闲、紧急补货时 flush。
+
+### P8 正常入库优先
+
+- 检查站维护两个队列：`NORMAL_INBOUND`、`REBALANCE`。
+- 每个 tick/每次调度先处理正常入库。
+- 整理包裹使用独立预算：
+  - 每 tick 最大整理包数；
+  - 每仓库在途上限；
+  - staging 占用上限；
+  - 正常入库等待时整理暂停。
+- 预算写进配置，不用硬编码。
+
+### P9 恢复与对账
+
+启动后：
+
+1. 读取 `WarehouseTaskSavedData`。
+2. 所有 `WarehouseSnapshot` 标记为待审计。
+3. `TO_STAGING`/`TO_TARGET` 记录等待包裹重新出现。
+4. 扫描：
+   - 仓库库存；
+   - SendPort 队列/heldBox；
+   - Frogport；
+   - PackageEntity；
+   - 已加载锁链包裹。
+5. 数量对不上时：
+   - 先修缓存；
+   - 再修任务/在途；
+   - 无法解释的进入 `ORPHAN` 并记录。
+
+---
+
+## 4. 性能预算（硬约束）
+
+- 不允许每 tick 扫描所有仓库。
+- 不允许每次 UI 刷新都扫描所有锁链。
+- 审计：每 10 tick 最多一个站点/维度；脏站点优先。
+- 锁链：只遍历已加载的已注册链式传送带；`netId` 去重。
+- 单次审计的槽位遍历是 O(该仓库槽位)，不是 O(世界)。
+- 大仓库/黄铜库优先用类型表，不把每种物品展开成百万个 `ItemStack`。
+- 包裹/在途记录只保留活跃项；`DELIVERED` 定期清理。
+
+---
+
+## 5. 命令与可观测性
+
+本轮：
+
+```text
+/variedvaults warehouse                 列出当前维度账本快照
+/variedvaults warehouse audit           强制审计当前维度所有站点
+/variedvaults warehouse packages        列出已加载锁链包裹
+/variedvaults warehouse <address>       查看单个仓库快照明细
+```
+
+后续：
+
+```text
+/variedvaults warehouse staging <address>   设置当前管理员的 staging
+/variedvaults warehouse tasks                列出任务/在途
+/variedvaults warehouse reconcile            手动触发一次全量对账
+```
+
+---
+
+## 6. 当前实现边界（本轮）
+
+- 已完成快照、持久化、脏标记、轮流审计、锁链索引、调试命令。
+- **还没有**接入整理任务 UI、staging 输入框、任务账本、在途记录、批次执行。
+- 现有 Stock Keeper/检查站仍使用实时库存做实际发货；快照目前用于观察和后续规划基础。
+- 下一步先做 staging 地址和 `WarehouseTaskSavedData`，再做任务 UI。
+
+---
+
+## 7. 测试清单
+
+本轮：
+
+- [x] 同物品合并；
+- [x] 不同组件分开；
+- [x] 快照 NBT 往返；
+- [x] version 语义（无变化不递增）；
+- [x] 构建；
+- [x] 服务端自检。
+
+后续：
+
+- [ ] 重启后快照/任务/在途仍在；
+- [ ] staging 地址重启后仍在；
+- [ ] 正常入库期间整理任务不抢占；
+- [ ] 包裹在 staging 被检查站分拣到目标；
+- [ ] 目标满/过滤变化时任务失败可回滚；
+- [ ] 锁链卸载再加载后不重复计数、不丢失。
