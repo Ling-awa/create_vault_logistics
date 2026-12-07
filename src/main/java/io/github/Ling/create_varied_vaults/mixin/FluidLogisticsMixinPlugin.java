@@ -22,16 +22,9 @@ public final class FluidLogisticsMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (!mixinClassName.contains("FluidPackageResourcesMixin")) {
-            return true;
-        }
-        try {
-            Class.forName("com.yision.fluidlogistics.api.packager.PackageResources", false,
-                FluidLogisticsMixinPlugin.class.getClassLoader());
-            return true;
-        } catch (ClassNotFoundException ignored) {
-            return false;
-        }
+        // The fluid mixin is marked @Pseudo; it is simply ignored when the
+        // optional mod's class is absent.
+        return true;
     }
 
     @Override

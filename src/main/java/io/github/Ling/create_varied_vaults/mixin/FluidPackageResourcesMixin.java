@@ -3,11 +3,11 @@ package io.github.Ling.create_varied_vaults.mixin;
 import java.util.Optional;
 
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import com.yision.fluidlogistics.api.packager.PackageResources;
 
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseRef;
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
@@ -15,7 +15,8 @@ import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 import net.minecraft.world.item.ItemStack;
 
 /** Keep the warehouse marker when Fluid Logistics canonicalizes a fluid key. */
-@Mixin(PackageResources.class)
+@Pseudo
+@Mixin(targets = "com.yision.fluidlogistics.api.packager.PackageResources")
 public class FluidPackageResourcesMixin {
 
     @Inject(method = "normalizeKey", at = @At("RETURN"), cancellable = true)

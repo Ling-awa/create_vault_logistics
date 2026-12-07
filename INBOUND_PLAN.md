@@ -764,3 +764,11 @@ record SendJob(
 - 出库：每个仓库地址的 fluid key 通过该仓库的 Fluid Packager 发送。
 - 增加 Fluid Logistics `PackageResources.normalizeKey` mixin，保留 `warehouse_ref`/unsellable，修复流体分类和下单。
 - 流体 key 仍是 Fluid Logistics 的虚拟物品，分类、合并、数量显示复用物品路径。
+
+
+### P16 流体分类/下单修复
+
+- Fluid Logistics 的 `InventorySummaryMixin` 会调用 `PackageResources.normalizeKey`，丢掉 `warehouse_ref`；
+- 新增带 `@Pseudo` 的 `FluidPackageResourcesMixin`，在 normalizeKey 返回后重新附加 warehouse_ref/unsellable；
+- @Pseudo 使 Fluid Logistics 缺席时自动跳过，不影响其他 mixin；
+- 流体下单仍从对应仓库 Fluid Packager 出库。
