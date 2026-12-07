@@ -13,6 +13,7 @@ import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseRef;
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.component.DataComponents;
 
 /** Keep the warehouse marker when Fluid Logistics canonicalizes a fluid key. */
 @Pseudo
@@ -34,6 +35,9 @@ public class FluidPackageResourcesMixin {
         normalized.set(AllVaults.WAREHOUSE_REF.get(), address);
         if (WarehouseRef.isUnsellable(input)) {
             normalized.set(AllVaults.WAREHOUSE_UNSELLABLE.get(), true);
+            if (input.has(DataComponents.LORE)) {
+                normalized.set(DataComponents.LORE, input.get(DataComponents.LORE));
+            }
         }
         cir.setReturnValue(Optional.of(normalized));
     }
