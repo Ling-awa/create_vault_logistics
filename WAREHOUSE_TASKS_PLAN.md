@@ -274,6 +274,7 @@ create_varied_vaults:package_sequence
 - 已完成快照、持久化、脏标记、轮流审计、锁链索引、调试命令。
 - 已完成 staging 地址输入框、网络校验、NBT 持久化和调试输出。
 - 已完成「检查站排序阈值」与「仓储管理员整理任务」两个潜行右键 GUI 的分离。
+- 已删除旧 `warehouse_manager` 方块/物品/菜单/网络包；仓储管理员现在指检查站旁的烈焰人/坐骑 keeper。
 - **还没有**接入任务账本、在途记录、批次执行、整理任务规划器/执行器。
 - 现有 Stock Keeper/检查站仍使用实时库存做实际发货；快照目前用于观察和后续规划基础。
 - 下一步做 `WarehouseTaskSavedData` 和任务类型 UI。

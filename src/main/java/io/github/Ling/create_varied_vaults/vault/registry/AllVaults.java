@@ -21,10 +21,6 @@ import io.github.Ling.create_varied_vaults.vault.inbound.SortingConfigMenu;
 import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlock;
 import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlockItem;
-import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseManagerBlock;
-import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseManagerBlockEntity;
-import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseManagerBlockItem;
-import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseManagerMenu;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlock;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockItem;
@@ -79,10 +75,6 @@ public final class AllVaults {
         MENUS.register("inbound_checkpoint", () -> IMenuTypeExtension.create(
             (id, inventory, data) -> new InboundCheckpointMenu(
                 AllVaults.INBOUND_CHECKPOINT_MENU.get(), id, inventory, data)));
-    public static final DeferredHolder<MenuType<?>, MenuType<WarehouseManagerMenu>> WAREHOUSE_MANAGER_MENU =
-        MENUS.register("warehouse_manager", () -> IMenuTypeExtension.create(
-            (id, inventory, data) -> new WarehouseManagerMenu(
-                AllVaults.WAREHOUSE_MANAGER_MENU.get(), id, inventory, data)));
     public static final DeferredHolder<MenuType<?>, MenuType<WarehouseTaskMenu>> WAREHOUSE_TASK_MENU =
         MENUS.register("warehouse_task", () -> IMenuTypeExtension.create(
             (id, inventory, data) -> new WarehouseTaskMenu(
@@ -116,17 +108,6 @@ public final class AllVaults {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<InboundCheckpointBlockEntity>>
         INBOUND_CHECKPOINT_BE = BLOCK_ENTITY_TYPES.register("inbound_checkpoint",
             () -> BlockEntityType.Builder.of(InboundCheckpointBlockEntity::new, INBOUND_CHECKPOINT.get())
-                .build(null));
-
-    public static final DeferredBlock<WarehouseManagerBlock> WAREHOUSE_MANAGER = BLOCKS.register(
-        "warehouse_manager", () -> new WarehouseManagerBlock(
-            BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL).noOcclusion()));
-    public static final DeferredItem<BlockItem> WAREHOUSE_MANAGER_ITEM = ITEMS.register(
-        "warehouse_manager", () -> new WarehouseManagerBlockItem(
-            WAREHOUSE_MANAGER.get(), new Item.Properties()));
-    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<WarehouseManagerBlockEntity>>
-        WAREHOUSE_MANAGER_BE = BLOCK_ENTITY_TYPES.register("warehouse_manager",
-            () -> BlockEntityType.Builder.of(WarehouseManagerBlockEntity::new, WAREHOUSE_MANAGER.get())
                 .build(null));
 
     public static final DeferredBlock<SendPortBlock> SEND_PORT = BLOCKS.register(
