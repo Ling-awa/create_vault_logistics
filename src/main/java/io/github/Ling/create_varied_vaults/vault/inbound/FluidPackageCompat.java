@@ -1,0 +1,52 @@
+package io.github.Ling.create_varied_vaults.vault.inbound;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import com.yision.fluidlogistics.api.packager.PackageInspection;
+import com.yision.fluidlogistics.api.packager.PackageResource;
+import com.yision.fluidlogistics.api.packager.PackageResources;
+import com.yision.fluidlogistics.content.logistics.fluidPackage.FluidPackageResourceType;
+
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.fluids.FluidStack;
+
+/** Optional Create: Fluid Logistics bridge. Only loaded when that mod is present. */
+public final class FluidPackageCompat {
+
+    private FluidPackageCompat() {
+    }
+
+    public static boolean available() {
+        return net.neoforged.fml.ModList.get().isLoaded("fluidlogistics");
+    }
+
+    public static List<FluidStack> contents(ItemStack packageStack) {
+        if (!available() || packageStack.isEmpty()) {
+            return List.of();
+        }
+        try {
+            PackageInspection inspection = PackageResources.inspectPackage(packageStack);
+            if (!inspection.hasResources() || inspection.hasOrdinaryItems()) {
+                return List.of();
+            }
+            List<FluidStack> fluids = new ArrayList<>();
+            for (PackageResource resource : inspection.resources()) {
+                FluidStack fluid = FluidPackageResourceType.getFluid(resource.key());
+                if (fluid.isEmpty() || resource.amount() <= 0) {
+                    continue;
+                }
+                fluid = fluid.copy();
+                fluid.setAmount(resource.amount());
+                fluids.add(fluid);
+            }
+            return List.copyOf(fluids);
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    public static boolean isFluidPackage(ItemStack packageStack) {
+        return !contents(packageStack).isEmpty();
+    }
+}

@@ -23,6 +23,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
 /**
  * 浠撳簱绔欑偣鏂瑰潡瀹炰綋锛氭壘鍒颁竴涓浉閭诲鍣?淇濋櫓搴擄紝鎻愪緵鍦板潃銆佸唴瀹瑰拰瀹归噺蹇収銆? *
@@ -126,6 +127,17 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, target, side);
         return handler != null ? handler
             : level.getCapability(Capabilities.ItemHandler.BLOCK, target, null);
+    }
+
+    public IFluidHandler targetFluidHandler() {
+        if (level == null) {
+            return null;
+        }
+        BlockPos target = targetPos();
+        Direction side = WarehouseStationBlock.connectedDirection(getBlockState());
+        IFluidHandler handler = level.getCapability(Capabilities.FluidHandler.BLOCK, target, side);
+        return handler != null ? handler
+            : level.getCapability(Capabilities.FluidHandler.BLOCK, target, null);
     }
 
     public CapacitySnapshot capacitySnapshot() {

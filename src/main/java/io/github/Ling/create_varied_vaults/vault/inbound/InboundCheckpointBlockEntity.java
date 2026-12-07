@@ -34,6 +34,9 @@ import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.wrapper.InvWrapper;
 import net.neoforged.neoforge.items.ItemStackHandler;
+import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 
 import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.packager.IdentifiedInventory;
@@ -211,10 +214,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private InputSnapshot readInput() {
         List<ItemStack> packages = new ArrayList<>();
         List<ItemStack> loose = new ArrayList<>();
+        List<ItemStack> fluidPackages = new ArrayList<>();
         List<ItemStack> incoming = new ArrayList<>();
         IItemHandler handler = inputHandler();
         if (handler == null) {
-            return new InputSnapshot(List.copyOf(packages), List.copyOf(loose), List.copyOf(incoming));
+            return new InputSnapshot(List.copyOf(packages), List.copyOf(loose),
+                List.copyOf(fluidPackages), List.copyOf(incoming));
         }
         for (int slot = 0; slot < handler.getSlots(); slot++) {
             ItemStack stack = handler.getStackInSlot(slot);
@@ -223,6 +228,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
             if (PackageItem.isPackage(stack)) {
                 packages.add(stack);
+                if (!FluidPackageCompat.contents(stack).isEmpty()) {
+                    fluidPackages.add(stack);
+                    continue;
+                }
                 ItemStackHandler contents = PackageItem.getContents(stack);
                 for (int contentSlot = 0; contentSlot < contents.getSlots(); contentSlot++) {
                     ItemStack item = contents.getStackInSlot(contentSlot);
@@ -235,11 +244,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 incoming.add(stack.copy());
             }
         }
-        return new InputSnapshot(List.copyOf(packages), List.copyOf(loose), List.copyOf(incoming));
+        return new InputSnapshot(List.copyOf(packages), List.copyOf(loose),
+            List.copyOf(fluidPackages), List.copyOf(incoming));
     }
 
     private record InputSnapshot(List<ItemStack> packages, List<ItemStack> loose,
-                                 List<ItemStack> incoming) {
+                                 List<ItemStack> fluidPackages, List<ItemStack> incoming) {
     }
 
     private List<ItemStack> readPackages(IItemHandler handler) {
@@ -258,7 +268,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
     private int countGroups(InputSnapshot input) {
         // A loose stack occupies one "package" and counts as one group by itself.
-        int groups = input.loose().size();
+        int groups = input.loose().size() + input.fluidPackages().size();
         List<ItemStack> totals = new ArrayList<>();
         for (ItemStack box : input.packages()) {
             ItemStackHandler contents = PackageItem.getContents(box);
@@ -319,7 +329,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
         InputSnapshot input = readInput();
         long now = level.getGameTime();
-        if (input.incoming().isEmpty()) {
+        if (input.incoming().isEmpty() && input.fluidPackages().isEmpty()) {
             arrivalStart = 0;
             return;
         }
@@ -366,15 +376,85 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
     }
 
+    private boolean dispatchFluidPackages() {
+        if (level == null || level.isClientSide || frequency == null) {
+            return false;
+        }
+        IItemHandler transit = inputHandler();
+        if (transit == null) {
+            return false;
+        }
+        boolean any = false;
+        int slot = 0;
+        while (slot < transit.getSlots()) {
+            ItemStack box = transit.getStackInSlot(slot);
+            if (box.isEmpty() || !PackageItem.isPackage(box)) {
+                slot++;
+                continue;
+            }
+            List<FluidStack> fluids = FluidPackageCompat.contents(box);
+            if (fluids.isEmpty()) {
+                slot++;
+                continue;
+            }
+            List<FluidPlacement> placements = new ArrayList<>();
+            boolean fits = true;
+            for (FluidStack fluid : fluids) {
+                FluidPlacement placement = findFluidPlacement(fluid);
+                if (placement == null) {
+                    fits = false;
+                    break;
+                }
+                placements.add(placement);
+            }
+            if (!fits) {
+                slot++;
+                continue;
+            }
+            for (FluidPlacement placement : placements) {
+                placement.handler().fill(placement.fluid().copy(), FluidAction.EXECUTE);
+            }
+            if (!transit.extractItem(slot, 1, false).isEmpty()) {
+                any = true;
+                // Slot contents shifted; do not increment.
+            } else {
+                slot++;
+            }
+        }
+        return any;
+    }
+
+    private record FluidPlacement(IFluidHandler handler, FluidStack fluid) {
+    }
+
+    private FluidPlacement findFluidPlacement(FluidStack fluid) {
+        for (String address : addresses()) {
+            WarehouseStationBlockEntity station = InboundNetwork.station(level, frequency, address);
+            if (station == null) {
+                continue;
+            }
+            IFluidHandler handler = station.targetFluidHandler();
+            if (handler == null) {
+                continue;
+            }
+            int accepted = handler.fill(fluid.copy(), FluidAction.SIMULATE);
+            if (accepted >= fluid.getAmount()) {
+                return new FluidPlacement(handler, fluid);
+            }
+        }
+        return null;
+    }
+
     /**
      * P3 鏈€灏忓彂璐э細鍙湁鍦ㄦ墍鏈夌墿鍝侀兘鑳藉垎閰嶃€佷笖鎵€鏈夊彂閫佺鍙ｉ兘鏈夌┖浣嶆椂鎵嶆墽琛屻€?     * 鐪熸鐨勫閲忛鐣?骞惰璋冨害鐣欑粰 P4銆?     */
     public boolean dispatch(Player player) {
         if (level == null || level.isClientSide) {
             return false;
         }
+        boolean fluidSent = dispatchFluidPackages();
         ShipmentPlan plan = buildPlan(player);
         if (plan == null) {
-            return false;
+            return fluidSent;
         }
         if (!plan.unassigned().isEmpty()) {
             message(player, Component.translatable(

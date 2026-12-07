@@ -146,6 +146,10 @@ dependencies {
     compileOnly("maven.modrinth:sable:2.0.6+mc1.21.1") { transitive = false }
     compileOnly(files("libs/sable-companion-common-1.21.1-1.6.0.jar"))
 
+    // Create: Fluid Logistics (optional). Keep optional at runtime: only classes in
+    // FluidPackageCompat are loaded when the "fluidlogistics" mod is present.
+    compileOnly(files("libs/fluidlogistics-1.3.3-mc1.21.1.jar"))
+
     // Dev runtime only: runClient/runServer must have Create present, because neoforge.mods.toml
     // declares it as required and FML refuses to load this mod without it.
     runtimeOnly("com.simibubi.create:create-1.21.1:${create_version}") { transitive = false }

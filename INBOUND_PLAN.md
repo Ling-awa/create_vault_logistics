@@ -730,3 +730,19 @@ record SendJob(
 - 包裹内容仍按总数量 ceil(total/maxStack) 聚合计算组数；
 - 自动整理包裹数 = 实际包裹数 + 散装堆数；
 - 这修复了只放散装物品时包裹数下限永远不满足、导致不触发的问题。
+
+
+### P13 可选 Create: Fluid Logistics
+
+- 编译期依赖：`libs/fluidlogistics-1.3.3-mc1.21.1.jar`（compileOnly）。
+- `FluidPackageCompat` 在 `fluidlogistics` 存在时读取流体包裹资源；
+  - 纯流体包：`PackageResources.inspectPackage` resources 非空、ordinaryItems 为空。
+- 自动整理指标：
+  - 流体包裹计入包裹数；
+  - 每个流体包裹计 1 组。
+- `dispatch` 先处理流体包裹：
+  - 按检查站地址顺序找有 `IFluidHandler` 的仓库站点；
+  - 模拟容量足够后直接 `fill`；
+  - 成功才提取源包裹。
+- 目的地支持铜保险库/流体储罐等带流体能力的容器；不需要发送端口。
+- 无 fluidlogistics 时通过 ModList 判断，API 类不会加载。
