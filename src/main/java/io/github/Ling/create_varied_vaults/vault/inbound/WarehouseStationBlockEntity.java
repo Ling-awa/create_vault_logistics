@@ -24,6 +24,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.fluids.FluidStack;
 
 /**
  * 浠撳簱绔欑偣鏂瑰潡瀹炰綋锛氭壘鍒颁竴涓浉閭诲鍣?淇濋櫓搴擄紝鎻愪緵鍦板潃銆佸唴瀹瑰拰瀹归噺蹇収銆? *
@@ -211,6 +212,33 @@ public class WarehouseStationBlockEntity extends BlockEntity {
                 out.add(stack.copyWithCount(1));
             }
         }
+    }
+
+    public List<FluidStack> fluidContents() {
+        IFluidHandler handler = targetFluidHandler();
+        List<FluidStack> result = new ArrayList<>();
+        if (handler == null) {
+            return result;
+        }
+        for (int tank = 0; tank < handler.getTanks(); tank++) {
+            FluidStack fluid = handler.getFluidInTank(tank);
+            if (fluid.isEmpty()) {
+                continue;
+            }
+            FluidStack found = null;
+            for (FluidStack existing : result) {
+                if (FluidStack.isSameFluidSameComponents(existing, fluid)) {
+                    found = existing;
+                    break;
+                }
+            }
+            if (found == null) {
+                result.add(fluid.copy());
+            } else {
+                found.grow(fluid.getAmount());
+            }
+        }
+        return result;
     }
 
     public WarehouseAdvertisement advertisement() {

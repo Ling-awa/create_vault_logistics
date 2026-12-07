@@ -746,3 +746,12 @@ record SendJob(
   - 成功才提取源包裹。
 - 目的地支持铜保险库/流体储罐等带流体能力的容器；不需要发送端口。
 - 无 fluidlogistics 时通过 ModList 判断，API 类不会加载。
+
+
+### P14 流体按仓库显示/出库
+
+- 每个 READY 仓库的流体库存生成 fluid key，带 warehouse_ref 加入 StockKeeper summary；
+- 分类、库存数量、仓库分离沿用物品路径；
+- 没有流体 ResourcePackager 的仓库，流体条目标记 unsellable；
+- 流体订单从对应仓库的 FluidPackager 出库，使用 ResourcePackagers.attemptToSend；
+- 目的地仍是原 StockKeeper 地址，不经过检查站直接插入。

@@ -6,6 +6,9 @@ import java.util.List;
 import com.yision.fluidlogistics.api.packager.PackageInspection;
 import com.yision.fluidlogistics.api.packager.PackageResource;
 import com.yision.fluidlogistics.api.packager.PackageResources;
+import com.yision.fluidlogistics.api.packager.ResourcePackagers;
+import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
+import com.simibubi.create.content.logistics.packager.PackagingRequest;
 import com.yision.fluidlogistics.content.logistics.fluidPackage.FluidPackageResourceType;
 
 import net.minecraft.world.item.ItemStack;
@@ -43,6 +46,55 @@ public final class FluidPackageCompat {
             return List.copyOf(fluids);
         } catch (RuntimeException ignored) {
             return List.of();
+        }
+    }
+
+    public static ItemStack key(FluidStack fluid) {
+        return available() && !fluid.isEmpty()
+            ? FluidPackageResourceType.createFluidKey(fluid)
+            : ItemStack.EMPTY;
+    }
+
+    public static boolean isFluidKey(ItemStack stack) {
+        if (!available() || stack.isEmpty()) {
+            return false;
+        }
+        try {
+            return PackageResources.findType(stack)
+                .map(type -> type.id().equals(FluidPackageResourceType.fluid().id()))
+                .orElse(false);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    public static boolean supports(PackagerBlockEntity packager, ItemStack key) {
+        if (!available()) {
+            return false;
+        }
+        try {
+            return ResourcePackagers.of(packager)
+                .map(resourcePackager -> ResourcePackagers.supports(
+                    resourcePackager, FluidPackageResourceType.fluid(), key))
+                .orElse(false);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    public static boolean send(PackagerBlockEntity packager, List<PackagingRequest> requests) {
+        if (!available()) {
+            return false;
+        }
+        try {
+            var resourcePackager = ResourcePackagers.of(packager).orElse(null);
+            if (resourcePackager == null) {
+                return false;
+            }
+            ResourcePackagers.attemptToSend(resourcePackager, requests);
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
         }
     }
 
