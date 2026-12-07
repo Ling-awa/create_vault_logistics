@@ -5,6 +5,5 @@ public enum WarehouseBindingStatus {
     NO_STATION,
     NO_PACKAGER,
     PACKAGER_OFFLINE,
-    WRONG_NETWORK,
-    NO_FROGPORT
+    WRONG_NETWORK
 }

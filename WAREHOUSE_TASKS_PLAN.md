@@ -5,8 +5,8 @@
 > 核心约束：
 >
 > 1. **整理包裹不得直接从源仓库进入目标仓库**。必须走 `源仓库 -> 中间仓库（staging） -> 检查站分拣 -> 目标仓库`。
-> 2. **正常入库优先**。整理任务只能使用剩余打包/Frogport 带宽，不能把正常入库饿死。
-> 3. **staging 地址由玩家手动填写并持久化**，不自动探测 Frogport。
+> 2. **正常入库优先**。整理任务只能使用剩余打包/包裹端口带宽，不能把正常入库饿死。
+> 3. **staging 地址由玩家手动填写并持久化**，不自动探测包裹端口。
 > 4. 服务端重启后，任务、在途、staging 内容、目标预留都不能凭空消失。
 > 5. 日常规划读缓存，不每次遍历真实库存；真实库存靠「事件失效 + 低频对账」修正。
 
@@ -15,7 +15,7 @@
 ## 1. 分层架构
 
 ```text
-真实容器 / 锁链 / Frogport / PackageEntity
+真实容器 / 锁链 / 包裹端口 / PackageEntity
         │  低频审计（每 10 tick 一个仓库，轮流）
         ▼
 WarehouseSnapshot 持久缓存  ←── 事件脏标记（保险库内容变化、站点地址变化）
@@ -192,7 +192,7 @@ create_varied_vaults:package_sequence
 ### P7 执行器与批次
 
 - 先写 `TransferRecord(PLANNED)`，再抽取源库存。
-- 抽取成功 -> `PACKED`，再交给 SendPort/Frogport。
+- 抽取成功 -> `PACKED`，再交给 SendPort/包裹端口。
 - 发送到 staging -> `TO_STAGING`。
 - staging 检查站识别到 `transfer_id` -> `IN_STAGING`，进入正常分拣队列。
 - 目标仓库到达 -> `DELIVERED`，释放在途和预留。
@@ -226,7 +226,7 @@ create_varied_vaults:package_sequence
 4. 扫描：
    - 仓库库存；
    - SendPort 队列/heldBox；
-   - Frogport；
+   - 包裹端口；
    - PackageEntity；
    - 已加载锁链包裹。
 5. 数量对不上时：
@@ -275,6 +275,7 @@ create_varied_vaults:package_sequence
 - 已完成 staging 地址输入框、网络校验、NBT 持久化和调试输出。
 - 已完成「检查站排序阈值」与「仓储管理员整理任务」两个潜行右键 GUI 的分离。
 - 已删除旧 `warehouse_manager` 方块/物品/菜单/网络包；仓储管理员现在指检查站旁的烈焰人/坐骑 keeper。
+- 仓库绑定状态只要求同网络 Packager，不检查 Frogport、锁链或任何特定包裹运输方式；删除 `NO_FROGPORT` 状态。
 - **还没有**接入任务账本、在途记录、批次执行、整理任务规划器/执行器。
 - 现有 Stock Keeper/检查站仍使用实时库存做实际发货；快照目前用于观察和后续规划基础。
 - 下一步做 `WarehouseTaskSavedData` 和任务类型 UI。

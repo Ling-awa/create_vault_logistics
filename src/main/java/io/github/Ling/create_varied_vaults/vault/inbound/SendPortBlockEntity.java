@@ -19,7 +19,7 @@ import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 /**
  * 入库发送端口：继承 Create 的 PackagerBlockEntity，拥有同样的托盘/手臂动画、
  * 打包音效和 heldBox 输出。检查站把 job 放进 queuedExitingPackages，动画结束后
- * 包裹才会出现在 heldBox，Frogport 才能抽取，玩家才能右键取走。
+ * 包裹才会出现在 heldBox，随后可由任意包裹接收端或玩家取走。
  */
 public class SendPortBlockEntity extends PackagerBlockEntity {
 
@@ -64,7 +64,7 @@ public class SendPortBlockEntity extends PackagerBlockEntity {
 
     /**
      * 检查站 job 入口：只负责把“待打包包裹”放进队列；动画由父类 tick 驱动，
-     * 动画结束后 heldBox 才会出现，Frogport/玩家才能取走。
+     * 动画结束后 heldBox 才会出现，随后可由任意包裹接收端/玩家取走。
      */
     public boolean enqueue(String address, List<ItemStack> contents) {
         if (address == null || address.isBlank() || contents.isEmpty() || !hasRoom()) {

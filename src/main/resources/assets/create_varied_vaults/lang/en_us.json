@@ -21,7 +21,6 @@
   "block.create_varied_vaults.netherite_sturdy_vault": "Netherite-Framed Sturdy Vault",
   "block.create_varied_vaults.send_port": "Inbound Send Port",
   "block.create_varied_vaults.warehouse_station": "Warehouse Station",
-  "create_varied_vaults.binding.no_frogport": "No Frogport",
   "create_varied_vaults.binding.no_packager": "No packager",
   "create_varied_vaults.binding.no_station": "No station",
   "create_varied_vaults.binding.packager_offline": "Packager offline",

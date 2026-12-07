@@ -138,7 +138,6 @@ public final class WarehouseBindingScanner {
         }
         boolean wrongNetwork = false;
         boolean offline = false;
-        boolean sameNetwork = false;
         for (PackagerBlockEntity packager : packagers) {
             java.util.Set<java.util.UUID> frequencies = linkFrequencies(level, packager);
             if (frequencies.isEmpty()) {
@@ -149,11 +148,9 @@ public final class WarehouseBindingScanner {
                 wrongNetwork = true;
                 continue;
             }
-            sameNetwork = true;
+            // Any same-network packager is enough; no specific package transport
+            // (frogport, chain conveyor, etc.) is required here.
             return WarehouseBindingStatus.READY;
-        }
-        if (sameNetwork) {
-            return WarehouseBindingStatus.NO_FROGPORT;
         }
         if (wrongNetwork) {
             return WarehouseBindingStatus.WRONG_NETWORK;
@@ -161,7 +158,7 @@ public final class WarehouseBindingScanner {
         if (offline) {
             return WarehouseBindingStatus.PACKAGER_OFFLINE;
         }
-        return WarehouseBindingStatus.NO_FROGPORT;
+        return WarehouseBindingStatus.NO_PACKAGER;
     }
 
     private static java.util.Set<java.util.UUID> linkFrequencies(Level level, PackagerBlockEntity packager) {

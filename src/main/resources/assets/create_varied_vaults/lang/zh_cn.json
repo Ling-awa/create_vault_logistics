@@ -21,7 +21,6 @@
   "block.create_varied_vaults.netherite_sturdy_vault": "下界合金框坚固板保险库",
   "block.create_varied_vaults.send_port": "入库发送端口",
   "block.create_varied_vaults.warehouse_station": "仓库站点",
-  "create_varied_vaults.binding.no_frogport": "没有 Frogport",
   "create_varied_vaults.binding.no_packager": "未连接打包机",
   "create_varied_vaults.binding.no_station": "未登记站点",
   "create_varied_vaults.binding.packager_offline": "打包机未接入网络",
