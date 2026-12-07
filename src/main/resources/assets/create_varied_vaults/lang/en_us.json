@@ -54,6 +54,8 @@
   "create_varied_vaults.gui.sort_packages_upper": "Max packages",
   "create_varied_vaults.gui.staging_address": "Staging address",
   "create_varied_vaults.gui.staging_hint": "A package endpoint address, such as a Frogport or chain port. Leave blank to keep it unset.",
+  "create_varied_vaults.gui.staging_saved": "Saved: %s",
+  "create_varied_vaults.gui.staging_unset": "<unset>",
   "create_varied_vaults.gui.sorting_title": "Sorting Settings",
   "create_varied_vaults.gui.tasks_title": "Warehouse Tasks",
   "create_varied_vaults.task.create": "Create task",

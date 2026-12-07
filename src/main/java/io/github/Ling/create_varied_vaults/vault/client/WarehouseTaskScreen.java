@@ -131,6 +131,7 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
             return;
         }
         lastSentStaging = staging;
+        menu.stagingAddress = staging;
         PacketDistributor.sendToServer(new InboundConfigNetwork.WarehouseTaskConfigPayload(
             menu.checkpointPos, staging));
     }
@@ -153,6 +154,7 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
             menu.checkpointPos, selectedType.id(), threshold,
             stagingBox.getValue().trim()));
         lastSentStaging = stagingBox.getValue().trim();
+        menu.stagingAddress = lastSentStaging;
         minecraft.player.closeContainer();
     }
 
@@ -175,6 +177,11 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
             topPos + 10, 0x3D3C48, false);
 
         drawLabel(graphics, "create_varied_vaults.gui.staging_address", 34);
+        String saved = menu.stagingAddress.isBlank()
+            ? Component.translatable("create_varied_vaults.gui.staging_unset").getString()
+            : menu.stagingAddress;
+        graphics.drawString(font, Component.translatable("create_varied_vaults.gui.staging_saved", saved),
+            leftPos + 92, topPos + 48, 0x6B5B4D, false);
         drawLabel(graphics, "create_varied_vaults.task.type", 58);
         drawLabel(graphics, "create_varied_vaults.task.threshold", 82);
 

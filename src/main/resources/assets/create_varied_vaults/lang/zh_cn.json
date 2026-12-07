@@ -54,6 +54,8 @@
   "create_varied_vaults.gui.sort_packages_upper": "上限",
   "create_varied_vaults.gui.staging_address": "暂存地址",
   "create_varied_vaults.gui.staging_hint": "填写包裹接收端地址，例如蛙港或锁链端口。留空表示未配置。",
+  "create_varied_vaults.gui.staging_saved": "已保存：%s",
+  "create_varied_vaults.gui.staging_unset": "<未设置>",
   "create_varied_vaults.gui.sorting_title": "整理设置",
   "create_varied_vaults.gui.tasks_title": "仓库整理",
   "create_varied_vaults.task.create": "创建任务",
