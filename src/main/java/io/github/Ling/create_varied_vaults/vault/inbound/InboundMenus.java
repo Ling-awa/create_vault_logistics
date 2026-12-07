@@ -66,6 +66,7 @@ public final class InboundMenus {
                 buffer.writeVarInt(checkpoint.sortPackagesUpper());
                 buffer.writeVarInt(checkpoint.sortGroupsLower());
                 buffer.writeVarInt(checkpoint.sortGroupsUpper());
+                buffer.writeUtf(checkpoint.stagingAddress());
             }
         });
     }

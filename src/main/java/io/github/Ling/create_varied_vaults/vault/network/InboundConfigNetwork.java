@@ -87,6 +87,10 @@ public final class InboundConfigNetwork {
             checkpoint.setSortingSettings(payload.arrivalLower(), payload.arrivalUpper(),
                 payload.packagesLower(), payload.packagesUpper(),
                 payload.groupsLower(), payload.groupsUpper());
+            if (!checkpoint.setStagingAddress(payload.stagingAddress())) {
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                    "create_varied_vaults.gui.staging_invalid", payload.stagingAddress()), true);
+            }
             checkpoint.sync();
         });
     }
@@ -109,7 +113,8 @@ public final class InboundConfigNetwork {
 
     public record SortingConfigPayload(BlockPos pos, int arrivalLower, int arrivalUpper,
                                        int packagesLower, int packagesUpper,
-                                       int groupsLower, int groupsUpper) implements CustomPacketPayload {
+                                       int groupsLower, int groupsUpper,
+                                       String stagingAddress) implements CustomPacketPayload {
         public static final Type<SortingConfigPayload> TYPE =
             new Type<>(CreateVariedVaults.asResource("sorting_config"));
         public static final StreamCodec<RegistryFriendlyByteBuf, SortingConfigPayload> STREAM_CODEC =
@@ -121,9 +126,11 @@ public final class InboundConfigNetwork {
                 buffer.writeVarInt(payload.packagesUpper());
                 buffer.writeVarInt(payload.groupsLower());
                 buffer.writeVarInt(payload.groupsUpper());
+                buffer.writeUtf(payload.stagingAddress());
             }, buffer -> new SortingConfigPayload(
                 buffer.readBlockPos(), buffer.readVarInt(), buffer.readVarInt(),
-                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt()));
+                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
+                buffer.readUtf()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

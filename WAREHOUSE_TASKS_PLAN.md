@@ -132,7 +132,7 @@ create_varied_vaults:package_sequence
 
 ### P3 锁链包裹索引（本轮已完成基础索引）
 
-- Mixin 在 `ChainConveyorBlockEntity.initialize` 注册，`invalidate` 注销。
+- Mixin 在 `ChainConveyorBlockEntity.tick` 注册（重复注册无副作用），`invalidate` 注销。
 - 扫描 `getLoopingPackages()` + `getTravellingPackages()`，按 `netId` 去重。
 - 只统计已加载锁链；未加载的包裹不会被误判为丢失。
 - `/variedvaults warehouse packages` 查看当前已加载锁链包裹。
@@ -143,19 +143,22 @@ create_varied_vaults:package_sequence
 - 对未加载区间保留在途记录，等待重新出现；
 - 超时/目的地不存在的包裹进入 `ORPHAN`。
 
-### P4 staging 地址（下一步）
+### P4 staging 地址（已完成基础版）
 
-- 在仓库管理员/检查站配置中增加一个文本输入框。
-- 手动输入 staging 仓库地址，写入 block entity NBT。
-- 校验：地址存在、不是源仓库、不是目标仓库、不能为空。
-- 显示在管理员 UI 和 `/variedvaults warehouse` 输出。
-- 没有配置 staging 时，拒绝创建整理任务。
+- 在检查站「整理设置」界面增加「暂存仓库」文本输入框；该界面由潜行右键管理员（烈焰人/坐骑）或潜行右键检查站打开。
+- 手动输入 staging 仓库地址，写入检查站 block entity NBT（`StagingAddress`）。
+- 空字符串表示清除；非空地址必须能在当前物流网络中找到（已注册站点，或账本里已有该地址的历史快照，支持仓库暂时未加载）。
+- 地址长度限制 64，去掉玩家习惯输入的 `#` 前缀。
+- 地址非法时服务端拒绝保存，并给玩家一条提示；原值不变。
+- `/variedvaults inbound` 调试输出会显示当前 `staging=...`。
+- “不能等于源仓库/目标仓库”属于具体任务规划约束，留到 P6 执行。
 
 验收：
 
-- 输入地址后重进世界仍存在；
-- 非法地址不保存；
-- 任务规划前必须能读到 staging 地址。
+- [x] 输入地址后重进世界仍存在（写入 block entity NBT，客户端同步标签也包含）；
+- [x] 非法地址不保存；
+- [x] 任务规划前能读到 staging 地址；
+- [x] 服务端自检覆盖有效地址、非法地址、清空、更新标签持久化。
 
 ### P5 整理任务 UI 与任务对象
 
@@ -264,12 +267,13 @@ create_varied_vaults:package_sequence
 
 ---
 
-## 6. 当前实现边界（本轮）
+## 6. 当前实现边界
 
 - 已完成快照、持久化、脏标记、轮流审计、锁链索引、调试命令。
-- **还没有**接入整理任务 UI、staging 输入框、任务账本、在途记录、批次执行。
+- 已完成 staging 地址输入框、网络校验、NBT 持久化和调试输出。
+- **还没有**接入任务账本、在途记录、批次执行、整理任务规划器/执行器。
 - 现有 Stock Keeper/检查站仍使用实时库存做实际发货；快照目前用于观察和后续规划基础。
-- 下一步先做 staging 地址和 `WarehouseTaskSavedData`，再做任务 UI。
+- 下一步做 `WarehouseTaskSavedData` 和任务 UI。
 
 ---
 
@@ -282,12 +286,12 @@ create_varied_vaults:package_sequence
 - [x] 快照 NBT 往返；
 - [x] version 语义（无变化不递增）；
 - [x] 构建；
-- [x] 服务端自检。
+- [x] 服务端自检；
+- [x] staging 地址有效/非法/清空与 NBT 更新标签。
 
 后续：
 
-- [ ] 重启后快照/任务/在途仍在；
-- [ ] staging 地址重启后仍在；
+- [ ] staging 地址跨完整世界重启（当前由 block entity NBT 保证，后续补重启自检）；
 - [ ] 正常入库期间整理任务不抢占；
 - [ ] 包裹在 staging 被检查站分拣到目标；
 - [ ] 目标满/过滤变化时任务失败可回滚；

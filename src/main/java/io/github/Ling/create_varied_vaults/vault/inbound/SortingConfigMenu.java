@@ -19,6 +19,7 @@ public class SortingConfigMenu extends MenuBase<InboundCheckpointBlockEntity> {
     public int packagesUpper;
     public int groupsLower;
     public int groupsUpper;
+    public String stagingAddress = "";
 
     public SortingConfigMenu(MenuType<?> type, int id, Inventory inv, RegistryFriendlyByteBuf data) {
         super(type, id, inv, data);
@@ -36,6 +37,7 @@ public class SortingConfigMenu extends MenuBase<InboundCheckpointBlockEntity> {
         packagesUpper = checkpoint.sortPackagesUpper();
         groupsLower = checkpoint.sortGroupsLower();
         groupsUpper = checkpoint.sortGroupsUpper();
+        stagingAddress = checkpoint.stagingAddress();
     }
 
     @Override
@@ -47,6 +49,7 @@ public class SortingConfigMenu extends MenuBase<InboundCheckpointBlockEntity> {
         packagesUpper = data.readVarInt();
         groupsLower = data.readVarInt();
         groupsUpper = data.readVarInt();
+        stagingAddress = data.readUtf();
         return Minecraft.getInstance().level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint
             ? checkpoint : null;
     }

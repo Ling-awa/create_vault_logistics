@@ -10,6 +10,8 @@ import io.github.Ling.create_varied_vaults.vault.inbound.SortingConfigMenu;
 import io.github.Ling.create_varied_vaults.vault.network.InboundConfigNetwork;
 
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -24,6 +26,7 @@ public class SortingConfigScreen extends AbstractSimiContainerScreen<SortingConf
     private int groupsLower;
     private int groupsUpper;
     private IconButton confirmButton;
+    private EditBox stagingBox;
 
     public SortingConfigScreen(SortingConfigMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
@@ -56,6 +59,14 @@ public class SortingConfigScreen extends AbstractSimiContainerScreen<SortingConf
         groupsUpper = addRow(x + 62, y + 68, "create_varied_vaults.gui.sort_groups_upper",
             groupsUpper, 0, 4096, value -> groupsUpper = value);
 
+        stagingBox = new EditBox(font, leftPos + 92, topPos + 122, 128, 14,
+            Component.translatable("create_varied_vaults.gui.staging_address"));
+        stagingBox.setMaxLength(64);
+        stagingBox.setValue(menu.stagingAddress);
+        stagingBox.setTooltip(Tooltip.create(
+            Component.translatable("create_varied_vaults.gui.staging_hint")));
+        addRenderableWidget(stagingBox);
+
         confirmButton = new IconButton(leftPos + imageWidth - 29, topPos + imageHeight - 27, AllIcons.I_CONFIRM);
         confirmButton.withCallback(() -> minecraft.player.closeContainer());
         addRenderableWidget(confirmButton);
@@ -86,6 +97,8 @@ public class SortingConfigScreen extends AbstractSimiContainerScreen<SortingConf
         drawLabel(graphics, "create_varied_vaults.gui.sort_arrival", topPos + 40);
         drawLabel(graphics, "create_varied_vaults.gui.sort_packages", topPos + 74);
         drawLabel(graphics, "create_varied_vaults.gui.sort_groups", topPos + 108);
+        graphics.drawString(font, Component.translatable("create_varied_vaults.gui.staging_address"),
+            leftPos + 12, topPos + 126, 0x3D3C48, false);
         graphics.drawString(font, Component.translatable("create_varied_vaults.gui.sort_hint"),
             leftPos + 12, topPos + 150, 0x6B5B4D, false);
     }
@@ -104,7 +117,8 @@ public class SortingConfigScreen extends AbstractSimiContainerScreen<SortingConf
                 packagesLower,
                 packagesUpper <= 0 ? 0 : Math.max(packagesLower, packagesUpper),
                 groupsLower,
-                groupsUpper <= 0 ? 0 : Math.max(groupsLower, groupsUpper)));
+                groupsUpper <= 0 ? 0 : Math.max(groupsLower, groupsUpper),
+                stagingBox == null ? menu.stagingAddress : stagingBox.getValue().trim()));
         }
         super.removed();
     }

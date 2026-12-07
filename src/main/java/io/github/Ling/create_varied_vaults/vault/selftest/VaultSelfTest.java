@@ -1913,6 +1913,40 @@ public final class VaultSelfTest {
             return fail("warehouse ledger version did not advance after the contents changed");
         }
 
+        BlockPos checkpointPos = vaultPos.offset(2, 0, 0);
+        level.setBlockAndUpdate(checkpointPos, AllVaults.INBOUND_CHECKPOINT.get().defaultBlockState()
+            .setValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING, Direction.NORTH));
+        if (!(level.getBlockEntity(checkpointPos)
+            instanceof io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockEntity checkpoint)) {
+            return fail("no checkpoint block entity for the staging address check");
+        }
+        CompoundTag checkpointTag = new CompoundTag();
+        checkpointTag.putUUID("Freq", network);
+        checkpoint.loadWithComponents(checkpointTag, level.registryAccess());
+        if (!checkpoint.setStagingAddress("ledger_test")
+            || !"ledger_test".equals(checkpoint.stagingAddress())) {
+            return fail("checkpoint rejected a valid staging warehouse");
+        }
+        CompoundTag updateTag = checkpoint.getUpdateTag(level.registryAccess());
+        if (!"ledger_test".equals(updateTag.getString("StagingAddress"))) {
+            return fail("staging address is missing from the checkpoint update tag");
+        }
+        CompoundTag savedCheckpoint = checkpoint.saveWithoutMetadata(level.registryAccess());
+        checkpoint.setStagingAddress("");
+        checkpoint.loadWithComponents(savedCheckpoint, level.registryAccess());
+        if (!"ledger_test".equals(checkpoint.stagingAddress())) {
+            return fail("staging address did not survive the checkpoint NBT round trip");
+        }
+        if (checkpoint.setStagingAddress("missing_warehouse")
+            || !"ledger_test".equals(checkpoint.stagingAddress())) {
+            return fail("checkpoint accepted a nonexistent staging warehouse");
+        }
+        if (!checkpoint.setStagingAddress("")) {
+            return fail("checkpoint could not clear the staging warehouse");
+        }
+
+        level.removeBlockEntity(checkpointPos);
+        level.setBlockAndUpdate(checkpointPos, Blocks.AIR.defaultBlockState());
         level.removeBlockEntity(stationPos);
         level.setBlockAndUpdate(stationPos, Blocks.AIR.defaultBlockState());
         breakVault(level, vaultPos);
@@ -1920,6 +1954,8 @@ public final class VaultSelfTest {
         clearRegion(level, vaultPos.offset(-2, -2, -2), stationPos.offset(2, 2, 2));
         CreateVariedVaults.LOGGER.info("[selftest] warehouse ledger: 5 -> 8 diamonds, version {} -> {}",
             firstVersion, second.version());
+        CreateVariedVaults.LOGGER.info(
+            "[selftest] staging address: valid/invalid/clear + checkpoint NBT round trip");
         return true;
     }
 

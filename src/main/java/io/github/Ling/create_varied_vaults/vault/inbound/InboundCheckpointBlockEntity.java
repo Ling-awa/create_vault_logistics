@@ -68,6 +68,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private int sortGroupsUpper;
     private long arrivalStart;
     private long sortRetryAt;
+    /** 整理任务的中转仓库地址；空表示未配置。 */
+    private String stagingAddress = "";
 
     public InboundCheckpointBlockEntity(BlockPos pos, BlockState state) {
         super(AllVaults.INBOUND_CHECKPOINT_BE.get(), pos, state);
@@ -157,6 +159,46 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     public int sortPackagesUpper() { return sortPackagesUpper; }
     public int sortGroupsLower() { return sortGroupsLower; }
     public int sortGroupsUpper() { return sortGroupsUpper; }
+
+    public String stagingAddress() {
+        return stagingAddress;
+    }
+
+    /**
+     * 手动设置整理任务的中转仓库地址。
+     *
+     * <p>空字符串表示清除；非空地址必须在同一物流网络里存在。真正的“不能等于源/目标仓库”检查要等
+     * 具体任务规划时才能做，这里只保证地址有效并持久化。
+     *
+     * @return false 表示地址格式/网络校验失败，原值不变
+     */
+    public boolean setStagingAddress(String next) {
+        String trimmed = next == null ? "" : next.trim();
+        if (trimmed.startsWith("#")) {
+            trimmed = trimmed.substring(1).trim();
+        }
+        if (trimmed.length() > 64) {
+            trimmed = trimmed.substring(0, 64);
+        }
+        if (trimmed.equals(stagingAddress)) {
+            return true;
+        }
+        if (!trimmed.isEmpty()) {
+            if (!(level instanceof net.minecraft.server.level.ServerLevel serverLevel)
+                || frequency == null) {
+                return false;
+            }
+            boolean known = InboundNetwork.station(level, frequency, trimmed) != null
+                || io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseLedger.snapshot(
+                    serverLevel, frequency, trimmed) != null;
+            if (!known) {
+                return false;
+            }
+        }
+        stagingAddress = trimmed;
+        sync();
+        return true;
+    }
 
     public void sync() {
         setChanged();
@@ -670,6 +712,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             input.packages().size() + input.loose().size(), countGroups(input))
             + " retryIn=" + Math.max(0, sortRetryAt - (level == null ? 0 : level.getGameTime())));
         lines.add("frequency=" + frequency);
+        lines.add("staging=" + (stagingAddress.isBlank() ? "<unset>" : stagingAddress));
         for (WarehouseBinding binding : bindings()) {
             lines.add("binding=" + binding.address() + " status=" + binding.status()
                 + " packagers=" + binding.packagers().size());
@@ -1090,6 +1133,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (targetDirection != null) {
             tag.putString("Target", targetDirection.getName());
         }
+        tag.putString("StagingAddress", stagingAddress);
         tag.putInt("SortArrivalLower", sortArrivalLower);
         tag.putInt("SortArrivalUpper", sortArrivalUpper);
         tag.putInt("SortPackagesLower", sortPackagesLower);
@@ -1117,6 +1161,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         super.read(tag, registries, clientPacket);
         frequency = tag.hasUUID("Freq") ? tag.getUUID("Freq") : null;
         targetDirection = tag.contains("Target") ? Direction.byName(tag.getString("Target")) : null;
+        stagingAddress = tag.getString("StagingAddress");
         sortArrivalLower = tag.getInt("SortArrivalLower");
         sortArrivalUpper = tag.getInt("SortArrivalUpper");
         sortPackagesLower = tag.getInt("SortPackagesLower");
