@@ -2,6 +2,7 @@ package io.github.Ling.create_varied_vaults.vault.warehouse;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,9 +23,12 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 /**
  * 铜流体库的整理规划。
  *
- * <p>铜是专用流体容器，容量按每个方块一个槽、随等级增长。这里的分配是“出纳式”的：
- * 同种流体优先留在已有容器，其次按“该流体可用容量”从大到小装；一个包只装一种流体，
- * 且不超过流体包裹的单包上限（通常 10B）。
+ * <p>铜是专用流体容器：每个方块一个槽，一个槽只能装一种流体，所以“剩余容量”不等于
+ * “还能再装几种流体”。这里按**槽位**分配，而不是按整个站点的总容量分配：
+ * 同种流体优先留在原槽，空槽一次只分配给一种流体，已经有别的流体的槽不会借给新流体。
+ *
+ * <p>分配是“出纳式”的：目标按该流体可用槽容量从大到小选，装不下就换下一个；
+ * 一个包裹只装一种流体，且不超过流体物流的单包上限（通常 10B）。
  */
 public final class WarehouseFluidPlanner {
 
@@ -36,123 +40,133 @@ public final class WarehouseFluidPlanner {
         if (!FluidPackageCompat.available()) {
             return Plan.EMPTY;
         }
-        List<Station> stations = readStations(level, checkpoint, task.stagingAddress());
+        return planWithStations(readStations(level, checkpoint, task.stagingAddress()));
+    }
+
+    /** Pure tank-level allocation entry point; also used by unit tests. */
+    static Plan planWithStations(List<Station> stations) {
         if (stations.isEmpty()) {
             return Plan.EMPTY;
         }
         Map<FluidKey, Long> totals = new LinkedHashMap<>();
         for (Station station : stations) {
-            for (Map.Entry<FluidKey, Long> entry : station.contents.entrySet()) {
-                totals.merge(entry.getKey(), entry.getValue(), Long::sum);
+            for (Tank tank : station.tanks) {
+                if (!tank.fluid.isEmpty()) {
+                    totals.merge(FluidKey.of(tank.fluid), (long) tank.fluid.getAmount(), Long::sum);
+                }
             }
         }
 
-        List<Move> moves = new ArrayList<>();
-        List<FluidStack> unresolved = new ArrayList<>();
-        for (Map.Entry<FluidKey, Long> entry : totals.entrySet()) {
-            FluidKey key = entry.getKey();
-            long total = entry.getValue();
-            FluidStack prototype = key.prototype();
+        // Assign whole tanks to fluids. Existing same-fluid tanks stay with their fluid;
+        // empty tanks are claimed by at most one fluid. This is what enforces the type cap.
+        Map<Tank, FluidKey> assigned = new HashMap<>();
+        Map<FluidKey, Long> unresolved = new LinkedHashMap<>();
+        List<FluidKey> fluids = new ArrayList<>(totals.keySet());
+        fluids.sort(Comparator
+            .comparingLong((FluidKey key) -> totals.getOrDefault(key, 0L)).reversed()
+            .thenComparing(Object::toString));
 
-            List<Station> targets = new ArrayList<>();
+        for (FluidKey key : fluids) {
+            long total = totals.getOrDefault(key, 0L);
+            long remaining = total;
+
+            // Existing same-fluid tanks stay with this fluid; they can also take top-ups.
+            List<Tank> same = new ArrayList<>();
+            List<Tank> empty = new ArrayList<>();
             for (Station station : stations) {
                 if (!station.copper) {
                     continue;
                 }
-                long capacity = station.capacityFor(prototype);
-                if (capacity > 0) {
-                    targets.add(station);
+                for (Tank tank : station.tanks) {
+                    if (tank.matches(key)) {
+                        assigned.put(tank, key);
+                        remaining -= tank.fluid.getAmount();
+                        same.add(tank);
+                    } else if (tank.fluid.isEmpty() && !assigned.containsKey(tank)) {
+                        empty.add(tank);
+                    }
                 }
             }
-            // Largest usable capacity first. A station already holding this fluid has
-            // its existing amount included in capacityFor().
-            targets.sort(Comparator
-                .comparingLong((Station s) -> s.capacityFor(prototype)).reversed()
-                .thenComparing(s -> s.address));
-
-            long remaining = total;
-            Map<Station, Long> desired = new LinkedHashMap<>();
-            for (Station target : targets) {
+            same.sort(Comparator
+                .comparingLong(Tank::free).reversed()
+                .thenComparingLong(tank -> tank.capacity));
+            empty.sort(Comparator
+                .comparingLong((Tank tank) -> tank.capacity).reversed());
+            for (Tank tank : same) {
                 if (remaining <= 0) {
                     break;
                 }
-                long capacity = target.capacityFor(prototype);
-                long take = Math.min(capacity, remaining);
-                if (take > 0) {
-                    desired.put(target, take);
-                    remaining -= take;
+                long add = Math.min(remaining, tank.free());
+                if (add > 0) {
+                    tank.desiredAmount += add;
+                    remaining -= add;
+                }
+            }
+            for (Tank tank : empty) {
+                if (remaining <= 0) {
+                    break;
+                }
+                long add = Math.min(remaining, tank.capacity);
+                if (add > 0) {
+                    tank.desiredAmount = add;
+                    assigned.put(tank, key);
+                    remaining -= add;
                 }
             }
             if (remaining > 0) {
-                unresolved.add(prototype.copyWithAmount(
-                    (int) Math.min(remaining, Integer.MAX_VALUE)));
+                unresolved.put(key, remaining);
             }
+        }
 
-            // Everything above its desired final amount is a source; everything below is demand.
+        // For every station and fluid, compare current amount with desired final amount.
+        // Everything above desired is a source; everything below is demand.
+        List<Move> moves = new ArrayList<>();
+        for (FluidKey key : fluids) {
             List<Surplus> surplus = new ArrayList<>();
+            List<Demand> demand = new ArrayList<>();
             for (Station station : stations) {
                 long current = station.amount(key);
-                long keep = station.copper ? desired.getOrDefault(station, 0L) : 0L;
-                long move = current - keep;
-                if (move > 0) {
-                    surplus.add(new Surplus(station, move));
-                }
-            }
-            List<Demand> demand = new ArrayList<>();
-            for (Station station : targets) {
-                long current = station.amount(key);
-                long keep = desired.getOrDefault(station, 0L);
-                if (keep > current) {
-                    demand.add(new Demand(station, keep - current));
-                }
-            }
-            int surplusIndex = 0;
-            int demandIndex = 0;
-            while (surplusIndex < surplus.size() && demandIndex < demand.size()) {
-                Surplus source = surplus.get(surplusIndex);
-                Demand target = demand.get(demandIndex);
-                long moved = Math.min(source.remaining, target.remaining);
-                if (moved <= 0) {
-                    if (source.remaining <= 0) {
-                        surplusIndex++;
-                    } else {
-                        demandIndex++;
+                long keep = 0;
+                if (station.copper) {
+                    for (Tank tank : station.tanks) {
+                        if (assigned.get(tank) == key) {
+                            keep += tank.desiredAmount;
+                        }
                     }
-                    continue;
                 }
-                moves.add(new Move(source.station.address, target.station.address,
-                    prototype.copyWithAmount((int) Math.min(moved, Integer.MAX_VALUE))));
-                source.remaining -= moved;
-                target.remaining -= moved;
+                long delta = current - keep;
+                if (delta > 0) {
+                    surplus.add(new Surplus(station, delta));
+                } else if (delta < 0) {
+                    demand.add(new Demand(station, -delta));
+                }
+            }
+            int si = 0;
+            int di = 0;
+            while (si < surplus.size() && di < demand.size()) {
+                Surplus source = surplus.get(si);
+                Demand target = demand.get(di);
+                long moved = Math.min(source.remaining, target.remaining);
+                if (moved > 0) {
+                    moves.add(new Move(source.station.address, target.station.address,
+                        key.prototype().copyWithAmount((int) Math.min(moved, Integer.MAX_VALUE))));
+                    source.remaining -= moved;
+                    target.remaining -= moved;
+                }
                 if (source.remaining <= 0) {
-                    surplusIndex++;
+                    si++;
                 }
                 if (target.remaining <= 0) {
-                    demandIndex++;
+                    di++;
                 }
             }
         }
-        return batches(moves, unresolved);
-    }
-
-    private static final class Surplus {
-        private final Station station;
-        private long remaining;
-
-        private Surplus(Station station, long remaining) {
-            this.station = station;
-            this.remaining = remaining;
+        List<FluidStack> unresolvedStacks = new ArrayList<>();
+        for (Map.Entry<FluidKey, Long> entry : unresolved.entrySet()) {
+            unresolvedStacks.add(entry.getKey().prototype().copyWithAmount(
+                (int) Math.min(entry.getValue(), Integer.MAX_VALUE)));
         }
-    }
-
-    private static final class Demand {
-        private final Station station;
-        private long remaining;
-
-        private Demand(Station station, long remaining) {
-            this.station = station;
-            this.remaining = remaining;
-        }
+        return batches(moves, unresolvedStacks);
     }
 
     private static List<Station> readStations(ServerLevel level,
@@ -172,20 +186,36 @@ public final class WarehouseFluidPlanner {
             if (!settings.enabled()) {
                 continue;
             }
-            IFluidHandler handler = station.targetFluidHandler();
-            if (handler == null) {
-                continue;
-            }
             boolean copper = station.target() instanceof VaultBlockEntity vault
                 && vault.variant().kind() == VaultKind.COPPER;
-            Map<FluidKey, Long> contents = new LinkedHashMap<>();
-            for (int tank = 0; tank < handler.getTanks(); tank++) {
-                FluidStack fluid = handler.getFluidInTank(tank);
-                if (!fluid.isEmpty()) {
-                    contents.merge(FluidKey.of(fluid), (long) fluid.getAmount(), Long::sum);
+            List<Tank> tanks = new ArrayList<>();
+            if (copper) {
+                VaultBlockEntity vault = (VaultBlockEntity) station.target();
+                VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
+                    ? resolved : vault;
+                for (VaultBlockEntity part : controller.parts()) {
+                    IFluidHandler handler = part.storage().asFluidHandler();
+                    if (handler == null) {
+                        continue;
+                    }
+                    for (int i = 0; i < handler.getTanks(); i++) {
+                        tanks.add(new Tank(handler.getTankCapacity(i),
+                            handler.getFluidInTank(i).copy()));
+                    }
+                }
+            } else {
+                IFluidHandler handler = station.targetFluidHandler();
+                if (handler == null) {
+                    continue;
+                }
+                for (int i = 0; i < handler.getTanks(); i++) {
+                    tanks.add(new Tank(handler.getTankCapacity(i),
+                        handler.getFluidInTank(i).copy()));
                 }
             }
-            result.add(new Station(address, handler, copper, contents));
+            if (!tanks.isEmpty()) {
+                result.add(new Station(address, copper, tanks));
+            }
         }
         return result;
     }
@@ -217,34 +247,65 @@ public final class WarehouseFluidPlanner {
         return new Plan(List.copyOf(batches), List.copyOf(unresolved));
     }
 
-    private static final class Station {
-        private final String address;
-        private final IFluidHandler handler;
-        private final boolean copper;
-        private final Map<FluidKey, Long> contents;
+    static final class Tank {
+        private final int capacity;
+        private final FluidStack fluid;
+        private long desiredAmount;
 
-        private Station(String address, IFluidHandler handler, boolean copper,
-                        Map<FluidKey, Long> contents) {
+        Tank(int capacity, FluidStack fluid) {
+            this.capacity = Math.max(0, capacity);
+            this.fluid = fluid == null ? FluidStack.EMPTY : fluid;
+            this.desiredAmount = this.fluid.getAmount();
+        }
+
+        private long free() {
+            return Math.max(0, capacity - fluid.getAmount());
+        }
+
+        private boolean matches(FluidKey key) {
+            return !fluid.isEmpty() && key.matches(fluid);
+        }
+    }
+
+    static final class Station {
+        private final String address;
+        private final boolean copper;
+        private final List<Tank> tanks;
+
+        Station(String address, boolean copper, List<Tank> tanks) {
             this.address = address;
-            this.handler = handler;
             this.copper = copper;
-            this.contents = contents;
+            this.tanks = tanks;
         }
 
         private long amount(FluidKey key) {
-            return contents.getOrDefault(key, 0L);
-        }
-
-        private long capacityFor(FluidStack prototype) {
-            long existing = 0;
-            for (int tank = 0; tank < handler.getTanks(); tank++) {
-                FluidStack fluid = handler.getFluidInTank(tank);
-                if (!fluid.isEmpty() && FluidStack.isSameFluidSameComponents(fluid, prototype)) {
-                    existing += fluid.getAmount();
+            long total = 0;
+            for (Tank tank : tanks) {
+                if (tank.matches(key)) {
+                    total += tank.fluid.getAmount();
                 }
             }
-            int free = handler.fill(prototype.copyWithAmount(Integer.MAX_VALUE), FluidAction.SIMULATE);
-            return existing + free;
+            return total;
+        }
+    }
+
+    private static final class Surplus {
+        private final Station station;
+        private long remaining;
+
+        private Surplus(Station station, long remaining) {
+            this.station = station;
+            this.remaining = remaining;
+        }
+    }
+
+    private static final class Demand {
+        private final Station station;
+        private long remaining;
+
+        private Demand(Station station, long remaining) {
+            this.station = station;
+            this.remaining = remaining;
         }
     }
 

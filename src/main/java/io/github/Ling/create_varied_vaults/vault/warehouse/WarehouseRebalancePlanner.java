@@ -247,7 +247,15 @@ public final class WarehouseRebalancePlanner {
         if (!info.acceptors.isEmpty()) {
             return Placement.PREFER_MOVE;
         }
-        return container.kind == info.effectivePreferred ? Placement.LEGAL : Placement.MUST_MOVE;
+        if (container.kind == info.effectivePreferred) {
+            return Placement.LEGAL;
+        }
+        // A general container is a legal fallback. If sturdy/brass is full, leave the item
+        // there instead of shuffling it between general containers every pass.
+        if (container.kind == Kind.GENERAL) {
+            return Placement.PREFER_MOVE;
+        }
+        return Placement.MUST_MOVE;
     }
 
     // ------------------------------------------------------------------ allocation
@@ -303,6 +311,27 @@ public final class WarehouseRebalancePlanner {
                     if (!container.hasFilter && !primary.contains(container)) {
                         secondary.add(container);
                     }
+                }
+            }
+            sortTargets(primary, info);
+            sortTargets(secondary, info);
+            primary.addAll(secondary);
+            return primary;
+        }
+        if (!item.forced) {
+            // Optional moves are only worth doing into the preferred category (or sturdy
+            // for a non-stackable that could not fit brass). If it is full, leave the item
+            // in the general container; do not shuffle it to another general container.
+            Kind preferred = info.effectivePreferred;
+            for (Container container : containers) {
+                if (container.hasFilter && !container.accepts(info.key)) {
+                    continue;
+                }
+                if (container.kind == preferred) {
+                    primary.add(container);
+                } else if (info.nonStackable && preferred == Kind.BRASS
+                    && container.kind == Kind.STURDY) {
+                    secondary.add(container);
                 }
             }
             sortTargets(primary, info);
@@ -475,65 +504,72 @@ public final class WarehouseRebalancePlanner {
     }
 
     /**
-     * Weak merge for ordinary slot inventories: move a whole partial source stack into the
-     * free space of a partial target stack. Only whole-source moves count as capacity gain,
-     * because they empty the source slot.
+     * Weak merge for ordinary slot inventories: only move partial stacks when the move
+     * actually completes at least one full stack. A 10 + 20 merge that leaves both stacks
+     * partial is not worth moving back and forth.
      */
     private static void weakMergeGeneral(Info info, List<Container> containers, List<Move> moves) {
-        record Partial(Container container, int slot, int count, int free) {
+        record Partial(Container container, int slot) {
         }
-        List<Partial> partials = new ArrayList<>();
-        for (Container container : containers) {
-            if (container.kind != Kind.GENERAL || container.storage.slots().isEmpty()) {
-                continue;
-            }
-            List<ItemStack> slots = container.storage.slots();
-            for (int slot = 0; slot < slots.size(); slot++) {
-                ItemStack stack = slots.get(slot);
-                if (!info.key.matches(stack)) {
+        boolean movedAny = true;
+        while (movedAny) {
+            movedAny = false;
+            List<Partial> partials = new ArrayList<>();
+            for (Container container : containers) {
+                if (container.kind != Kind.GENERAL || container.storage.slots().isEmpty()) {
                     continue;
                 }
-                int max = Math.max(1, stack.getMaxStackSize());
-                int free = max - stack.getCount();
-                if (free > 0) {
-                    partials.add(new Partial(container, slot, stack.getCount(), free));
+                List<ItemStack> slots = container.storage.slots();
+                for (int slot = 0; slot < slots.size(); slot++) {
+                    ItemStack stack = slots.get(slot);
+                    if (!info.key.matches(stack)) {
+                        continue;
+                    }
+                    int max = Math.max(1, stack.getMaxStackSize());
+                    if (stack.getCount() < max) {
+                        partials.add(new Partial(container, slot));
+                    }
                 }
             }
-        }
-        if (partials.size() < 2) {
-            return;
-        }
-        partials.sort(Comparator
-            .comparingInt(Partial::free).reversed()
-            .thenComparingInt(Partial::count));
-        for (Partial source : new ArrayList<>(partials)) {
-            ItemStack sourceStack = source.container.storage.slots().get(source.slot);
-            if (sourceStack.isEmpty() || !info.key.matches(sourceStack)) {
-                continue;
-            }
-            int sourceCount = sourceStack.getCount();
-            int sourceMax = Math.max(1, sourceStack.getMaxStackSize());
-            if (sourceCount >= sourceMax) {
-                continue;
-            }
-            for (Partial target : partials) {
-                if (target == source || target.container == source.container) {
+            outer:
+            for (Partial source : partials) {
+                ItemStack sourceStack = source.container.storage.slots().get(source.slot);
+                if (sourceStack.isEmpty() || !info.key.matches(sourceStack)) {
                     continue;
                 }
-                ItemStack targetStack = target.container.storage.slots().get(target.slot);
-                if (!info.key.matches(targetStack)) {
+                int sourceMax = Math.max(1, sourceStack.getMaxStackSize());
+                int sourceCount = sourceStack.getCount();
+                if (sourceCount >= sourceMax) {
                     continue;
                 }
-                int targetMax = Math.max(1, targetStack.getMaxStackSize());
-                int free = targetMax - targetStack.getCount();
-                if (free < sourceCount) {
-                    continue;
+                for (Partial target : partials) {
+                    if (target.container == source.container) {
+                        continue;
+                    }
+                    ItemStack targetStack = target.container.storage.slots().get(target.slot);
+                    if (!info.key.matches(targetStack)) {
+                        continue;
+                    }
+                    int targetMax = Math.max(1, targetStack.getMaxStackSize());
+                    int targetCount = targetStack.getCount();
+                    int free = targetMax - targetCount;
+                    if (free <= 0 || sourceCount + targetCount < targetMax) {
+                        continue;
+                    }
+                    int moved = Math.min(sourceCount, free);
+                    if (moved <= 0) {
+                        continue;
+                    }
+                    targetStack.grow(moved);
+                    sourceStack.shrink(moved);
+                    if (sourceStack.isEmpty()) {
+                        source.container.storage.slots().set(source.slot, ItemStack.EMPTY);
+                    }
+                    moves.add(new Move(source.container.address, target.container.address,
+                        info.key.prototype().copyWithCount(moved)));
+                    movedAny = true;
+                    break outer;
                 }
-                targetStack.grow(sourceCount);
-                source.container.storage.slots().set(source.slot, ItemStack.EMPTY);
-                moves.add(new Move(source.container.address, target.container.address,
-                    info.key.prototype().copyWithCount(sourceCount)));
-                break;
             }
         }
     }

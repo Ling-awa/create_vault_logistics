@@ -110,6 +110,33 @@ class WarehouseRebalancePlannerTest {
     }
 
     @Test
+    void weakMergeOnlyMovesWhenAFullStackCanForm() {
+        WarehouseRebalancePlanner.Plan noFullStack = plan(
+            WarehouseMergeMode.WEAK, 0, 0,
+            List.of(general("a", 1, stack(Items.OAK_PLANKS, 10)),
+                general("b", 1, stack(Items.OAK_PLANKS, 20))));
+        assertTrue(noFullStack.isEmpty());
+
+        WarehouseRebalancePlanner.Plan fullStack = plan(
+            WarehouseMergeMode.WEAK, 0, 0,
+            List.of(general("a", 1, stack(Items.OAK_PLANKS, 30)),
+                general("b", 1, stack(Items.OAK_PLANKS, 34))));
+        assertFalse(fullStack.isEmpty());
+        assertEquals(30, moved(fullStack, "a", "b"));
+    }
+
+    @Test
+    void weakMergeLeavesGeneralItemsAloneWhenPreferredVaultIsFull() {
+        WarehouseRebalancePlanner.Plan plan = plan(
+            WarehouseMergeMode.WEAK, 64, 1024,
+            List.of(general("a", 1, stack(Items.OAK_PLANKS, 10)),
+                general("b", 1, stack(Items.OAK_PLANKS, 10)),
+                sturdy("sturdy", 0)));
+
+        assertTrue(plan.isEmpty());
+    }
+
+    @Test
     void fullPartialStacksAreLeftAloneByWeakMerge() {
         WarehouseRebalancePlanner.Plan plan = plan(
             WarehouseMergeMode.WEAK, 0, 0,
