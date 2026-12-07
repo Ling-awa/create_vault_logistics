@@ -32,7 +32,8 @@ public final class WarehouseRebalancePlanner {
 
     public static Plan plan(ServerLevel level, InboundCheckpointBlockEntity checkpoint,
                             WarehouseTask task) {
-        return planWithContainers(readContainers(level, checkpoint), task);
+        return planWithContainers(
+            readContainers(level, checkpoint, task.stagingAddress()), task);
     }
 
     /** Pure planning entry point; also used by unit tests. */
@@ -123,9 +124,13 @@ public final class WarehouseRebalancePlanner {
     // ------------------------------------------------------------------ read
 
     private static List<Container> readContainers(ServerLevel level,
-                                                  InboundCheckpointBlockEntity checkpoint) {
+                                                  InboundCheckpointBlockEntity checkpoint,
+                                                  String stagingAddress) {
         List<Container> result = new ArrayList<>();
         for (String address : checkpoint.addresses()) {
+            if (address.equals(stagingAddress)) {
+                continue;
+            }
             WarehouseStationBlockEntity station =
                 InboundNetwork.station(level, checkpoint.frequency(), address);
             if (station == null || station.isRemoved()) {
@@ -213,14 +218,13 @@ public final class WarehouseRebalancePlanner {
                 }
             }
             boolean nonStackable = key.prototype().getMaxStackSize() <= 1;
-            Kind preferred = preferredKind(key.prototype(), entry.getValue(), nonStackable, task);
+            Kind preferred = preferredKind(entry.getValue(), nonStackable, task);
             result.put(key, new Info(key, entry.getValue(), acceptors, nonStackable, preferred));
         }
         return result;
     }
 
-    private static Kind preferredKind(ItemStack prototype, long total, boolean nonStackable,
-                                      WarehouseTask task) {
+    private static Kind preferredKind(long total, boolean nonStackable, WarehouseTask task) {
         if (nonStackable) {
             return task.brassThreshold() > 0 && total > task.brassThreshold()
                 ? Kind.BRASS : Kind.STURDY;
@@ -290,19 +294,20 @@ public final class WarehouseRebalancePlanner {
     private static List<Container> candidates(Pending item, List<Container> containers) {
         Info info = item.info;
         List<Container> primary = new ArrayList<>();
-        List<Container> fallback = new ArrayList<>();
+        List<Container> secondary = new ArrayList<>();
+        List<Container> tertiary = new ArrayList<>();
         if (!info.acceptors.isEmpty()) {
             primary.addAll(info.acceptors);
             if (item.forced) {
                 for (Container container : containers) {
                     if (!container.hasFilter && !primary.contains(container)) {
-                        fallback.add(container);
+                        secondary.add(container);
                     }
                 }
             }
             sortTargets(primary, info);
-            sortTargets(fallback, info);
-            primary.addAll(fallback);
+            sortTargets(secondary, info);
+            primary.addAll(secondary);
             return primary;
         }
         Kind preferred = info.effectivePreferred;
@@ -312,19 +317,22 @@ public final class WarehouseRebalancePlanner {
             }
             if (container.kind == preferred) {
                 primary.add(container);
-            } else if (preferred == Kind.STURDY && container.kind == Kind.GENERAL) {
-                fallback.add(container);
+            } else if (preferred == Kind.BRASS && info.nonStackable
+                && container.kind == Kind.STURDY) {
+                secondary.add(container);
             } else if (preferred == Kind.BRASS && container.kind == Kind.GENERAL) {
-                fallback.add(container);
-            } else if (preferred == Kind.BRASS && info.nonStackable && container.kind == Kind.STURDY) {
-                fallback.add(container);
+                tertiary.add(container);
+            } else if (preferred == Kind.STURDY && container.kind == Kind.GENERAL) {
+                secondary.add(container);
             } else if (preferred == Kind.GENERAL && container.kind == Kind.GENERAL) {
                 primary.add(container);
             }
         }
         sortTargets(primary, info);
-        sortTargets(fallback, info);
-        primary.addAll(fallback);
+        sortTargets(secondary, info);
+        sortTargets(tertiary, info);
+        primary.addAll(secondary);
+        primary.addAll(tertiary);
         return primary;
     }
 
@@ -409,10 +417,7 @@ public final class WarehouseRebalancePlanner {
             if (container.hasFilter && !container.accepts(info.key)) {
                 continue;
             }
-            if (container.kind == preferred
-                || (preferred == Kind.BRASS && info.nonStackable && container.kind == Kind.STURDY)
-                || (preferred == Kind.BRASS && container.kind == Kind.GENERAL)
-                || (preferred == Kind.STURDY && container.kind == Kind.GENERAL)) {
+            if (container.kind == preferred) {
                 group.add(container);
             }
         }

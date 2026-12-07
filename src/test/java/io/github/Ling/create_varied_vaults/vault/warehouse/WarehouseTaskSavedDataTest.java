@@ -67,6 +67,30 @@ class WarehouseTaskSavedDataTest {
     }
 
     @Test
+    void legacyTaskTypeAndThresholdMigrateToUnifiedFields() {
+        CompoundTag legacy = new CompoundTag();
+        legacy.putUUID("Id", UUID.randomUUID());
+        legacy.putUUID("Network", UUID.randomUUID());
+        legacy.putInt("CheckpointX", 1);
+        legacy.putInt("CheckpointY", 2);
+        legacy.putInt("CheckpointZ", 3);
+        legacy.putString("Type", "high_count_to_brass");
+        legacy.putInt("Threshold", 128);
+        legacy.putString("Staging", "legacy");
+        legacy.putLong("CreatedAt", 7);
+        legacy.putString("State", "PLANNED");
+
+        WarehouseTask task = WarehouseTask.load(legacy);
+
+        assertNotNull(task);
+        assertEquals(WarehouseMergeMode.WEAK, task.mergeMode());
+        assertEquals(WarehouseTask.DEFAULT_STURDY_THRESHOLD, task.sturdyThreshold());
+        assertEquals(128, task.brassThreshold());
+        assertEquals(WarehouseTask.DEFAULT_MAX_IN_FLIGHT, task.maxInFlight());
+        assertEquals("legacy", task.stagingAddress());
+    }
+
+    @Test
     void loadMigratesLegacyMultipleTasksToTheNewestOne() {
         WarehouseTaskSavedData data = new WarehouseTaskSavedData();
         BlockPos checkpoint = new BlockPos(4, 5, 6);

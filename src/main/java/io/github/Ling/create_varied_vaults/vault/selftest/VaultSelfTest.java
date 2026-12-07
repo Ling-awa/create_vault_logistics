@@ -1958,6 +1958,58 @@ public final class VaultSelfTest {
             return fail("checkpoint could not clear the staging address");
         }
 
+        // The planner must read real station inventories and route low-count items to sturdy.
+        BlockPos sturdyPos = vaultPos.offset(5, 0, 0);
+        BlockPos sturdyStationPos = sturdyPos.above();
+        clearRegion(level, sturdyPos.offset(-1, -2, -1), sturdyStationPos.offset(1, 1, 1));
+        VaultVariant sturdyVariant = VaultVariants.byId("iron_sturdy_vault").orElseThrow();
+        level.setBlockAndUpdate(sturdyPos, AllVaults.block(sturdyVariant).defaultBlockState());
+        level.setBlockAndUpdate(sturdyStationPos, stationBlock.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
+        if (!(level.getBlockEntity(sturdyStationPos)
+            instanceof io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity sturdyStation)) {
+            return fail("no sturdy station for the planner check");
+        }
+        CompoundTag sturdyTag = new CompoundTag();
+        sturdyTag.putUUID("Freq", network);
+        sturdyTag.putString("Address", "planner_sturdy");
+        sturdyStation.loadWithComponents(sturdyTag, level.registryAccess());
+        io.github.Ling.create_varied_vaults.vault.inbound.InboundNetwork.register(sturdyStation);
+        vault.storage().insertStacked(new ItemStack(Items.OAK_PLANKS, 10));
+
+        var plannerTask = new io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTask(
+            UUID.randomUUID(), network, checkpointPos,
+            io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseMergeMode.WEAK,
+            io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTask.DEFAULT_STURDY_THRESHOLD,
+            io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTask.DEFAULT_BRASS_THRESHOLD,
+            8, "frogport_test", 1,
+            io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskState.PLANNED);
+        var plannerPlan = io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseRebalancePlanner
+            .plan(level, checkpoint, plannerTask);
+        int planksMoved = 0;
+        for (var batch : plannerPlan.batches()) {
+            if (!batch.sourceAddress().equals("ledger_test")
+                || !batch.targetAddress().equals("planner_sturdy")) {
+                continue;
+            }
+            for (ItemStack stack : batch.contents()) {
+                if (stack.is(Items.OAK_PLANKS)) {
+                    planksMoved += stack.getCount();
+                }
+            }
+        }
+        if (planksMoved != 10) {
+            return fail("planner moved " + planksMoved + " planks to sturdy, expected 10");
+        }
+
+        level.removeBlockEntity(sturdyStationPos);
+        level.setBlockAndUpdate(sturdyStationPos, Blocks.AIR.defaultBlockState());
+        breakVault(level, sturdyPos);
+        clearRegion(level, sturdyPos.offset(-2, -2, -2), sturdyStationPos.offset(2, 2, 2));
+
         level.removeBlockEntity(checkpointPos);
         level.setBlockAndUpdate(checkpointPos, Blocks.AIR.defaultBlockState());
         level.removeBlockEntity(stationPos);

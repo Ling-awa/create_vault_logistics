@@ -257,7 +257,91 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return false;
     }
 
+    private boolean hasFluidPackages() {
+        return hasIncludedFluidPackages(true);
+    }
+
+    private boolean hasIncludedFluidPackages(boolean includeRebalance) {
+        IItemHandler handler = inputHandler();
+        if (handler == null) {
+            return false;
+        }
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack box = handler.getStackInSlot(slot);
+            if (!PackageItem.isPackage(box) || FluidPackageCompat.contents(box).isEmpty()) {
+                continue;
+            }
+            if (!includeRebalance && packageHasRebalanceTarget(box)) {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private boolean hasNormalStagingWork() {
+        IItemHandler handler = inputHandler();
+        if (handler == null) {
+            return false;
+        }
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack stack = handler.getStackInSlot(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (PackageItem.isPackage(stack)) {
+                if (!packageHasRebalanceTarget(stack)) {
+                    return true;
+                }
+            } else if (!stack.has(AllVaults.REBALANCE_TARGET.get())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasRebalanceStagingWork() {
+        IItemHandler handler = inputHandler();
+        if (handler == null) {
+            return false;
+        }
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack stack = handler.getStackInSlot(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (PackageItem.isPackage(stack)) {
+                if (packageHasRebalanceTarget(stack)) {
+                    return true;
+                }
+            } else if (stack.has(AllVaults.REBALANCE_TARGET.get())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean packageHasRebalanceTarget(ItemStack box) {
+        if (box.isEmpty() || !PackageItem.isPackage(box)) {
+            return false;
+        }
+        if (box.has(AllVaults.REBALANCE_TARGET.get())) {
+            return true;
+        }
+        ItemStackHandler contents = PackageItem.getContents(box);
+        for (int slot = 0; slot < contents.getSlots(); slot++) {
+            if (contents.getStackInSlot(slot).has(AllVaults.REBALANCE_TARGET.get())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private InputSnapshot readInput() {
+        return readInput(true);
+    }
+
+    private InputSnapshot readInput(boolean includeRebalance) {
         List<ItemStack> packages = new ArrayList<>();
         List<ItemStack> loose = new ArrayList<>();
         List<ItemStack> fluidPackages = new ArrayList<>();
@@ -273,6 +357,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 continue;
             }
             if (PackageItem.isPackage(stack)) {
+                if (!includeRebalance && packageHasRebalanceTarget(stack)) {
+                    continue;
+                }
                 packages.add(stack);
                 if (!FluidPackageCompat.contents(stack).isEmpty()) {
                     fluidPackages.add(stack);
@@ -286,6 +373,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     }
                 }
             } else {
+                if (!includeRebalance && stack.has(AllVaults.REBALANCE_TARGET.get())) {
+                    continue;
+                }
                 loose.add(stack.copy());
                 incoming.add(stack.copy());
             }
@@ -422,7 +512,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
     }
 
-    private boolean dispatchFluidPackages() {
+    private boolean dispatchFluidPackages(boolean includeRebalance) {
         if (level == null || level.isClientSide || frequency == null) {
             return false;
         }
@@ -431,8 +521,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return false;
         }
 
-        List<FluidTotal> totals = new ArrayList<>();
-        int sourcePackages = 0;
+        List<FluidTotal> normalTotals = new ArrayList<>();
+        List<FluidChunk> hintedChunks = new ArrayList<>();
+        List<FluidChunk> chunks = new ArrayList<>();
+        int fluidPackages = 0;
         for (int slot = 0; slot < transit.getSlots(); slot++) {
             ItemStack box = transit.getStackInSlot(slot);
             if (!PackageItem.isPackage(box)) {
@@ -442,33 +534,34 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             if (fluids.isEmpty()) {
                 continue;
             }
-            sourcePackages++;
-            for (FluidStack fluid : fluids) {
-                FluidTotal total = null;
-                for (FluidTotal candidate : totals) {
-                    if (FluidStack.isSameFluidSameComponents(candidate.fluid(), fluid)) {
-                        total = candidate;
-                        break;
+            if (!includeRebalance && packageHasRebalanceTarget(box)) {
+                continue;
+            }
+            fluidPackages++;
+            String targetHint = box.get(AllVaults.REBALANCE_TARGET.get());
+            if (targetHint != null && !targetHint.isBlank()) {
+                for (FluidStack fluid : fluids) {
+                    int remaining = fluid.getAmount();
+                    int max = maxFluidPerPackage(fluid);
+                    while (remaining > 0) {
+                        int amount = Math.min(remaining, max);
+                        hintedChunks.add(new FluidChunk(targetHint,
+                            fluid.copyWithAmount(amount), amount));
+                        remaining -= amount;
                     }
                 }
-                if (total == null) {
-                    totals.add(new FluidTotal(fluid.copy(), fluid.getAmount()));
-                } else {
-                    total.amount += fluid.getAmount();
-                }
+            } else {
+                mergeFluidTotal(normalTotals, fluids);
             }
         }
-        if (sourcePackages == 0) {
+        if (fluidPackages == 0) {
             return false;
         }
 
-        // Merge by fluid type, split into <=10B packages, and allocate to
-        // addressed fluid containers. A package may contain only one fluid.
-        List<FluidChunk> chunks = new ArrayList<>();
-        for (FluidTotal total : totals) {
+        // Normal fluid packages keep the existing behavior: allocate by address order.
+        for (FluidTotal total : normalTotals) {
             int remaining = total.amount;
-            ItemStack key = FluidPackageCompat.key(total.fluid());
-            int max = Math.max(1, Math.min(10_000, FluidPackageCompat.maxPerPackage(key)));
+            int max = maxFluidPerPackage(total.fluid());
             for (String address : addresses()) {
                 if (remaining <= 0) {
                     break;
@@ -491,6 +584,46 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
             if (remaining > 0) {
                 return false;
+            }
+        }
+        // Rebalance fluid only gets what normal fluid inbound did not claim.
+        chunks.addAll(hintedChunks);
+
+        // Validate the combined demand per target before creating any outgoing package.
+        Map<String, List<FluidTotal>> demandByAddress = new LinkedHashMap<>();
+        for (FluidChunk chunk : chunks) {
+            List<FluidTotal> demand = demandByAddress.computeIfAbsent(
+                chunk.address(), ignored -> new ArrayList<>());
+            mergeFluidTotal(demand, List.of(chunk.fluid()));
+        }
+        for (Map.Entry<String, List<FluidTotal>> entry : demandByAddress.entrySet()) {
+            WarehouseStationBlockEntity station =
+                InboundNetwork.station(level, frequency, entry.getKey());
+            if (station == null) {
+                return false;
+            }
+            IFluidHandler handler = station.targetFluidHandler();
+            if (handler == null) {
+                return false;
+            }
+            long totalDemand = 0;
+            for (FluidTotal total : entry.getValue()) {
+                totalDemand += total.amount;
+            }
+            long physicalFree = 0;
+            for (int tank = 0; tank < handler.getTanks(); tank++) {
+                physicalFree += Math.max(0,
+                    handler.getTankCapacity(tank) - handler.getFluidInTank(tank).getAmount());
+            }
+            if (totalDemand > physicalFree) {
+                return false;
+            }
+            for (FluidTotal total : entry.getValue()) {
+                int accepted = handler.fill(
+                    total.fluid().copyWithAmount(total.amount), FluidAction.SIMULATE);
+                if (accepted < total.amount) {
+                    return false;
+                }
             }
         }
 
@@ -519,7 +652,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         int slot = 0;
         while (slot < transit.getSlots()) {
             ItemStack box = transit.getStackInSlot(slot);
-            if (!PackageItem.isPackage(box) || FluidPackageCompat.contents(box).isEmpty()) {
+            if (!PackageItem.isPackage(box) || FluidPackageCompat.contents(box).isEmpty()
+                || (!includeRebalance && packageHasRebalanceTarget(box))) {
                 slot++;
                 continue;
             }
@@ -528,6 +662,28 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
         }
         return true;
+    }
+
+    private static int maxFluidPerPackage(FluidStack fluid) {
+        return Math.max(1, Math.min(10_000,
+            FluidPackageCompat.maxPerPackage(FluidPackageCompat.key(fluid))));
+    }
+
+    private static void mergeFluidTotal(List<FluidTotal> totals, List<FluidStack> fluids) {
+        for (FluidStack fluid : fluids) {
+            FluidTotal total = null;
+            for (FluidTotal candidate : totals) {
+                if (FluidStack.isSameFluidSameComponents(candidate.fluid(), fluid)) {
+                    total = candidate;
+                    break;
+                }
+            }
+            if (total == null) {
+                totals.add(new FluidTotal(fluid.copy(), fluid.getAmount()));
+            } else {
+                total.amount += fluid.getAmount();
+            }
+        }
     }
 
     private static final class FluidTotal {
@@ -553,8 +709,16 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (level == null || level.isClientSide) {
             return false;
         }
-        boolean fluidSent = dispatchFluidPackages();
-        ShipmentPlan plan = buildPlan(player);
+        boolean normalWork = hasNormalStagingWork();
+        boolean rebalanceWork = hasRebalanceStagingWork();
+        boolean normalOnly = normalWork && rebalanceWork;
+        boolean fluidSent = dispatchFluidPackages(!normalOnly);
+        if (!fluidSent && hasIncludedFluidPackages(!normalOnly)) {
+            // Do not let the item path extract and discard fluid packages that could not
+            // be routed this pass.
+            return false;
+        }
+        ShipmentPlan plan = buildPlan(player, !normalOnly);
         if (plan == null) {
             return fluidSent;
         }
@@ -640,22 +804,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         // Mixed input: both package items and loose stacks in the intermediate vault
         // are consumed by this dispatch. Keep every extracted stack for rollback.
         List<ItemStack> sourceStacks = new ArrayList<>();
-        int slot = 0;
-        while (slot < transit.getSlots()) {
-            ItemStack stack = transit.getStackInSlot(slot);
-            if (stack.isEmpty()) {
-                slot++;
-                continue;
-            }
-            int amount = PackageItem.isPackage(stack) ? stack.getCount() : stack.getCount();
-            ItemStack extracted = transit.extractItem(slot, amount, false);
-            if (extracted.isEmpty()) {
-                slot++;
-            } else {
-                sourceStacks.add(extracted);
-                // Slots shift after a removal; do not increment yet.
-            }
-        }
+        extractTransit(transit, !normalOnly, sourceStacks);
 
         int sent = 0;
         boolean failed = false;
@@ -692,6 +841,40 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         message(player, Component.translatable(
             "create_varied_vaults.checkpoint.sent", sent), true);
         return true;
+    }
+
+    /**
+     * Extract only the packages this dispatch is allowed to consume. Normal inbound can be
+     * processed while rebalance packages stay in staging for a later pass.
+     */
+    private void extractTransit(IItemHandler transit, boolean includeRebalance,
+                                List<ItemStack> extractedOut) {
+        int slot = 0;
+        while (slot < transit.getSlots()) {
+            ItemStack stack = transit.getStackInSlot(slot);
+            if (stack.isEmpty()) {
+                slot++;
+                continue;
+            }
+            if (!includeRebalance) {
+                if (PackageItem.isPackage(stack) && packageHasRebalanceTarget(stack)) {
+                    slot++;
+                    continue;
+                }
+                if (!PackageItem.isPackage(stack)
+                    && stack.has(AllVaults.REBALANCE_TARGET.get())) {
+                    slot++;
+                    continue;
+                }
+            }
+            ItemStack extracted = transit.extractItem(slot, stack.getCount(), false);
+            if (extracted.isEmpty()) {
+                slot++;
+            } else {
+                extractedOut.add(extracted);
+                // Slots shift after a removal; do not increment yet.
+            }
+        }
     }
 
     public List<String> debugLines() {
@@ -758,17 +941,24 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     private ShipmentPlan buildPlan(Player player) {
+        return buildPlan(player, true);
+    }
+
+    private ShipmentPlan buildPlan(Player player, boolean includeRebalance) {
         if (frequency == null) {
             message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.no_frequency"), true);
             return null;
         }
-        List<ItemStack> incoming = readIncoming();
+        List<ItemStack> incoming = readInput(includeRebalance).incoming();
         if (incoming.isEmpty()) {
             message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.no_packages"), true);
             return null;
         }
+        // Normal inbound gets first claim on capacity; rebalance packages only use what is left.
+        incoming.sort(Comparator.comparingInt(stack ->
+            stack.has(AllVaults.REBALANCE_TARGET.get()) ? 1 : 0));
         List<WarehouseStationBlockEntity> stations = InboundNetwork.stations(level, frequency);
         stations.sort(Comparator.comparing(WarehouseStationBlockEntity::address));
         List<WarehouseCandidate> candidates = new ArrayList<>();
