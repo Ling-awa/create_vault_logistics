@@ -90,21 +90,32 @@ public final class InboundMenus {
             @Override
             public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
                 buffer.writeBlockPos(checkpoint.getBlockPos());
-                buffer.writeUtf(checkpoint.stagingAddress());
+                java.util.List<io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTask> tasks =
+                    java.util.List.of();
                 if (checkpoint.getLevel() instanceof net.minecraft.server.level.ServerLevel level) {
-                    java.util.List<io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTask> tasks =
-                        io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskSavedData.get(level)
-                            .tasksAt(checkpoint.getBlockPos());
-                    buffer.writeVarInt(tasks.size());
-                    for (var task : tasks) {
-                        buffer.writeUUID(task.id());
-                        buffer.writeUtf(task.type().id());
-                        buffer.writeVarInt(task.threshold());
-                        buffer.writeUtf(task.state().name());
-                        buffer.writeUtf(task.stagingAddress());
+                    tasks = io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskSavedData
+                        .get(level).tasksAt(checkpoint.getBlockPos());
+                }
+                String staging = checkpoint.stagingAddress();
+                if (staging.isBlank()) {
+                    // A task already contains a staging snapshot; use it as a fallback when
+                    // the checkpoint field was not loaded/synced.
+                    for (int i = tasks.size() - 1; i >= 0; i--) {
+                        String taskStaging = tasks.get(i).stagingAddress();
+                        if (!taskStaging.isBlank()) {
+                            staging = taskStaging;
+                            break;
+                        }
                     }
-                } else {
-                    buffer.writeVarInt(0);
+                }
+                buffer.writeUtf(staging);
+                buffer.writeVarInt(tasks.size());
+                for (var task : tasks) {
+                    buffer.writeUUID(task.id());
+                    buffer.writeUtf(task.type().id());
+                    buffer.writeVarInt(task.threshold());
+                    buffer.writeUtf(task.state().name());
+                    buffer.writeUtf(task.stagingAddress());
                 }
             }
         });

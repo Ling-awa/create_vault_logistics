@@ -90,6 +90,15 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
             stagingAddress = checkpoint.stagingAddress();
             CreateVariedVaults.LOGGER.info("[tasks] client fallback staging='{}'", stagingAddress);
         }
+        if (stagingAddress.isBlank()) {
+            for (int i = tasks.size() - 1; i >= 0; i--) {
+                if (!tasks.get(i).stagingAddress().isBlank()) {
+                    stagingAddress = tasks.get(i).stagingAddress();
+                    CreateVariedVaults.LOGGER.info("[tasks] client task fallback staging='{}'", stagingAddress);
+                    break;
+                }
+            }
+        }
         return checkpoint;
     }
 
