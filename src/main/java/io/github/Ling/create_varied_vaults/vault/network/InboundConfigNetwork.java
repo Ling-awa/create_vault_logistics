@@ -105,10 +105,7 @@ public final class InboundConfigNetwork {
             if (!(level.getBlockEntity(payload.pos()) instanceof InboundCheckpointBlockEntity checkpoint)) {
                 return;
             }
-            if (!checkpoint.setStagingAddress(payload.stagingAddress())) {
-                player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
-                    "create_varied_vaults.gui.staging_invalid", payload.stagingAddress()), true);
-            }
+            checkpoint.setStagingAddress(payload.stagingAddress());
             checkpoint.sync();
         });
     }

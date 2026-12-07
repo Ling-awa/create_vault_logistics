@@ -165,12 +165,14 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     /**
-     * 手动设置整理任务的中转仓库地址。
+     * 手动设置整理任务的中转地址。
      *
-     * <p>空字符串表示清除；非空地址必须在同一物流网络里存在。真正的“不能等于源/目标仓库”检查要等
-     * 具体任务规划时才能做，这里只保证地址有效并持久化。
+     * <p>staging 是**包裹路由地址**，不要求它是仓库站点：可以直接填 Frogport、锁链端口或其他
+     * 包裹接收端的地址。真正能否送达由发送时的 Create 物流网络决定。
      *
-     * @return false 表示地址格式/网络校验失败，原值不变
+     * <p>空字符串表示清除。这里只做格式清理（去空白、去 # 前缀、限长），不检查地址是否存在。
+     *
+     * @return 原值未变化时也返回 true
      */
     public boolean setStagingAddress(String next) {
         String trimmed = next == null ? "" : next.trim();
@@ -182,18 +184,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
         if (trimmed.equals(stagingAddress)) {
             return true;
-        }
-        if (!trimmed.isEmpty()) {
-            if (!(level instanceof net.minecraft.server.level.ServerLevel serverLevel)
-                || frequency == null) {
-                return false;
-            }
-            boolean known = InboundNetwork.station(level, frequency, trimmed) != null
-                || io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseLedger.snapshot(
-                    serverLevel, frequency, trimmed) != null;
-            if (!known) {
-                return false;
-            }
         }
         stagingAddress = trimmed;
         sync();
