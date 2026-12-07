@@ -13,6 +13,7 @@ import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseBindingStatus;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -95,6 +96,13 @@ public final class WarehouseTaskExecutor {
                 return;
             }
             PLANS.put(task.id(), plan);
+            for (ConsolidationPlanner.Batch batch : plan.batches()) {
+                int items = batch.contents().stream().mapToInt(ItemStack::getCount).sum();
+                CreateVariedVaults.LOGGER.info(
+                    "[tasks] {} plan {} -> {}: {} stack(s), {} item(s)",
+                    task.id(), batch.sourceAddress(), batch.targetAddress(),
+                    batch.contents().size(), items);
+            }
             CreateVariedVaults.LOGGER.info("[tasks] {} planned {} package(s) at {}",
                 task.id(), plan.batches().size(), task.checkpointPos());
         }
