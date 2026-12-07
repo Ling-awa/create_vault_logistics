@@ -44,6 +44,9 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
 
     @Override
     protected void initAndReadInventory(InboundCheckpointBlockEntity checkpoint) {
+        if (checkpoint == null) {
+            return;
+        }
         // The client constructor calls this after createOnClient(); keep the packet data there.
         if (checkpoint.getLevel() instanceof ServerLevel level) {
             checkpointPos = checkpoint.getBlockPos();
@@ -76,8 +79,14 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
                 data.readUtf(), data.readUtf()));
         }
         tasks = List.copyOf(views);
-        return Minecraft.getInstance().level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint
-            ? checkpoint : null;
+        InboundCheckpointBlockEntity checkpoint =
+            Minecraft.getInstance().level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity found
+                ? found : null;
+        // If the menu packet beat the block-entity update, fall back to the client BE's copy.
+        if (stagingAddress.isBlank() && checkpoint != null) {
+            stagingAddress = checkpoint.stagingAddress();
+        }
+        return checkpoint;
     }
 
     @Override
