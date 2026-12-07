@@ -42,8 +42,18 @@ public final class ConsolidationPlanner {
                 continue;
             }
             WarehouseSnapshot.Builder builder = WarehouseSnapshot.builder();
-            for (ItemStack stack : station.stockContents()) {
-                builder.add(stack);
+            net.neoforged.neoforge.items.IItemHandler handler = station.itemHandler();
+            if (handler != null) {
+                for (int slot = 0; slot < handler.getSlots(); slot++) {
+                    ItemStack stack = handler.getStackInSlot(slot);
+                    if (!stack.isEmpty()) {
+                        builder.add(stack);
+                    }
+                }
+            } else {
+                for (ItemStack stack : station.stockContents()) {
+                    builder.add(stack);
+                }
             }
             WarehouseSnapshot snapshot = builder.build(level.getGameTime(), 0, true);
             if (!snapshot.items().isEmpty()) {

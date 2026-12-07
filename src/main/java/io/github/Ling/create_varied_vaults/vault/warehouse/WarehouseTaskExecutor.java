@@ -8,20 +8,24 @@ import java.util.UUID;
 
 import io.github.Ling.create_varied_vaults.CreateVariedVaults;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.inbound.InboundNetwork;
+import io.github.Ling.create_varied_vaults.vault.inbound.SendPortBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseBinding;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseBindingStatus;
+import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.items.IItemHandler;
 
+import com.simibubi.create.content.logistics.BigItemStack;
 import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
-import com.simibubi.create.content.logistics.packager.PackagingRequest;
-
-import org.apache.commons.lang3.mutable.MutableBoolean;
 
 /**
  * 同类归并的批量执行器。
@@ -153,19 +157,74 @@ public final class WarehouseTaskExecutor {
             return false;
         }
         PackagerBlockEntity packager = binding.packagers().stream().findFirst().orElse(null);
-        if (packager == null) {
+        if (packager == null || packager.queuedExitingPackages.size() >= 16) {
+            return false;
+        }
+        WarehouseStationBlockEntity station =
+            InboundNetwork.station(level, checkpoint.frequency(), batch.sourceAddress());
+        if (station == null) {
+            return false;
+        }
+        IItemHandler source = station.itemHandler();
+        if (source == null) {
             return false;
         }
 
-        List<PackagingRequest> requests = new ArrayList<>();
-        for (var stack : batch.contents()) {
-            requests.add(PackagingRequest.create(
-                stack.copyWithCount(1), stack.getCount(), task.stagingAddress(), 0,
-                new MutableBoolean(false), 1, level.random.nextInt(), null));
+        List<ItemStack> extracted = extractExact(level, station.getBlockPos(), source, batch.contents());
+        if (extracted == null) {
+            return false;
         }
-        int before = requests.stream().mapToInt(PackagingRequest::getCount).sum();
-        packager.attemptToSend(requests);
-        int after = requests.stream().mapToInt(PackagingRequest::getCount).sum();
-        return after < before;
+        ItemStack box = SendPortBlockEntity.createPackage(task.stagingAddress(), extracted);
+        if (box.isEmpty()) {
+            restore(level, station.getBlockPos(), source, extracted);
+            return false;
+        }
+        // Queue the fully built package directly; do not let Packager choose/extract from a
+        // possibly different adjacent inventory.
+        packager.queuedExitingPackages.add(new BigItemStack(box, 1));
+        packager.notifyUpdate();
+        return true;
+    }
+
+    private static List<ItemStack> extractExact(ServerLevel level, BlockPos sourcePos,
+                                                IItemHandler source, List<ItemStack> wanted) {
+        List<ItemStack> extracted = new ArrayList<>();
+        for (ItemStack target : wanted) {
+            int remaining = target.getCount();
+            for (int slot = 0; slot < source.getSlots() && remaining > 0; slot++) {
+                ItemStack existing = source.getStackInSlot(slot);
+                if (existing.isEmpty() || !ItemStack.isSameItemSameComponents(existing, target)) {
+                    continue;
+                }
+                int fromSlot = Math.min(existing.getCount(), remaining);
+                while (fromSlot > 0) {
+                    ItemStack got = source.extractItem(slot, fromSlot, false);
+                    if (got.isEmpty()) {
+                        break;
+                    }
+                    extracted.add(got);
+                    remaining -= got.getCount();
+                    fromSlot -= got.getCount();
+                }
+            }
+            if (remaining > 0) {
+                restore(level, sourcePos, source, extracted);
+                return null;
+            }
+        }
+        return extracted;
+    }
+
+    private static void restore(ServerLevel level, BlockPos sourcePos, IItemHandler handler,
+                                List<ItemStack> stacks) {
+        for (ItemStack stack : stacks) {
+            ItemStack remaining = stack.copy();
+            for (int slot = 0; slot < handler.getSlots() && !remaining.isEmpty(); slot++) {
+                remaining = handler.insertItem(slot, remaining, false);
+            }
+            if (!remaining.isEmpty()) {
+                Block.popResource(level, sourcePos, remaining);
+            }
+        }
     }
 }
