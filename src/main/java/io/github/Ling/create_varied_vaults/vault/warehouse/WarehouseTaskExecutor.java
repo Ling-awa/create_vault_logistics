@@ -1,5 +1,6 @@
 package io.github.Ling.create_varied_vaults.vault.warehouse;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,18 +23,20 @@ import com.simibubi.create.content.logistics.packager.PackagingRequest;
 import org.apache.commons.lang3.mutable.MutableBoolean;
 
 /**
- * 同类归并的第一版执行器。
+ * 同类归并的批量执行器。
  *
- * <p>每个任务一次只发一包到 staging；staging 检查站用现有分拣逻辑把包送到过滤/优先级最合适的目标。
- * 这样源仓库不会直接进目标仓库，且暂时只依赖一个在途包，避免没有账本时重复超发。
+ * <p>任务第一次执行时一次性算出完整 {@link ConsolidationPlanner.Plan}，之后按规划好的批次发送；
+ * 每个批次最多 9 格，因此一个包裹会尽量装满。不同源仓库可以在同一轮各自发包。
  */
 @EventBusSubscriber(modid = CreateVariedVaults.MODID)
 public final class WarehouseTaskExecutor {
 
     private static final int SCAN_INTERVAL_TICKS = 20;
-    private static final int SEND_COOLDOWN_TICKS = 200;
     private static final int COMPLETION_GRACE_TICKS = 600;
+    private static final int MAX_PACKAGES_PER_CYCLE = 16;
     private static final long NEVER_SENT = Long.MIN_VALUE / 2;
+
+    private static final Map<UUID, ConsolidationPlanner.Plan> PLANS = new HashMap<>();
     private static final Map<UUID, Long> LAST_SEND = new HashMap<>();
 
     private WarehouseTaskExecutor() {
@@ -74,44 +77,68 @@ public final class WarehouseTaskExecutor {
             return;
         }
 
-        // Let the staging checkpoint drain what has already arrived before sending more.
+        // Drain what has arrived before sending the next batch.
         if (checkpoint.hasStagingWork()) {
             checkpoint.dispatch(null);
             return;
         }
 
-        long now = level.getGameTime();
-        long last = LAST_SEND.getOrDefault(task.id(), NEVER_SENT);
-        if (now - last < SEND_COOLDOWN_TICKS) {
-            return;
+        ConsolidationPlanner.Plan plan = PLANS.get(task.id());
+        if (plan == null) {
+            plan = ConsolidationPlanner.plan(level, checkpoint);
+            if (plan.isEmpty()) {
+                data.updateState(task.id(), WarehouseTaskState.COMPLETED);
+                LAST_SEND.remove(task.id());
+                PLANS.remove(task.id());
+                CreateVariedVaults.LOGGER.info("[tasks] {} completed (nothing to consolidate) at {}",
+                    task.id(), task.checkpointPos());
+                return;
+            }
+            PLANS.put(task.id(), plan);
+            CreateVariedVaults.LOGGER.info("[tasks] {} planned {} package(s) at {}",
+                task.id(), plan.batches().size(), task.checkpointPos());
         }
 
-        ConsolidationPlanner.Move move = ConsolidationPlanner.findMove(level, checkpoint);
-        if (move == null) {
-            // Give the last package time to arrive at staging and be sorted before declaring done.
+        if (plan.isEmpty()) {
+            long now = level.getGameTime();
+            long last = LAST_SEND.getOrDefault(task.id(), NEVER_SENT);
             if (last != NEVER_SENT && now - last < COMPLETION_GRACE_TICKS) {
                 return;
             }
             data.updateState(task.id(), WarehouseTaskState.COMPLETED);
+            PLANS.remove(task.id());
             LAST_SEND.remove(task.id());
             CreateVariedVaults.LOGGER.info("[tasks] {} completed at {}", task.id(), task.checkpointPos());
             return;
         }
 
-        if (!sendToStaging(level, checkpoint, task, move)) {
-            return;
+        List<ConsolidationPlanner.Batch> remaining = new ArrayList<>(plan.batches());
+        int sent = 0;
+        int budget = MAX_PACKAGES_PER_CYCLE;
+        for (ConsolidationPlanner.Batch batch : plan.batches()) {
+            if (budget <= 0) {
+                break;
+            }
+            if (!sendBatch(level, checkpoint, task, batch)) {
+                continue;
+            }
+            remaining.remove(batch);
+            budget--;
+            sent++;
         }
-        data.updateState(task.id(), WarehouseTaskState.RUNNING);
-        LAST_SEND.put(task.id(), now);
-        CreateVariedVaults.LOGGER.info("[tasks] {} moving {} x{} from {} to staging {}",
-            task.id(), move.stack().getHoverName().getString(), move.amount(),
-            move.sourceAddress(), task.stagingAddress());
+        PLANS.put(task.id(), new ConsolidationPlanner.Plan(remaining));
+        if (sent > 0) {
+            data.updateState(task.id(), WarehouseTaskState.RUNNING);
+            LAST_SEND.put(task.id(), level.getGameTime());
+            CreateVariedVaults.LOGGER.info("[tasks] {} sent {} package(s), {} remaining",
+                task.id(), sent, remaining.size());
+        }
     }
 
-    private static boolean sendToStaging(ServerLevel level, InboundCheckpointBlockEntity checkpoint,
-                                         WarehouseTask task, ConsolidationPlanner.Move move) {
+    private static boolean sendBatch(ServerLevel level, InboundCheckpointBlockEntity checkpoint,
+                                     WarehouseTask task, ConsolidationPlanner.Batch batch) {
         WarehouseBinding binding = checkpoint.bindings().stream()
-            .filter(candidate -> candidate.address().equals(move.sourceAddress()))
+            .filter(candidate -> candidate.address().equals(batch.sourceAddress()))
             .filter(candidate -> candidate.status() == WarehouseBindingStatus.READY)
             .findFirst().orElse(null);
         if (binding == null) {
@@ -121,13 +148,16 @@ public final class WarehouseTaskExecutor {
         if (packager == null) {
             return false;
         }
-        PackagingRequest request = PackagingRequest.create(
-            move.stack().copyWithCount(1), move.amount(), task.stagingAddress(), 0,
-            new MutableBoolean(false), 1, level.random.nextInt(), null);
-        // PackagerBlockEntity mutates this list (remove/advance requests).
-        List<PackagingRequest> requests = new java.util.ArrayList<>();
-        requests.add(request);
+
+        List<PackagingRequest> requests = new ArrayList<>();
+        for (var stack : batch.contents()) {
+            requests.add(PackagingRequest.create(
+                stack.copyWithCount(1), stack.getCount(), task.stagingAddress(), 0,
+                new MutableBoolean(false), 1, level.random.nextInt(), null));
+        }
+        int before = requests.stream().mapToInt(PackagingRequest::getCount).sum();
         packager.attemptToSend(requests);
-        return request.getCount() < move.amount();
+        int after = requests.stream().mapToInt(PackagingRequest::getCount).sum();
+        return after < before;
     }
 }

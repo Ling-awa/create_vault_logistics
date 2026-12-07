@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import io.github.Ling.create_varied_vaults.vault.capacity.CapacitySnapshot;
 import io.github.Ling.create_varied_vaults.vault.inbound.CheckpointAddressSettings;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundNetwork;
@@ -15,23 +16,24 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * 同类归并的只读规划器。
+ * 同类归并的批量规划器。
  *
- * <p>先按检查站地址过滤筛选“能接受该物品且已经拥有该物品”的仓库，再选优先级最高/顺序最靠前的目标。
- * 其余拥有同物品的仓库都是源。源仓库自己的过滤是否接受物品不改变它作为源，因此：
- * A 有 200 个木板但过滤拒绝木板、B 有 1 个木板且接受木板时，目标仍是 B，A 会被搬走。
+ * <p>先一次性算出“哪些源仓库的哪些物品要进哪个目标仓库”，再按目标容量分配，最后按
+ * 源+目标打包成最多 9 格的包裹。执行器只负责把这些预计算好的包裹发出去。
  *
- * <p>如果没有任何“已拥有且接受”的仓库，就不做任何移动；这符合“不主动把物品搬到没有同类的地方”。
+ * <p>目标必须已经拥有该物品且过滤接受；源仓库自己的过滤是否接受不影响它作为源。
+ * 因此 A 有 200 个木板但过滤拒绝木板、B 有 1 个木板且接受木板时，目标仍是 B，A 会被搬走。
  */
 public final class ConsolidationPlanner {
 
     private ConsolidationPlanner() {
     }
 
-    public static Move findMove(ServerLevel level, InboundCheckpointBlockEntity checkpoint) {
+    public static Plan plan(ServerLevel level, InboundCheckpointBlockEntity checkpoint) {
         Map<String, AddressStock> byAddress = new LinkedHashMap<>();
         for (String address : checkpoint.addresses()) {
-            WarehouseStationBlockEntity station = InboundNetwork.station(level, checkpoint.frequency(), address);
+            WarehouseStationBlockEntity station =
+                InboundNetwork.station(level, checkpoint.frequency(), address);
             if (station == null) {
                 continue;
             }
@@ -49,7 +51,7 @@ public final class ConsolidationPlanner {
             }
         }
         if (byAddress.size() < 2) {
-            return null;
+            return Plan.EMPTY;
         }
 
         Map<StockKey, List<Holding>> holdingsByItem = new LinkedHashMap<>();
@@ -65,18 +67,23 @@ public final class ConsolidationPlanner {
             }
         }
 
-        Move best = null;
+        // Target capacity is shared by every item that consolidates into the same warehouse.
+        Map<String, CapacitySnapshot> targetCapacities = new LinkedHashMap<>();
+        Map<String, List<ItemStack>> batchesBySourceAndTarget = new LinkedHashMap<>();
         for (List<Holding> holdings : holdingsByItem.values()) {
             if (holdings.size() < 2) {
                 continue;
             }
             List<Holding> targets = new ArrayList<>();
             for (Holding holding : holdings) {
-                if (holding.accepts()) {
-                    long free = holding.stock().station().capacitySnapshot().freeFor(holding.prototype());
-                    if (free > 0) {
-                        targets.add(holding);
-                    }
+                if (!holding.accepts()) {
+                    continue;
+                }
+                CapacitySnapshot capacity = targetCapacities.computeIfAbsent(
+                    holding.stock().address(),
+                    ignored -> holding.stock().station().capacitySnapshot());
+                if (capacity.freeFor(holding.prototype()) > 0) {
+                    targets.add(holding);
                 }
             }
             if (targets.isEmpty()) {
@@ -84,28 +91,65 @@ public final class ConsolidationPlanner {
             }
             targets.sort(targetComparator());
             Holding target = targets.get(0);
+            CapacitySnapshot targetCapacity = targetCapacities.get(target.stock().address());
 
-            for (Holding source : holdings) {
-                if (source == target) {
+            List<Holding> sources = new ArrayList<>(holdings);
+            sources.remove(target);
+            sources.sort(sourceComparator());
+
+            for (Holding source : sources) {
+                if (source.amount() <= 0) {
                     continue;
                 }
-                long free = target.stock().station().capacitySnapshot().freeFor(source.prototype());
+                long free = targetCapacity.freeFor(source.prototype());
                 if (free <= 0) {
-                    continue;
+                    break;
                 }
-                int maxPerPackage = Math.max(1, source.prototype().getMaxStackSize()) * 9;
-                int amount = (int) Math.min(Math.min(source.amount(), free), maxPerPackage);
+                int amount = (int) Math.min(source.amount(), free);
                 if (amount <= 0) {
                     continue;
                 }
-                Move candidate = new Move(source.stock().address(), target.stock().address(),
-                    source.prototype(), amount);
-                if (best == null || source.amount() > best.amount()) {
-                    best = candidate;
+                long accepted = targetCapacity.insert(source.prototype().copyWithCount(amount));
+                if (accepted <= 0) {
+                    continue;
                 }
+                appendStacks(batchesBySourceAndTarget,
+                    key(source.stock().address(), target.stock().address()),
+                    source.prototype(), (int) accepted);
             }
         }
-        return best;
+
+        List<Batch> batches = new ArrayList<>();
+        for (Map.Entry<String, List<ItemStack>> entry : batchesBySourceAndTarget.entrySet()) {
+            String[] parts = entry.getKey().split("\u0000", 2);
+            List<ItemStack> flat = flatStacks(entry.getValue());
+            for (int start = 0; start < flat.size(); start += 9) {
+                int end = Math.min(start + 9, flat.size());
+                batches.add(new Batch(parts[0], parts[1],
+                    List.copyOf(flat.subList(start, end))));
+            }
+        }
+        return batches.isEmpty() ? Plan.EMPTY : new Plan(List.copyOf(batches));
+    }
+
+    private static void appendStacks(Map<String, List<ItemStack>> map, String key,
+                                     ItemStack prototype, int amount) {
+        List<ItemStack> stacks = map.computeIfAbsent(key, ignored -> new ArrayList<>());
+        int max = Math.max(1, prototype.getMaxStackSize());
+        int remaining = amount;
+        while (remaining > 0) {
+            int count = Math.min(remaining, max);
+            stacks.add(prototype.copyWithCount(count));
+            remaining -= count;
+        }
+    }
+
+    private static List<ItemStack> flatStacks(List<ItemStack> stacks) {
+        return new ArrayList<>(stacks);
+    }
+
+    private static String key(String source, String target) {
+        return source + "\u0000" + target;
     }
 
     private static Comparator<Holding> targetComparator() {
@@ -115,7 +159,28 @@ public final class ConsolidationPlanner {
             .thenComparing(h -> h.stock().address());
     }
 
-    public record Move(String sourceAddress, String targetAddress, ItemStack stack, int amount) {
+    private static Comparator<Holding> sourceComparator() {
+        return Comparator
+            .comparing((Holding h) -> h.accepts() ? 1 : 0)
+            .thenComparing(Comparator.comparingLong(Holding::amount).reversed());
+    }
+
+    public record Batch(String sourceAddress, String targetAddress, List<ItemStack> contents) {
+        public Batch {
+            contents = List.copyOf(contents);
+        }
+    }
+
+    public record Plan(List<Batch> batches) {
+        public static final Plan EMPTY = new Plan(List.of());
+
+        public Plan {
+            batches = List.copyOf(batches);
+        }
+
+        public boolean isEmpty() {
+            return batches.isEmpty();
+        }
     }
 
     private record AddressStock(String address, WarehouseStationBlockEntity station,
