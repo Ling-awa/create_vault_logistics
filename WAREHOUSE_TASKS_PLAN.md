@@ -161,18 +161,22 @@ create_varied_vaults:package_sequence
 - [x] 任务规划前能读到 staging 地址；
 - [x] 服务端自检覆盖任意地址、清空、NBT 写入/读取往返。
 
-### P5 整理任务 UI 与任务对象（UI 外壳已完成，任务类型待接）
+### P5 整理任务 UI 与任务对象（基础版已完成）
 
 - 潜行右键仓储管理员打开独立的「仓库整理」界面，与检查站的排序阈值界面分开。
-- 当前界面只有 staging 地址；任务类型/参数区已预留。
+- 界面支持：
+  - 填写/保存 staging 地址；
+  - 循环选择任务类型；
+  - 设置数量阈值（只对低数量/高数量类型生效）；
+  - 创建任务、删除任务、查看当前任务状态。
 - 任务类型：
-  - 同类归并；
-  - 低数量/不可堆叠 -> 坚固库；
-  - 过滤不符 -> 其他库；
-  - 高数量 -> 黄铜库；
-  - 后续扩展。
-- 任务参数先做保守版本：范围、目标仓库类型、数量阈值、预算。
-- 任务持久化到 `WarehouseTaskSavedData`。
+  - `CONSOLIDATE` 同类归并；
+  - `LOW_COUNT_TO_STURDY` 低数量/不可堆叠 -> 坚固库；
+  - `FILTER_MISMATCH` 过滤不符 -> 其他库；
+  - `HIGH_COUNT_TO_BRASS` 高数量 -> 黄铜库。
+- 任务持久化到 `WarehouseTaskSavedData`，按检查站坐标归属；创建时快照 staging 地址。
+- 当前任务状态只到 `PLANNED`；规划器/执行器在 P6/P7 接入。
+- 每个检查站最多 32 条任务；UI 每次显示前 3 条。
 
 ### P6 规划器
 
@@ -272,13 +276,14 @@ create_varied_vaults:package_sequence
 ## 6. 当前实现边界
 
 - 已完成快照、持久化、脏标记、轮流审计、锁链索引、调试命令。
-- 已完成 staging 地址输入框、网络校验、NBT 持久化和调试输出。
+- 已完成 staging 地址输入框、网络校验（仅格式）、NBT 持久化和调试输出。
 - 已完成「检查站排序阈值」与「仓储管理员整理任务」两个潜行右键 GUI 的分离。
+- 已完成 P5 基础版：任务类型枚举、`WarehouseTask`、`WarehouseTaskSavedData`、任务创建/删除/列表 UI。
 - 已删除旧 `warehouse_manager` 方块/物品/菜单/网络包；仓储管理员现在指检查站旁的烈焰人/坐骑 keeper。
 - 仓库绑定状态只要求同网络 Packager，不检查 Frogport、锁链或任何特定包裹运输方式；删除 `NO_FROGPORT` 状态。
-- **还没有**接入任务账本、在途记录、批次执行、整理任务规划器/执行器。
+- **还没有**接入任务执行器、任务规划器、在途记录、批次执行。
 - 现有 Stock Keeper/检查站仍使用实时库存做实际发货；快照目前用于观察和后续规划基础。
-- 下一步做 `WarehouseTaskSavedData` 和任务类型 UI。
+- 下一步做 P6 规划器：从任务生成只读 `MovePlan`，不抽物品。
 
 ---
 
@@ -292,7 +297,9 @@ create_varied_vaults:package_sequence
 - [x] version 语义（无变化不递增）；
 - [x] 构建；
 - [x] 服务端自检；
-- [x] staging 地址有效/非法/清空与 NBT 更新标签。
+- [x] staging 地址任意接收端/清空与 NBT 往返；
+- [x] 任务创建快照 staging、按检查站归属、删除；
+- [x] 任务 SavedData NBT 往返。
 
 后续：
 

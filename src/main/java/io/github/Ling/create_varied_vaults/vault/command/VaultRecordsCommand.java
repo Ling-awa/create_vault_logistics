@@ -89,6 +89,8 @@ public final class VaultRecordsCommand {
                     .executes(ctx -> auditWarehouses(ctx.getSource())))
                 .then(Commands.literal("packages")
                     .executes(ctx -> listChainPackages(ctx.getSource())))
+                .then(Commands.literal("tasks")
+                    .executes(ctx -> listWarehouseTasks(ctx.getSource())))
                 .then(Commands.argument("address", StringArgumentType.greedyString())
                     .executes(ctx -> listWarehouses(ctx.getSource(),
                         StringArgumentType.getString(ctx, "address")))))
@@ -233,6 +235,26 @@ public final class VaultRecordsCommand {
         source.sendSuccess(() -> Component.literal(
             "Audited " + audited + " warehouse(s) in " + level.dimension().location()), true);
         return audited;
+    }
+
+    private static int listWarehouseTasks(CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        var tasks = io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskSavedData
+            .get(level).all();
+        int shown = 0;
+        for (var task : tasks) {
+            if (shown++ >= 40) {
+                break;
+            }
+            source.sendSuccess(() -> Component.literal(String.format(
+                "%s type=%s state=%s checkpoint=%s threshold=%d staging=%s",
+                shortId(task.id()), task.type().id(), task.state(),
+                task.checkpointPos().toShortString(), task.threshold(),
+                task.stagingAddress().isBlank() ? "<unset>" : task.stagingAddress())), false);
+        }
+        source.sendSuccess(() -> Component.literal(
+            tasks.size() + " warehouse task(s) in " + level.dimension().location()), false);
+        return tasks.size();
     }
 
     private static int listChainPackages(CommandSourceStack source) {

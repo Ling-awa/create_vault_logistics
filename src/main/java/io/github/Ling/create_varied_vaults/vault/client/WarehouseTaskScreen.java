@@ -1,13 +1,18 @@
 package io.github.Ling.create_varied_vaults.vault.client;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.simibubi.create.foundation.gui.AllIcons;
 import com.simibubi.create.foundation.gui.menu.AbstractSimiContainerScreen;
 import com.simibubi.create.foundation.gui.widget.IconButton;
 
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseTaskMenu;
 import io.github.Ling.create_varied_vaults.vault.network.InboundConfigNetwork;
+import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskType;
 
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
@@ -17,25 +22,31 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /**
  * 仓储管理员的整理任务界面。
  *
- * <p>它只负责任务相关设置（当前是暂存仓库地址），与检查站方块的排序阈值界面分离。
- * 任务类型/执行队列在后续阶段接入。
+ * <p>它只负责任务相关设置（暂存地址、任务类型/阈值、任务列表），
+ * 与检查站方块的排序阈值界面分离。
  */
 public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTaskMenu> {
 
+    private static final int VISIBLE_TASKS = 3;
+
+    private final List<WarehouseTaskMenu.TaskView> tasks;
+    private WarehouseTaskType selectedType = WarehouseTaskType.CONSOLIDATE;
     private EditBox stagingBox;
-    private IconButton confirmButton;
+    private EditBox thresholdBox;
+    private Button typeButton;
 
     public WarehouseTaskScreen(WarehouseTaskMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
+        tasks = new ArrayList<>(menu.tasks);
     }
 
     @Override
     protected void init() {
-        setWindowSize(192, 18 + 20 * 4 + 33);
+        setWindowSize(232, 240);
         super.init();
         clearWidgets();
 
-        stagingBox = new EditBox(font, leftPos + 16, topPos + 58, 160, 16,
+        stagingBox = new EditBox(font, leftPos + 92, topPos + 30, 128, 16,
             Component.translatable("create_varied_vaults.gui.staging_address"));
         stagingBox.setMaxLength(64);
         stagingBox.setValue(menu.stagingAddress);
@@ -43,10 +54,79 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
             Component.translatable("create_varied_vaults.gui.staging_hint")));
         addRenderableWidget(stagingBox);
 
-        confirmButton = new IconButton(leftPos + imageWidth - 25, topPos + imageHeight - 25,
+        typeButton = Button.builder(typeLabel(), button -> {
+            WarehouseTaskType[] types = WarehouseTaskType.values();
+            selectedType = types[(selectedType.ordinal() + 1) % types.length];
+            button.setMessage(typeLabel());
+            updateThresholdState();
+        }).bounds(leftPos + 92, topPos + 54, 128, 20).build();
+        addRenderableWidget(typeButton);
+
+        thresholdBox = new EditBox(font, leftPos + 92, topPos + 78, 60, 16,
+            Component.translatable("create_varied_vaults.task.threshold"));
+        thresholdBox.setMaxLength(9);
+        thresholdBox.setFilter(value -> value.matches("\\d*"));
+        thresholdBox.setValue("64");
+        addRenderableWidget(thresholdBox);
+        updateThresholdState();
+
+        Button create = Button.builder(Component.translatable("create_varied_vaults.task.create"),
+                button -> createTask())
+            .bounds(leftPos + 92, topPos + 102, 128, 20)
+            .build();
+        addRenderableWidget(create);
+
+        for (int i = 0; i < Math.min(VISIBLE_TASKS, tasks.size()); i++) {
+            WarehouseTaskMenu.TaskView task = tasks.get(i);
+            Button delete = Button.builder(Component.literal("×"), button -> deleteTask(task))
+                .bounds(leftPos + 199, topPos + 146 + i * 20, 18, 16)
+                .build();
+            addRenderableWidget(delete);
+        }
+
+        IconButton close = new IconButton(leftPos + imageWidth - 25, topPos + imageHeight - 25,
             AllIcons.I_CONFIRM);
-        confirmButton.withCallback(() -> minecraft.player.closeContainer());
-        addRenderableWidget(confirmButton);
+        close.withCallback(() -> minecraft.player.closeContainer());
+        addRenderableWidget(close);
+    }
+
+    private Component typeLabel() {
+        return Component.translatable(selectedType.translationKey());
+    }
+
+    private void updateThresholdState() {
+        if (thresholdBox != null) {
+            thresholdBox.setEditable(selectedType.usesThreshold());
+        }
+    }
+
+    private void createTask() {
+        if (menu.contentHolder == null) {
+            return;
+        }
+        int threshold = 0;
+        try {
+            threshold = Integer.parseInt(thresholdBox.getValue().trim());
+        } catch (NumberFormatException ignored) {
+        }
+        if (selectedType.usesThreshold()) {
+            threshold = Math.max(1, threshold);
+        } else {
+            threshold = 0;
+        }
+        PacketDistributor.sendToServer(new InboundConfigNetwork.CreateWarehouseTaskPayload(
+            menu.contentHolder.getBlockPos(), selectedType.id(), threshold,
+            stagingBox.getValue().trim()));
+        minecraft.player.closeContainer();
+    }
+
+    private void deleteTask(WarehouseTaskMenu.TaskView task) {
+        if (menu.contentHolder == null) {
+            return;
+        }
+        PacketDistributor.sendToServer(new InboundConfigNetwork.DeleteWarehouseTaskPayload(
+            menu.contentHolder.getBlockPos(), task.id()));
+        minecraft.player.closeContainer();
     }
 
     @Override
@@ -57,12 +137,52 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         Component title = Component.translatable("create_varied_vaults.gui.tasks_title");
         graphics.drawString(font, title, leftPos + 96 - font.width(title) / 2,
             topPos + 10, 0x3D3C48, false);
-        graphics.drawString(font, Component.translatable("create_varied_vaults.gui.staging_address"),
-            leftPos + 16, topPos + 40, 0x3D3C48, false);
-        graphics.drawString(font, Component.translatable("create_varied_vaults.gui.tasks_hint"),
-            leftPos + 16, topPos + 80, 0x6B5B4D, false);
-        graphics.drawString(font, Component.translatable("create_varied_vaults.gui.tasks_hint_next"),
-            leftPos + 16, topPos + 92, 0x6B5B4D, false);
+
+        drawLabel(graphics, "create_varied_vaults.gui.staging_address", 34);
+        drawLabel(graphics, "create_varied_vaults.task.type", 58);
+        drawLabel(graphics, "create_varied_vaults.task.threshold", 82);
+
+        Component listTitle = Component.translatable("create_varied_vaults.task.list");
+        graphics.drawString(font, listTitle, leftPos + 12, topPos + 128, 0x3D3C48, false);
+        graphics.drawString(font, Component.literal(tasks.size() + "/"
+                + io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskSavedData
+                    .MAX_TASKS_PER_CHECKPOINT),
+            leftPos + 92, topPos + 128, 0x6B5B4D, false);
+
+        if (tasks.isEmpty()) {
+            graphics.drawString(font, Component.translatable("create_varied_vaults.task.none"),
+                leftPos + 12, topPos + 150, 0x6B5B4D, false);
+            return;
+        }
+        for (int i = 0; i < Math.min(VISIBLE_TASKS, tasks.size()); i++) {
+            renderTask(graphics, tasks.get(i), i);
+        }
+        if (tasks.size() > VISIBLE_TASKS) {
+            graphics.drawString(font, Component.translatable("create_varied_vaults.task.more",
+                    tasks.size() - VISIBLE_TASKS),
+                leftPos + 12, topPos + 208, 0x6B5B4D, false);
+        }
+    }
+
+    private void renderTask(GuiGraphics graphics, WarehouseTaskMenu.TaskView task, int index) {
+        int y = topPos + 144 + index * 20;
+        graphics.fill(leftPos + 10, y, leftPos + 199, y + 18, 0x20FFFFFF);
+        WarehouseTaskType type = WarehouseTaskType.byId(task.typeId())
+            .orElse(WarehouseTaskType.CONSOLIDATE);
+        graphics.drawString(font, Component.translatable(type.translationKey()),
+            leftPos + 12, y + 4, 0x3D3C48, false);
+        if (type.usesThreshold()) {
+            graphics.drawString(font, Component.literal("≥" + task.threshold()),
+                leftPos + 106, y + 4, 0x6B5B4D, false);
+        }
+        graphics.drawString(font, Component.translatable(
+                "create_varied_vaults.task.state." + task.state().toLowerCase(java.util.Locale.ROOT)),
+            leftPos + 150, y + 4, 0x2E7D32, false);
+    }
+
+    private void drawLabel(GuiGraphics graphics, String key, int y) {
+        graphics.drawString(font, Component.translatable(key), leftPos + 12, topPos + y,
+            0x3D3C48, false);
     }
 
     @Override

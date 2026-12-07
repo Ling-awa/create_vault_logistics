@@ -1937,6 +1937,16 @@ public final class VaultSelfTest {
         if (!"frogport_test".equals(checkpoint.stagingAddress())) {
             return fail("staging address did not survive the checkpoint NBT round trip");
         }
+        var taskData = io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskSavedData.get(level);
+        var task = taskData.create(level, checkpoint,
+            io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskType.CONSOLIDATE, 0);
+        if (task == null || taskData.tasksAt(checkpointPos).size() != 1
+            || !"frogport_test".equals(task.stagingAddress())) {
+            return fail("warehouse task was not created with the staging snapshot");
+        }
+        if (!taskData.delete(checkpointPos, task.id())) {
+            return fail("warehouse task could not be deleted");
+        }
         if (!checkpoint.setStagingAddress("missing_warehouse")
             || !"missing_warehouse".equals(checkpoint.stagingAddress())) {
             return fail("checkpoint rejected an arbitrary package endpoint address");
@@ -1956,6 +1966,8 @@ public final class VaultSelfTest {
             firstVersion, second.version());
         CreateVariedVaults.LOGGER.info(
             "[selftest] staging address: arbitrary endpoint/clear + checkpoint NBT round trip");
+        CreateVariedVaults.LOGGER.info(
+            "[selftest] warehouse task: created with staging snapshot and deleted");
         return true;
     }
 

@@ -4,6 +4,8 @@ import io.github.Ling.create_varied_vaults.CreateVariedVaults;
 import io.github.Ling.create_varied_vaults.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_varied_vaults.vault.inbound.CheckpointAddressSettings;
 import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseStationBlockEntity;
+import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskSavedData;
+import io.github.Ling.create_varied_vaults.vault.warehouse.WarehouseTaskType;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -43,6 +45,10 @@ public final class InboundConfigNetwork {
             InboundConfigNetwork::handleSorting);
         registrar.playToServer(WarehouseTaskConfigPayload.TYPE, WarehouseTaskConfigPayload.STREAM_CODEC,
             InboundConfigNetwork::handleWarehouseTask);
+        registrar.playToServer(CreateWarehouseTaskPayload.TYPE, CreateWarehouseTaskPayload.STREAM_CODEC,
+            InboundConfigNetwork::handleCreateWarehouseTask);
+        registrar.playToServer(DeleteWarehouseTaskPayload.TYPE, DeleteWarehouseTaskPayload.STREAM_CODEC,
+            InboundConfigNetwork::handleDeleteWarehouseTask);
     }
 
     private static void handleCheckpoint(CheckpointConfigPayload payload, IPayloadContext context) {
@@ -110,6 +116,66 @@ public final class InboundConfigNetwork {
         });
     }
 
+    private static void handleCreateWarehouseTask(CreateWarehouseTaskPayload payload,
+                                                  IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            ServerLevel level = player.serverLevel();
+            if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(payload.pos())) > MAX_DISTANCE_SQR) {
+                return;
+            }
+            if (!(level.getBlockEntity(payload.pos()) instanceof InboundCheckpointBlockEntity checkpoint)) {
+                return;
+            }
+            checkpoint.setStagingAddress(payload.stagingAddress());
+            if (payload.stagingAddress().isBlank()) {
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                    "create_varied_vaults.task.no_staging"), true);
+                checkpoint.sync();
+                return;
+            }
+            WarehouseTaskType type = WarehouseTaskType.byId(payload.typeId()).orElse(null);
+            if (type == null) {
+                return;
+            }
+            var task = WarehouseTaskSavedData.get(level).create(
+                level, checkpoint, type, payload.threshold());
+            if (task == null) {
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                    "create_varied_vaults.task.limit"), true);
+            } else {
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                    "create_varied_vaults.task.created",
+                    net.minecraft.network.chat.Component.translatable(type.translationKey())), true);
+            }
+            checkpoint.sync();
+            player.closeContainer();
+        });
+    }
+
+    private static void handleDeleteWarehouseTask(DeleteWarehouseTaskPayload payload,
+                                                  IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            ServerLevel level = player.serverLevel();
+            if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(payload.pos())) > MAX_DISTANCE_SQR) {
+                return;
+            }
+            if (!(level.getBlockEntity(payload.pos()) instanceof InboundCheckpointBlockEntity checkpoint)) {
+                return;
+            }
+            if (WarehouseTaskSavedData.get(level).delete(checkpoint.getBlockPos(), payload.taskId())) {
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                    "create_varied_vaults.task.deleted"), true);
+            }
+            player.closeContainer();
+        });
+    }
+
     private static void handleStation(StationAddressPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) {
@@ -160,6 +226,41 @@ public final class InboundConfigNetwork {
                 ByteBufCodecs.STRING_UTF8, WarehouseTaskConfigPayload::stagingAddress,
                 WarehouseTaskConfigPayload::new
             );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record CreateWarehouseTaskPayload(BlockPos pos, String typeId, int threshold,
+                                             String stagingAddress) implements CustomPacketPayload {
+        public static final Type<CreateWarehouseTaskPayload> TYPE =
+            new Type<>(CreateVariedVaults.asResource("warehouse_task_create"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, CreateWarehouseTaskPayload> STREAM_CODEC =
+            StreamCodec.composite(
+                BlockPos.STREAM_CODEC, CreateWarehouseTaskPayload::pos,
+                ByteBufCodecs.STRING_UTF8, CreateWarehouseTaskPayload::typeId,
+                ByteBufCodecs.VAR_INT, CreateWarehouseTaskPayload::threshold,
+                ByteBufCodecs.STRING_UTF8, CreateWarehouseTaskPayload::stagingAddress,
+                CreateWarehouseTaskPayload::new
+            );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record DeleteWarehouseTaskPayload(BlockPos pos, java.util.UUID taskId)
+        implements CustomPacketPayload {
+        public static final Type<DeleteWarehouseTaskPayload> TYPE =
+            new Type<>(CreateVariedVaults.asResource("warehouse_task_delete"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, DeleteWarehouseTaskPayload> STREAM_CODEC =
+            StreamCodec.of((buffer, payload) -> {
+                buffer.writeBlockPos(payload.pos());
+                buffer.writeUUID(payload.taskId());
+            }, buffer -> new DeleteWarehouseTaskPayload(buffer.readBlockPos(), buffer.readUUID()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
