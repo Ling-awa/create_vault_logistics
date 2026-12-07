@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.HashSet;
 import java.util.UUID;
 
+import io.github.Ling.create_varied_vaults.CreateVariedVaults;
 import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
 import io.github.Ling.create_varied_vaults.vault.blockentity.VaultBlockEntity;
 
@@ -478,11 +479,19 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (!shouldSort(age, packageUnits, groups) || now < sortRetryAt) {
             return;
         }
-        if (dispatch(null)) {
-            arrivalStart = 0;
-            sortRetryAt = 0;
-        } else {
-            sortRetryAt = now + 100;
+        try {
+            if (dispatch(null)) {
+                arrivalStart = 0;
+                sortRetryAt = 0;
+            } else {
+                sortRetryAt = now + 100;
+            }
+        } catch (RuntimeException failure) {
+            // A malformed staging package must not take the whole server down.
+            CreateVariedVaults.LOGGER.error(
+                "[inbound] dispatch failed at {}; keeping staging contents for retry",
+                worldPosition, failure);
+            sortRetryAt = now + 200;
         }
     }
 
@@ -953,15 +962,14 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 "create_varied_vaults.checkpoint.no_frequency"), true);
             return null;
         }
-        List<ItemStack> incoming = readInput(includeRebalance).incoming();
+        List<ItemStack> incoming = InboundOrdering.normalFirst(
+            readInput(includeRebalance).incoming(),
+            stack -> stack.has(AllVaults.REBALANCE_TARGET.get()));
         if (incoming.isEmpty()) {
             message(player, Component.translatable(
                 "create_varied_vaults.checkpoint.no_packages"), true);
             return null;
         }
-        // Normal inbound gets first claim on capacity; rebalance packages only use what is left.
-        incoming.sort(Comparator.comparingInt(stack ->
-            stack.has(AllVaults.REBALANCE_TARGET.get()) ? 1 : 0));
         List<WarehouseStationBlockEntity> stations = InboundNetwork.stations(level, frequency);
         stations.sort(Comparator.comparing(WarehouseStationBlockEntity::address));
         List<WarehouseCandidate> candidates = new ArrayList<>();
