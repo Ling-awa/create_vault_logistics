@@ -41,6 +41,8 @@ public final class InboundConfigNetwork {
             InboundConfigNetwork::handleStation);
         registrar.playToServer(SortingConfigPayload.TYPE, SortingConfigPayload.STREAM_CODEC,
             InboundConfigNetwork::handleSorting);
+        registrar.playToServer(WarehouseTaskConfigPayload.TYPE, WarehouseTaskConfigPayload.STREAM_CODEC,
+            InboundConfigNetwork::handleWarehouseTask);
     }
 
     private static void handleCheckpoint(CheckpointConfigPayload payload, IPayloadContext context) {
@@ -87,6 +89,22 @@ public final class InboundConfigNetwork {
             checkpoint.setSortingSettings(payload.arrivalLower(), payload.arrivalUpper(),
                 payload.packagesLower(), payload.packagesUpper(),
                 payload.groupsLower(), payload.groupsUpper());
+            checkpoint.sync();
+        });
+    }
+
+    private static void handleWarehouseTask(WarehouseTaskConfigPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            ServerLevel level = player.serverLevel();
+            if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(payload.pos())) > MAX_DISTANCE_SQR) {
+                return;
+            }
+            if (!(level.getBlockEntity(payload.pos()) instanceof InboundCheckpointBlockEntity checkpoint)) {
+                return;
+            }
             if (!checkpoint.setStagingAddress(payload.stagingAddress())) {
                 player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                     "create_varied_vaults.gui.staging_invalid", payload.stagingAddress()), true);
@@ -113,8 +131,7 @@ public final class InboundConfigNetwork {
 
     public record SortingConfigPayload(BlockPos pos, int arrivalLower, int arrivalUpper,
                                        int packagesLower, int packagesUpper,
-                                       int groupsLower, int groupsUpper,
-                                       String stagingAddress) implements CustomPacketPayload {
+                                       int groupsLower, int groupsUpper) implements CustomPacketPayload {
         public static final Type<SortingConfigPayload> TYPE =
             new Type<>(CreateVariedVaults.asResource("sorting_config"));
         public static final StreamCodec<RegistryFriendlyByteBuf, SortingConfigPayload> STREAM_CODEC =
@@ -126,11 +143,26 @@ public final class InboundConfigNetwork {
                 buffer.writeVarInt(payload.packagesUpper());
                 buffer.writeVarInt(payload.groupsLower());
                 buffer.writeVarInt(payload.groupsUpper());
-                buffer.writeUtf(payload.stagingAddress());
             }, buffer -> new SortingConfigPayload(
                 buffer.readBlockPos(), buffer.readVarInt(), buffer.readVarInt(),
-                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
-                buffer.readUtf()));
+                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record WarehouseTaskConfigPayload(BlockPos pos,
+                                             String stagingAddress) implements CustomPacketPayload {
+        public static final Type<WarehouseTaskConfigPayload> TYPE =
+            new Type<>(CreateVariedVaults.asResource("warehouse_task_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, WarehouseTaskConfigPayload> STREAM_CODEC =
+            StreamCodec.composite(
+                BlockPos.STREAM_CODEC, WarehouseTaskConfigPayload::pos,
+                ByteBufCodecs.STRING_UTF8, WarehouseTaskConfigPayload::stagingAddress,
+                WarehouseTaskConfigPayload::new
+            );
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

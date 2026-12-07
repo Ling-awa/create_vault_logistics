@@ -15,11 +15,11 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
-/** 潜行右键管理员（烈焰人或坐垫上的生物）打开整理阈值配置。 */
+/** 潜行右键仓储管理员（烈焰人或坐骑）打开整理任务界面；检查站方块的整理阈值仍由方块自己处理。 */
 @EventBusSubscriber(modid = CreateVariedVaults.MODID)
-public final class SortingConfigInteractionHandler {
+public final class WarehouseTaskInteractionHandler {
 
-    private SortingConfigInteractionHandler() {
+    private WarehouseTaskInteractionHandler() {
     }
 
     @SubscribeEvent
@@ -35,7 +35,7 @@ public final class SortingConfigInteractionHandler {
             return;
         }
         if (!event.getLevel().isClientSide) {
-            InboundMenus.openSorting(event.getEntity(), checkpoint);
+            InboundMenus.openTasks(event.getEntity(), checkpoint);
         }
         event.setCancellationResult(InteractionResult.SUCCESS);
         event.setCanceled(true);
@@ -62,7 +62,7 @@ public final class SortingConfigInteractionHandler {
             return false;
         }
         if (!level.isClientSide) {
-            InboundMenus.openSorting(player, checkpoint);
+            InboundMenus.openTasks(player, checkpoint);
         }
         return true;
     }

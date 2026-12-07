@@ -21,7 +21,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.BlockHitResult;
 
-/** 检查站：有管理员时复用原版仓储管理员 UI，没有管理员时打开检查站配置。 */
+/** 检查站：普通右键打开检查站配置；潜行右键打开检查站自己的排序阈值。整理任务由检查站旁的仓储管理员打开。 */
 public class InboundCheckpointBlock extends StockTickerBlock {
 
     public InboundCheckpointBlock(Properties properties) {

@@ -59,6 +59,7 @@ public final class VaultClientSetup {
         event.register(AllVaults.SORTING_CONFIG_MENU.get(), SortingConfigScreen::new);
         event.register(AllVaults.WAREHOUSE_STATION_MENU.get(), InboundStationScreen::new);
         event.register(AllVaults.WAREHOUSE_MANAGER_MENU.get(), WarehouseManagerScreen::new);
+        event.register(AllVaults.WAREHOUSE_TASK_MENU.get(), WarehouseTaskScreen::new);
     }
 
     @SubscribeEvent

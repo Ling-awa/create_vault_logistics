@@ -66,6 +66,27 @@ public final class InboundMenus {
                 buffer.writeVarInt(checkpoint.sortPackagesUpper());
                 buffer.writeVarInt(checkpoint.sortGroupsLower());
                 buffer.writeVarInt(checkpoint.sortGroupsUpper());
+            }
+        });
+    }
+
+    /** 仓储管理员（烈焰人/坐骑）专用：整理任务设置，与检查站排序阈值界面分开。 */
+    public static void openTasks(Player player, InboundCheckpointBlockEntity checkpoint) {
+        checkpoint.sync();
+        player.openMenu(new MenuProvider() {
+            @Override
+            public Component getDisplayName() {
+                return Component.translatable("create_varied_vaults.gui.tasks_title");
+            }
+
+            @Override
+            public AbstractContainerMenu createMenu(int id, Inventory inventory, Player p) {
+                return new WarehouseTaskMenu(AllVaults.WAREHOUSE_TASK_MENU.get(), id, inventory, checkpoint);
+            }
+
+            @Override
+            public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
+                buffer.writeBlockPos(checkpoint.getBlockPos());
                 buffer.writeUtf(checkpoint.stagingAddress());
             }
         });
