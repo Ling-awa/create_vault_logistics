@@ -21,7 +21,8 @@ import net.minecraft.world.item.ItemStack;
  * <p>先一次性算出“哪些源仓库的哪些物品要进哪个目标仓库”，再按目标容量分配，最后按
  * 源+目标打包成最多 9 格的包裹。执行器只负责把这些预计算好的包裹发出去。
  *
- * <p>目标必须已经拥有该物品且过滤接受；源仓库自己的过滤是否接受不影响它作为源。
+ * <p>目标必须已经拥有该物品且过滤接受；目标优先选择**已拥有该物品最多**的仓库，
+ * 数量相同才看优先级/顺序。源仓库自己的过滤是否接受不影响它作为源。
  * 因此 A 有 200 个木板但过滤拒绝木板、B 有 1 个木板且接受木板时，目标仍是 B，A 会被搬走。
  */
 public final class ConsolidationPlanner {
@@ -166,8 +167,12 @@ public final class ConsolidationPlanner {
     }
 
     private static Comparator<Holding> targetComparator() {
+        // Consolidate toward the warehouse that already holds the most of this item.
+        // Filters are applied before this comparator; priority/order only break ties.
         return Comparator
-            .comparingInt((Holding h) -> h.stock().settings().priority()).reversed()
+            .comparingLong(Holding::amount).reversed()
+            .thenComparing(Comparator.comparingInt(
+                (Holding h) -> h.stock().settings().priority()).reversed())
             .thenComparingInt(h -> h.stock().settings().order())
             .thenComparing(h -> h.stock().address());
     }
