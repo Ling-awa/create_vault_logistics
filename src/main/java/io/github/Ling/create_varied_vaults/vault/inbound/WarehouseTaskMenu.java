@@ -27,6 +27,7 @@ import net.minecraft.world.item.ItemStack;
 public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
 
     public String stagingAddress = "";
+    public BlockPos checkpointPos;
     public List<TaskView> tasks = List.of();
 
     public record TaskView(UUID id, String typeId, int threshold, String state, String stagingAddress) {
@@ -45,6 +46,7 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
     protected void initAndReadInventory(InboundCheckpointBlockEntity checkpoint) {
         // The client constructor calls this after createOnClient(); keep the packet data there.
         if (checkpoint.getLevel() instanceof ServerLevel level) {
+            checkpointPos = checkpoint.getBlockPos();
             stagingAddress = checkpoint.stagingAddress();
             tasks = readServerTasks(checkpoint);
         }
@@ -65,6 +67,7 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
     @Override
     protected InboundCheckpointBlockEntity createOnClient(RegistryFriendlyByteBuf data) {
         BlockPos pos = data.readBlockPos();
+        checkpointPos = pos;
         stagingAddress = data.readUtf();
         int count = data.readVarInt();
         List<TaskView> views = new ArrayList<>(count);

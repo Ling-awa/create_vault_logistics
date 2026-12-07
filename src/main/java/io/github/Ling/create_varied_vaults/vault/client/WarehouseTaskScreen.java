@@ -34,10 +34,13 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
     private EditBox stagingBox;
     private EditBox thresholdBox;
     private Button typeButton;
+    private String lastSentStaging;
+    private int stagingIdleTicks;
 
     public WarehouseTaskScreen(WarehouseTaskMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
         tasks = new ArrayList<>(menu.tasks);
+        lastSentStaging = menu.stagingAddress;
     }
 
     @Override
@@ -100,8 +103,37 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         }
     }
 
+    @Override
+    protected void containerTick() {
+        super.containerTick();
+        if (stagingBox == null || menu.checkpointPos == null) {
+            return;
+        }
+        String current = stagingBox.getValue().trim();
+        if (current.equals(lastSentStaging)) {
+            stagingIdleTicks = 0;
+            return;
+        }
+        // Save after a short idle period so the field survives reopening even if the
+        // player does not use the confirm button.
+        if (++stagingIdleTicks < 10) {
+            return;
+        }
+        sendStaging(current);
+        stagingIdleTicks = 0;
+    }
+
+    private void sendStaging(String staging) {
+        if (menu.checkpointPos == null || staging.equals(lastSentStaging)) {
+            return;
+        }
+        lastSentStaging = staging;
+        PacketDistributor.sendToServer(new InboundConfigNetwork.WarehouseTaskConfigPayload(
+            menu.checkpointPos, staging));
+    }
+
     private void createTask() {
-        if (menu.contentHolder == null) {
+        if (menu.checkpointPos == null) {
             return;
         }
         int threshold = 0;
@@ -115,17 +147,18 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
             threshold = 0;
         }
         PacketDistributor.sendToServer(new InboundConfigNetwork.CreateWarehouseTaskPayload(
-            menu.contentHolder.getBlockPos(), selectedType.id(), threshold,
+            menu.checkpointPos, selectedType.id(), threshold,
             stagingBox.getValue().trim()));
+        lastSentStaging = stagingBox.getValue().trim();
         minecraft.player.closeContainer();
     }
 
     private void deleteTask(WarehouseTaskMenu.TaskView task) {
-        if (menu.contentHolder == null) {
+        if (menu.checkpointPos == null) {
             return;
         }
         PacketDistributor.sendToServer(new InboundConfigNetwork.DeleteWarehouseTaskPayload(
-            menu.contentHolder.getBlockPos(), task.id()));
+            menu.checkpointPos, task.id()));
         minecraft.player.closeContainer();
     }
 
@@ -187,10 +220,8 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
 
     @Override
     public void removed() {
-        if (menu.contentHolder != null) {
-            String staging = stagingBox == null ? menu.stagingAddress : stagingBox.getValue().trim();
-            PacketDistributor.sendToServer(new InboundConfigNetwork.WarehouseTaskConfigPayload(
-                menu.contentHolder.getBlockPos(), staging));
+        if (stagingBox != null) {
+            sendStaging(stagingBox.getValue().trim());
         }
         super.removed();
     }
