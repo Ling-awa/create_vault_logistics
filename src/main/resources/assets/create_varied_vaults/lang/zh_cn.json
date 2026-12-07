@@ -61,7 +61,7 @@
   "create_varied_vaults.task.create": "创建任务",
   "create_varied_vaults.task.created": "已创建任务：%s",
   "create_varied_vaults.task.deleted": "任务已删除",
-  "create_varied_vaults.task.limit": "这个检查站的任务数量已达上限",
+  "create_varied_vaults.task.limit": "每个检查站只能有一个任务；请先删除现有任务",
   "create_varied_vaults.task.list": "任务列表",
   "create_varied_vaults.task.more": "还有 %s 个",
   "create_varied_vaults.task.none": "暂无任务",

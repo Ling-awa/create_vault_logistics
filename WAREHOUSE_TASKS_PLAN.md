@@ -177,7 +177,7 @@ create_varied_vaults:package_sequence
   - `HIGH_COUNT_TO_BRASS` 高数量 -> 黄铜库。
 - 任务持久化到 `WarehouseTaskSavedData`，按检查站坐标归属；创建时快照 staging 地址。
 - 当前任务状态只到 `PLANNED`；规划器/执行器在 P6/P7 接入。
-- 每个检查站最多 32 条任务；UI 每次显示前 3 条。
+- **每个检查站只能有一条任务**；新建前必须先删除旧任务。旧存档中同一检查站的多条任务迁移时只保留最新一条。
 
 ### P6 规划器
 
@@ -300,7 +300,8 @@ create_varied_vaults:package_sequence
 - [x] 服务端自检；
 - [x] staging 地址任意接收端/清空与 NBT 往返；
 - [x] 任务创建快照 staging、按检查站归属、删除；
-- [x] 任务 SavedData NBT 往返。
+- [x] 任务 SavedData NBT 往返；
+- [x] 旧存档同检查站多任务迁移为最新一条。
 
 后续：
 

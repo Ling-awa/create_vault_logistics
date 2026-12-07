@@ -61,4 +61,26 @@ class WarehouseTaskSavedDataTest {
         assertEquals(0, data.tasksAt(checkpoint).size());
         assertTrue(!data.delete(checkpoint.east(), task.id()));
     }
+
+    @Test
+    void loadMigratesLegacyMultipleTasksToTheNewestOne() {
+        WarehouseTaskSavedData data = new WarehouseTaskSavedData();
+        BlockPos checkpoint = new BlockPos(4, 5, 6);
+        WarehouseTask older = new WarehouseTask(
+            UUID.randomUUID(), UUID.randomUUID(), checkpoint,
+            WarehouseTaskType.CONSOLIDATE, 0, "old", 10,
+            WarehouseTaskState.PLANNED);
+        WarehouseTask newer = new WarehouseTask(
+            UUID.randomUUID(), UUID.randomUUID(), checkpoint,
+            WarehouseTaskType.HIGH_COUNT_TO_BRASS, 128, "new", 20,
+            WarehouseTaskState.PLANNED);
+        data.put(older);
+        data.put(newer);
+
+        WarehouseTaskSavedData loaded = WarehouseTaskSavedData.load(
+            data.save(new CompoundTag(), REGISTRIES), REGISTRIES);
+
+        assertEquals(1, loaded.tasksAt(checkpoint).size());
+        assertEquals(newer.id(), loaded.tasksAt(checkpoint).get(0).id());
+    }
 }

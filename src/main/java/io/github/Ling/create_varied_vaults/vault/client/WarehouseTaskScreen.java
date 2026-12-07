@@ -27,13 +27,14 @@ import net.neoforged.neoforge.network.PacketDistributor;
  */
 public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTaskMenu> {
 
-    private static final int VISIBLE_TASKS = 3;
+    private static final int VISIBLE_TASKS = 1;
 
     private final List<WarehouseTaskMenu.TaskView> tasks;
     private WarehouseTaskType selectedType = WarehouseTaskType.CONSOLIDATE;
     private EditBox stagingBox;
     private EditBox thresholdBox;
     private Button typeButton;
+    private Button createButton;
     private String lastSentStaging;
     private int stagingIdleTicks;
 
@@ -76,11 +77,12 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         addRenderableWidget(thresholdBox);
         updateThresholdState();
 
-        Button create = Button.builder(Component.translatable("create_varied_vaults.task.create"),
+        createButton = Button.builder(Component.translatable("create_varied_vaults.task.create"),
                 button -> createTask())
             .bounds(leftPos + 92, topPos + 102, 128, 20)
             .build();
-        addRenderableWidget(create);
+        createButton.active = tasks.isEmpty();
+        addRenderableWidget(createButton);
 
         for (int i = 0; i < Math.min(VISIBLE_TASKS, tasks.size()); i++) {
             WarehouseTaskMenu.TaskView task = tasks.get(i);

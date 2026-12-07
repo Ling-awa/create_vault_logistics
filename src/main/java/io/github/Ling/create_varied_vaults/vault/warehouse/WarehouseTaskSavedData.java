@@ -26,7 +26,8 @@ import net.minecraft.world.level.saveddata.SavedData;
 public final class WarehouseTaskSavedData extends SavedData {
 
     private static final String DATA_NAME = "create_varied_vaults_warehouse_tasks";
-    public static final int MAX_TASKS_PER_CHECKPOINT = 32;
+    /** 每个检查站只保留一条任务；新建前必须先删除旧任务。 */
+    public static final int MAX_TASKS_PER_CHECKPOINT = 1;
 
     private final Map<UUID, WarehouseTask> tasks = new LinkedHashMap<>();
 
@@ -45,7 +46,26 @@ public final class WarehouseTaskSavedData extends SavedData {
                 data.tasks.put(task.id(), task);
             }
         }
+        data.normalizeSingleTaskPerCheckpoint();
         return data;
+    }
+
+    /**
+     * 旧版本允许每个检查站多条任务；现在规则是每个检查站只有一条。
+     * 迁移时保留该检查站最新创建的一条，避免旧数据让 UI 出现无法删除的隐藏任务。
+     */
+    private void normalizeSingleTaskPerCheckpoint() {
+        Map<BlockPos, WarehouseTask> latest = new LinkedHashMap<>();
+        for (WarehouseTask task : tasks.values()) {
+            WarehouseTask current = latest.get(task.checkpointPos());
+            if (current == null || task.createdAt() > current.createdAt()) {
+                latest.put(task.checkpointPos(), task);
+            }
+        }
+        tasks.clear();
+        for (WarehouseTask task : latest.values()) {
+            tasks.put(task.id(), task);
+        }
     }
 
     @Override

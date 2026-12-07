@@ -61,7 +61,7 @@
   "create_varied_vaults.task.create": "Create task",
   "create_varied_vaults.task.created": "Created task: %s",
   "create_varied_vaults.task.deleted": "Task deleted",
-  "create_varied_vaults.task.limit": "This checkpoint reached its task limit",
+  "create_varied_vaults.task.limit": "Only one task is allowed per checkpoint; delete the existing task first",
   "create_varied_vaults.task.list": "Tasks",
   "create_varied_vaults.task.more": "+%s more",
   "create_varied_vaults.task.none": "No tasks yet",
