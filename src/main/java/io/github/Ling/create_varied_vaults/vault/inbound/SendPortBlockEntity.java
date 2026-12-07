@@ -92,6 +92,23 @@ public class SendPortBlockEntity extends PackagerBlockEntity {
         notifyUpdate();
     }
 
+    /** Queue a pre-built Fluid Logistics package without wrapping it in an item package. */
+    public boolean enqueueFluidPackage(String address, ItemStack box) {
+        if (box.isEmpty() || !PackageItem.isPackage(box) || address == null || address.isBlank()
+            || !hasRoom()) {
+            return false;
+        }
+        if (assignedAddress != null && !assignedAddress.equals(address) && hasActiveWork()) {
+            return false;
+        }
+        PackageItem.addAddress(box, address);
+        assignedAddress = address;
+        lastEnqueueTick = level == null ? 0 : level.getGameTime();
+        queuedExitingPackages.add(new BigItemStack(box, 1));
+        notifyUpdate();
+        return true;
+    }
+
     @Override
     public void tick() {
         super.tick();

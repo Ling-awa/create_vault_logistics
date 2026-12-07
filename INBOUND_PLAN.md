@@ -755,3 +755,12 @@ record SendJob(
 - 没有流体 ResourcePackager 的仓库，流体条目标记 unsellable；
 - 流体订单从对应仓库的 FluidPackager 出库，使用 ResourcePackagers.attemptToSend；
 - 目的地仍是原 StockKeeper 地址，不经过检查站直接插入。
+
+
+### P15 流体合并与包裹发送
+
+- 入库流体改为：读取源流体包 -> 按流体种类合并 -> 按目标容器容量分配 -> 每包单流体、最多 10B -> 通过 SendPort 队列发送。
+- 不再直接 fill 目标铜保险库。
+- 出库：每个仓库地址的 fluid key 通过该仓库的 Fluid Packager 发送。
+- 增加 Fluid Logistics `PackageResources.normalizeKey` mixin，保留 `warehouse_ref`/unsellable，修复流体分类和下单。
+- 流体 key 仍是 Fluid Logistics 的虚拟物品，分类、合并、数量显示复用物品路径。

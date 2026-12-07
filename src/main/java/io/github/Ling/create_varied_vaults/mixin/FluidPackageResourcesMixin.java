@@ -1,0 +1,39 @@
+package io.github.Ling.create_varied_vaults.mixin;
+
+import java.util.Optional;
+
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import com.yision.fluidlogistics.api.packager.PackageResources;
+
+import io.github.Ling.create_varied_vaults.vault.inbound.WarehouseRef;
+import io.github.Ling.create_varied_vaults.vault.registry.AllVaults;
+
+import net.minecraft.world.item.ItemStack;
+
+/** Keep the warehouse marker when Fluid Logistics canonicalizes a fluid key. */
+@Mixin(PackageResources.class)
+public class FluidPackageResourcesMixin {
+
+    @Inject(method = "normalizeKey", at = @At("RETURN"), cancellable = true)
+    private static void createVariedVaults$preserveWarehouseRef(ItemStack input,
+                                                                 CallbackInfoReturnable<Optional<ItemStack>> cir) {
+        String address = WarehouseRef.address(input);
+        if (address == null) {
+            return;
+        }
+        Optional<ItemStack> result = cir.getReturnValue();
+        if (result == null || result.isEmpty()) {
+            return;
+        }
+        ItemStack normalized = result.get().copy();
+        normalized.set(AllVaults.WAREHOUSE_REF.get(), address);
+        if (WarehouseRef.isUnsellable(input)) {
+            normalized.set(AllVaults.WAREHOUSE_UNSELLABLE.get(), true);
+        }
+        cir.setReturnValue(Optional.of(normalized));
+    }
+}

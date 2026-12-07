@@ -49,6 +49,32 @@ public final class FluidPackageCompat {
         }
     }
 
+    public static int maxPerPackage(ItemStack key) {
+        if (!available() || key.isEmpty()) {
+            return 10_000;
+        }
+        try {
+            return FluidPackageResourceType.fluid().maxPerPackage(key);
+        } catch (RuntimeException ignored) {
+            return 10_000;
+        }
+    }
+
+    public static ItemStack createPackage(FluidStack fluid) {
+        if (!available() || fluid.isEmpty() || fluid.getAmount() <= 0) {
+            return ItemStack.EMPTY;
+        }
+        try {
+            ItemStack key = FluidPackageResourceType.createFluidKey(fluid);
+            if (key.isEmpty()) {
+                return ItemStack.EMPTY;
+            }
+            return PackageResources.createPackage(key, fluid.getAmount());
+        } catch (RuntimeException ignored) {
+            return ItemStack.EMPTY;
+        }
+    }
+
     public static ItemStack key(FluidStack fluid) {
         return available() && !fluid.isEmpty()
             ? FluidPackageResourceType.createFluidKey(fluid)
