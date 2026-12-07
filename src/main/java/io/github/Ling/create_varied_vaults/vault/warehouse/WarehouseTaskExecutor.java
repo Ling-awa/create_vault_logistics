@@ -49,7 +49,12 @@ public final class WarehouseTaskExecutor {
             WarehouseTaskSavedData data = WarehouseTaskSavedData.get(level);
             for (WarehouseTask task : data.all()) {
                 if (task.type() == WarehouseTaskType.CONSOLIDATE) {
-                    tickTask(level, data, task);
+                    try {
+                        tickTask(level, data, task);
+                    } catch (RuntimeException failure) {
+                        CreateVariedVaults.LOGGER.error("[tasks] task {} failed", task.id(), failure);
+                        data.updateState(task.id(), WarehouseTaskState.FAILED);
+                    }
                 }
             }
         }
@@ -119,7 +124,10 @@ public final class WarehouseTaskExecutor {
         PackagingRequest request = PackagingRequest.create(
             move.stack().copyWithCount(1), move.amount(), task.stagingAddress(), 0,
             new MutableBoolean(false), 1, level.random.nextInt(), null);
-        packager.attemptToSend(List.of(request));
+        // PackagerBlockEntity mutates this list (remove/advance requests).
+        List<PackagingRequest> requests = new java.util.ArrayList<>();
+        requests.add(request);
+        packager.attemptToSend(requests);
         return request.getCount() < move.amount();
     }
 }
