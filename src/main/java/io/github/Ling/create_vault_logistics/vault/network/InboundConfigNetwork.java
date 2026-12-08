@@ -5,6 +5,7 @@ import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBloc
 import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointAddressSettings;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode;
+import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask;
 import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskSavedData;
 
 import net.minecraft.core.BlockPos;
@@ -21,6 +22,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
@@ -49,6 +51,11 @@ public final class InboundConfigNetwork {
             InboundConfigNetwork::handleCreateWarehouseTask);
         registrar.playToServer(DeleteWarehouseTaskPayload.TYPE, DeleteWarehouseTaskPayload.STREAM_CODEC,
             InboundConfigNetwork::handleDeleteWarehouseTask);
+        registrar.playToServer(WarehouseTaskListRequestPayload.TYPE,
+            WarehouseTaskListRequestPayload.STREAM_CODEC,
+            InboundConfigNetwork::handleWarehouseTaskListRequest);
+        registrar.playToClient(WarehouseTaskListPayload.TYPE, WarehouseTaskListPayload.STREAM_CODEC,
+            InboundConfigNetwork::handleWarehouseTaskList);
     }
 
     private static void handleCheckpoint(CheckpointConfigPayload payload, IPayloadContext context) {
@@ -177,6 +184,58 @@ public final class InboundConfigNetwork {
         });
     }
 
+    private static void handleWarehouseTaskListRequest(WarehouseTaskListRequestPayload payload,
+                                                       IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            ServerLevel level = player.serverLevel();
+            if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(payload.pos())) > MAX_DISTANCE_SQR) {
+                return;
+            }
+            if (!(level.getBlockEntity(payload.pos()) instanceof InboundCheckpointBlockEntity)) {
+                return;
+            }
+            PacketDistributor.sendToPlayer(player,
+                new WarehouseTaskListPayload(payload.pos(), taskListTag(level, payload.pos())));
+        });
+    }
+
+    private static CompoundTag taskListTag(ServerLevel level, BlockPos pos) {
+        ListTag list = new ListTag();
+        for (WarehouseTask task : WarehouseTaskSavedData.get(level).tasksAt(pos)) {
+            CompoundTag entry = new CompoundTag();
+            entry.putUUID("Id", task.id());
+            entry.putString("Mode", task.mergeMode().id());
+            entry.putInt("Sturdy", task.sturdyThreshold());
+            entry.putInt("Brass", task.brassThreshold());
+            entry.putInt("Max", task.maxInFlight());
+            entry.putString("State", task.state().name());
+            entry.putString("Staging", task.stagingAddress());
+            list.add(entry);
+        }
+        CompoundTag tasks = new CompoundTag();
+        tasks.put("Tasks", list);
+        return tasks;
+    }
+
+    private static void handleWarehouseTaskList(WarehouseTaskListPayload payload,
+                                                IPayloadContext context) {
+        context.enqueueWork(() -> {
+            // Reflection keeps this common class free of client-only types; on a
+            // dedicated server the class is absent and the payload is never handled.
+            try {
+                Class<?> handler = Class.forName(
+                    "io.github.Ling.create_vault_logistics.vault.client.WarehouseTaskClientHandler");
+                handler.getMethod("handle", WarehouseTaskListPayload.class)
+                    .invoke(null, payload);
+            } catch (ReflectiveOperationException ignored) {
+                // Client UI is absent or closing; nothing to refresh.
+            }
+        });
+    }
+
     private static void handleStation(StationAddressPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) {
@@ -265,6 +324,37 @@ public final class InboundConfigNetwork {
                 buffer.writeBlockPos(payload.pos());
                 buffer.writeUUID(payload.taskId());
             }, buffer -> new DeleteWarehouseTaskPayload(buffer.readBlockPos(), buffer.readUUID()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record WarehouseTaskListRequestPayload(BlockPos pos) implements CustomPacketPayload {
+        public static final Type<WarehouseTaskListRequestPayload> TYPE =
+            new Type<>(CreateVaultLogistics.asResource("warehouse_task_list_request"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, WarehouseTaskListRequestPayload> STREAM_CODEC =
+            StreamCodec.composite(
+                BlockPos.STREAM_CODEC, WarehouseTaskListRequestPayload::pos,
+                WarehouseTaskListRequestPayload::new
+            );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record WarehouseTaskListPayload(BlockPos pos, CompoundTag tasks) implements CustomPacketPayload {
+        public static final Type<WarehouseTaskListPayload> TYPE =
+            new Type<>(CreateVaultLogistics.asResource("warehouse_task_list"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, WarehouseTaskListPayload> STREAM_CODEC =
+            StreamCodec.composite(
+                BlockPos.STREAM_CODEC, WarehouseTaskListPayload::pos,
+                ByteBufCodecs.COMPOUND_TAG, WarehouseTaskListPayload::tasks,
+                WarehouseTaskListPayload::new
+            );
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

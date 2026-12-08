@@ -16,6 +16,10 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -40,6 +44,7 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
     private Button createButton;
     private String lastSentStaging;
     private int stagingIdleTicks;
+    private int refreshTicks;
 
     public WarehouseTaskScreen(WarehouseTaskMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
@@ -119,6 +124,13 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
     @Override
     protected void containerTick() {
         super.containerTick();
+        if (menu.checkpointPos != null && ++refreshTicks >= 20) {
+            refreshTicks = 0;
+            // The screen is a snapshot from menu open; ask for the current state so a
+            // task that moved from PLANNED to RUNNING/COMPLETED is visible immediately.
+            PacketDistributor.sendToServer(
+                new InboundConfigNetwork.WarehouseTaskListRequestPayload(menu.checkpointPos));
+        }
         if (stagingBox == null || menu.checkpointPos == null) {
             return;
         }
@@ -134,6 +146,35 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         }
         sendStaging(current);
         stagingIdleTicks = 0;
+    }
+
+    /** Replace the task snapshot with the server's current state (called every second). */
+    public void acceptTaskSnapshot(BlockPos pos, CompoundTag tag) {
+        if (menu.checkpointPos == null || !menu.checkpointPos.equals(pos)) {
+            return;
+        }
+        List<WarehouseTaskMenu.TaskView> updated = new ArrayList<>();
+        ListTag list = tag.getList("Tasks", Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag entry = list.getCompound(i);
+            updated.add(new WarehouseTaskMenu.TaskView(
+                entry.getUUID("Id"),
+                entry.getString("Mode"),
+                entry.getInt("Sturdy"),
+                entry.getInt("Brass"),
+                entry.getInt("Max"),
+                entry.getString("State"),
+                entry.getString("Staging")));
+        }
+        if (updated.equals(tasks)) {
+            return;
+        }
+        tasks.clear();
+        tasks.addAll(updated);
+        menu.tasks = List.copyOf(updated);
+        if (createButton != null) {
+            createButton.active = tasks.isEmpty();
+        }
     }
 
     private void sendStaging(String staging) {
