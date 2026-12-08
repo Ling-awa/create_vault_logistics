@@ -42,6 +42,22 @@ class WarehouseGasPlannerTest {
     }
 
     @Test
+    void consolidatesGasIntoTheLargestTankFirst() {
+        WarehouseGasPlanner.Station station = new WarehouseGasPlanner.Station("A", true,
+            List.of(
+                new WarehouseGasPlanner.Tank(20, new ItemStack(Items.STONE), 20),
+                new WarehouseGasPlanner.Tank(100, ItemStack.EMPTY, 0)));
+
+        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(List.of(station));
+
+        assertEquals(1, plan.batches().size());
+        assertEquals(20, plan.batches().get(0).amount());
+        assertEquals("A", plan.batches().get(0).sourceAddress());
+        assertEquals("A", plan.batches().get(0).targetAddress());
+        assertTrue(plan.unresolved().isEmpty());
+    }
+
+    @Test
     void gasFilterRejectedTargetIsNotUsed() {
         WarehouseGasPlanner.Station source = new WarehouseGasPlanner.Station("D", false, List.of(
             new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 50)));

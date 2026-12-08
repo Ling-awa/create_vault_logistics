@@ -50,47 +50,45 @@ public final class WarehouseGasPlanner {
 
         for (ItemStack key : keys) {
             long remaining = totals.getOrDefault(key, 0L);
-            List<Tank> same = new ArrayList<>();
-            List<Tank> empty = new ArrayList<>();
+            // Best-fit by slot size: choose the largest eligible tanks first, then
+            // progressively smaller ones. This minimises the number of occupied slots
+            // and consolidates gas out of small tanks when a larger tank can hold it.
+            List<Tank> candidates = new ArrayList<>();
             for (Station station : stations) {
                 if (!station.air || !station.accepts(key)) {
                     continue;
                 }
+                boolean stationHasOtherGas = false;
                 for (Tank tank : station.tanks) {
-                    if (tank.matches(key)) {
-                        assigned.put(tank, key);
-                        remaining -= tank.amount;
-                        same.add(tank);
-                    } else if (tank.isEmpty() && !assigned.containsKey(tank)) {
-                        empty.add(tank);
+                    if (!tank.isEmpty() && !tank.matches(key)) {
+                        stationHasOtherGas = true;
+                        break;
+                    }
+                }
+                if (stationHasOtherGas) {
+                    continue;
+                }
+                for (Tank tank : station.tanks) {
+                    if (tank.matches(key)
+                        || (tank.isEmpty() && !assigned.containsKey(tank))) {
+                        candidates.add(tank);
                     }
                 }
             }
-            same.sort(Comparator
-                .comparingLong(Tank::free).reversed()
-                .thenComparingLong(tank -> tank.capacity));
-            empty.sort(Comparator
-                .comparingLong((Tank tank) -> tank.capacity).reversed());
-            for (Tank tank : same) {
+            candidates.sort(Comparator
+                .comparingLong((Tank tank) -> tank.capacity).reversed()
+                .thenComparingLong(tank -> tank.free()));
+            for (Tank tank : candidates) {
                 if (remaining <= 0) {
                     break;
                 }
-                long add = Math.min(remaining, tank.free());
-                if (add > 0) {
-                    tank.desired += add;
-                    remaining -= add;
+                long desired = Math.min(remaining, tank.capacity);
+                if (desired <= 0) {
+                    continue;
                 }
-            }
-            for (Tank tank : empty) {
-                if (remaining <= 0) {
-                    break;
-                }
-                long add = Math.min(remaining, tank.capacity);
-                if (add > 0) {
-                    tank.desired = add;
-                    assigned.put(tank, key);
-                    remaining -= add;
-                }
+                tank.desired = desired;
+                assigned.put(tank, key);
+                remaining -= desired;
             }
             if (remaining > 0) {
                 merge(unresolved, key, remaining);
@@ -102,21 +100,29 @@ public final class WarehouseGasPlanner {
             List<Surplus> surplus = new ArrayList<>();
             List<Demand> demand = new ArrayList<>();
             for (Station station : stations) {
-                long current = station.amount(key);
-                long keep = 0;
-                if (station.air && station.accepts(key)) {
-                    for (Tank tank : station.tanks) {
-                        if (assigned.get(tank) != null
-                            && sameGas(assigned.get(tank), key)) {
-                            keep += tank.desired;
-                        }
+                for (Tank tank : station.tanks) {
+                    if (!tank.matches(key)) {
+                        continue;
+                    }
+                    long desired = assigned.get(tank) != null
+                        && sameGas(assigned.get(tank), key) ? tank.desired : 0;
+                    long delta = tank.amount - desired;
+                    if (delta > 0) {
+                        surplus.add(new Surplus(station, delta));
+                    } else if (delta < 0) {
+                        demand.add(new Demand(station, -delta));
                     }
                 }
-                long delta = current - keep;
-                if (delta > 0) {
-                    surplus.add(new Surplus(station, delta));
-                } else if (delta < 0) {
-                    demand.add(new Demand(station, -delta));
+                // Empty tanks assigned to this gas create demand even though they
+                // currently contain nothing.
+                for (Tank tank : station.tanks) {
+                    if (!tank.isEmpty() || assigned.get(tank) == null
+                        || !sameGas(assigned.get(tank), key)) {
+                        continue;
+                    }
+                    if (tank.desired > 0) {
+                        demand.add(new Demand(station, tank.desired));
+                    }
                 }
             }
             int si = 0;
