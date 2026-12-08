@@ -109,5 +109,6 @@
   "item.create_vault_logistics.missing_item": "缺失物品",
   "item.create_vault_logistics.netherite_vault_upgrade_kit": "下界合金升级工具",
   "itemGroup.create_vault_logistics.vault_logistics": "机械动力：库储物流",
-  "create.gui.stock_keeper.unsorted_category": "未连接仓库站点"
+  "create.gui.stock_keeper.unsorted_category": "未连接仓库站点",
+  "config.jade.plugin_create_vault_logistics.vault_summary": "保险库摘要"
 }

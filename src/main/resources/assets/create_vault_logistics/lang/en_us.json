@@ -109,5 +109,6 @@
   "item.create_vault_logistics.missing_item": "Missing Item",
   "item.create_vault_logistics.netherite_vault_upgrade_kit": "Netherite Vault Upgrade Kit",
   "itemGroup.create_vault_logistics.vault_logistics": "Create: Vault Logistics",
-  "create.gui.stock_keeper.unsorted_category": "Not Connected to Warehouse Station"
+  "create.gui.stock_keeper.unsorted_category": "Not Connected to Warehouse Station",
+  "config.jade.plugin_create_vault_logistics.vault_summary": "Vault Summary"
 }
