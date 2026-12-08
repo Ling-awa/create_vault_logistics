@@ -569,6 +569,20 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         InputSnapshot input = readInput();
         long now = level.getGameTime();
         if (input.incoming().isEmpty() && input.fluidPackages().isEmpty()) {
+            // A gas-only staging still has real work even though the balloon has no
+            // item contents and is not a fluid package. Forward it directly instead of
+            // falling through the item/fluid sort thresholds.
+            boolean gasOnly = input.packages().stream()
+                .anyMatch(GasCompatLoader::isGasBalloon);
+            if (gasOnly) {
+                try {
+                    dispatch(null);
+                } catch (RuntimeException failure) {
+                    CreateVaultLogistics.LOGGER.error(
+                        "[inbound] gas-only dispatch failed at {}; keeping staging contents",
+                        worldPosition, failure);
+                }
+            }
             arrivalStart = 0;
             return;
         }
