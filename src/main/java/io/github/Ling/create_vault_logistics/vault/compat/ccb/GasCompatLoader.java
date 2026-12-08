@@ -172,6 +172,22 @@ public final class GasCompatLoader {
         }
     }
 
+    public static boolean canAccept(
+        io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity station,
+        ItemStack balloon) {
+        if (!available()) {
+            return false;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("canAccept",
+                io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity.class,
+                ItemStack.class);
+            return (boolean) method.invoke(null, station, balloon);
+        } catch (ReflectiveOperationException failure) {
+            return false;
+        }
+    }
+
     public static net.minecraft.world.item.ItemStack gasVirtual(
         net.minecraft.world.item.ItemStack balloon) {
         if (!available()) {

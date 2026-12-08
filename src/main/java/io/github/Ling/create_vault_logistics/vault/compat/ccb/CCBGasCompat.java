@@ -84,6 +84,33 @@ public final class CCBGasCompat {
             .gaspackager.GasPackagerBlockEntity;
     }
 
+    /** Whether a station's gas tanks can accept this entire balloon (one or more tanks). */
+    public static boolean canAccept(WarehouseStationBlockEntity station, ItemStack balloon) {
+        GasHandler handler = gasHandler(station);
+        GasStack requested = gasOf(balloon);
+        if (handler == null || requested.isEmpty()) {
+            return false;
+        }
+        if (!(handler instanceof GasStorageHandler storage)) {
+            return handler.fill(requested.copy(), GasAction.SIMULATE) >= requested.getAmount();
+        }
+        long free = 0;
+        for (int tank = 0; tank < storage.getTanks(); tank++) {
+            GasStack existing = storage.getGasInTank(tank);
+            long tankFree = storage.getTankMaxAmount(tank);
+            if (!existing.isEmpty()) {
+                if (!GasStack.isSameGasSameComponents(existing, requested)) {
+                    continue;
+                }
+                tankFree -= existing.getAmount();
+            }
+            if (tankFree > 0) {
+                free += tankFree;
+            }
+        }
+        return free >= requested.getAmount();
+    }
+
     /**
      * Resolve the gas handler on the station's attached block. This works for both
      * our air vaults and any CCB gas container that exposes GasCapabilities.BLOCK.

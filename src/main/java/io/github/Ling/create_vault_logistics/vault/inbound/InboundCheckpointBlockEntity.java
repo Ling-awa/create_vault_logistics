@@ -338,7 +338,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             WarehouseStationBlockEntity hinted =
                 InboundNetwork.station(level, frequency, hint);
             if (hinted != null && GasCompatLoader.isGasStation(hinted)
-                && addressSettings(hint).acceptsGas(virtualGas)) {
+                && addressSettings(hint).acceptsGas(virtualGas)
+                && GasCompatLoader.canAccept(hinted, balloon)) {
                 return hinted;
             }
             // A task's target hint is authoritative; never silently reroute it.
@@ -349,7 +350,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             WarehouseStationBlockEntity addressed =
                 InboundNetwork.station(level, frequency, address);
             if (addressed != null && GasCompatLoader.isGasStation(addressed)
-                && addressSettings(address).acceptsGas(virtualGas)) {
+                && addressSettings(address).acceptsGas(virtualGas)
+                && GasCompatLoader.canAccept(addressed, balloon)) {
                 return addressed;
             }
         }
@@ -357,7 +359,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             WarehouseStationBlockEntity station =
                 InboundNetwork.station(level, frequency, candidate);
             if (station != null && GasCompatLoader.isGasStation(station)
-                && addressSettings(candidate).acceptsGas(virtualGas)) {
+                && addressSettings(candidate).acceptsGas(virtualGas)
+                && GasCompatLoader.canAccept(station, balloon)) {
                 return station;
             }
         }
