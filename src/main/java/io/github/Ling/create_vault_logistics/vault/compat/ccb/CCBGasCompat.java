@@ -215,6 +215,52 @@ public final class CCBGasCompat {
         return handler.fill(sample, GasAction.EXECUTE) > 0;
     }
 
+    /**
+     * Selftest for a 1x1x2-style assembled air vault: the same gas must be able to
+     * enter twice, spilling from the first block into the next when needed.
+     */
+    public static boolean selfTestMultiblock(ServerLevel level, BlockPos pos, long each) {
+        GasHandler handler = level.getCapability(GasCapabilities.BLOCK, pos, null);
+        if (handler == null || handler.getTanks() <= 0) {
+            return false;
+        }
+        GasStack sample = null;
+        for (net.ty.createcraftedbeginning.api.gas.Gas candidate
+            : net.ty.createcraftedbeginning.api.gas.GasRegistries.GAS_REGISTRY) {
+            if (!candidate.isEmpty()) {
+                sample = new GasStack(candidate, 1);
+                break;
+            }
+        }
+        if (sample == null) {
+            return true;
+        }
+        long first = handler.fill(sample.copyWithAmount(each), GasAction.EXECUTE);
+        long second = handler.fill(sample.copyWithAmount(each), GasAction.EXECUTE);
+        io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.info(
+            "[gas] multiblock selftest at {}: tanks={}, first={}, second={}, each={}",
+            pos, handler.getTanks(), first, second, each);
+        if (first != each || second != each) {
+            return false;
+        }
+
+        // Also exercise the pressure-based path used by CCB's gas unpackager.
+        long pressureFirst = net.ty.createcraftedbeginning.content.airtights.balloon
+            .BalloonGasTransferPlan.plan(handler, sample.copyWithAmount(each), 100_000L,
+                net.ty.createcraftedbeginning.content.airtights.balloon
+                    .BalloonGasTransferPlan.TransferPolicy.BEST_EFFORT)
+            .execute().transferredAmount();
+        long pressureSecond = net.ty.createcraftedbeginning.content.airtights.balloon
+            .BalloonGasTransferPlan.plan(handler, sample.copyWithAmount(each), 100_000L,
+                net.ty.createcraftedbeginning.content.airtights.balloon
+                    .BalloonGasTransferPlan.TransferPolicy.BEST_EFFORT)
+            .execute().transferredAmount();
+        io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.info(
+            "[gas] multiblock pressure selftest at {}: first={}, second={}",
+            pos, pressureFirst, pressureSecond);
+        return pressureFirst == each && pressureSecond == each;
+    }
+
     public static long fill(WarehouseStationBlockEntity station, GasStack gas) {
         GasHandler handler = gasHandler(station);
         return handler == null ? 0 : handler.fill(gas.copy(), GasAction.EXECUTE);

@@ -235,6 +235,19 @@ public final class GasCompatLoader {
         }
     }
 
+    public static boolean selfTestMultiblock(ServerLevel level, BlockPos pos, long each) {
+        if (!available()) {
+            return true;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("selfTestMultiblock",
+                ServerLevel.class, BlockPos.class, long.class);
+            return (boolean) method.invoke(null, level, pos, each);
+        } catch (ReflectiveOperationException failure) {
+            return false;
+        }
+    }
+
     public static void applyAmbientPressure(VaultStorage storage, Level level, BlockPos pos) {
         if (!available()) {
             return;
