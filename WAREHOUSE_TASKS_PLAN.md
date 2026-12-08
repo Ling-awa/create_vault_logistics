@@ -271,19 +271,17 @@ create_vault_logistics:package_sequence
 本轮：
 
 ```text
+/vaultlogistics inbound [pos]            检查站分拣诊断：work/dispatchWhy/包裹分类/计划/端口/预留
+/vaultlogistics inbound force [pos]      无视排序阈值立即尝试一次分拣，并输出 done/sent/stagingWork
 /vaultlogistics warehouse                 列出当前维度账本快照
 /vaultlogistics warehouse audit           强制审计当前维度所有站点
 /vaultlogistics warehouse packages        列出已加载锁链包裹
+/vaultlogistics warehouse tasks           列出整理任务/状态/阈值/staging
 /vaultlogistics warehouse <address>       查看单个仓库快照明细
+/vaultlogistics records ...               保险库记录 list/orphans/delete/restore/gc
 ```
 
-后续：
-
-```text
-/vaultlogistics warehouse staging <address>   设置当前管理员的 staging
-/vaultlogistics warehouse tasks                列出任务/在途
-/vaultlogistics warehouse reconcile            手动触发一次全量对账
-```
+`inbound` 不带坐标时从玩家视线 8 格内找检查站；也可以直接给坐标。
 
 ---
 

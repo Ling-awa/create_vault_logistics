@@ -112,6 +112,14 @@ final class GasReservations {
         byAddress.clear();
     }
 
+    int inFlight() {
+        int count = 0;
+        for (List<Entry> entries : byAddress.values()) {
+            count += entries.size();
+        }
+        return count;
+    }
+
     /**
      * Pure type-slot rule: a vault with {@code tankCount} blocks holds at most that many
      * distinct gases. The same gas may always be topped up. Duplicate entries in the

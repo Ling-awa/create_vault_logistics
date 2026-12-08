@@ -118,6 +118,14 @@ final class FluidReservations {
         byAddress.clear();
     }
 
+    int inFlight() {
+        int count = 0;
+        for (List<Entry> entries : byAddress.values()) {
+            count += entries.size();
+        }
+        return count;
+    }
+
     private record Entry(FluidKey key, long amount, long baseline, long expires) {
     }
 }

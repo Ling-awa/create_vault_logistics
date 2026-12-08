@@ -80,6 +80,11 @@ public final class VaultRecordsCommand {
         dispatcher.register(Commands.literal("vaultlogistics")
             .then(Commands.literal("inbound")
                 .executes(ctx -> debugInbound(ctx.getSource(), null))
+                .then(Commands.literal("force")
+                    .executes(ctx -> forceInbound(ctx.getSource(), null))
+                    .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                        .executes(ctx -> forceInbound(ctx.getSource(),
+                            BlockPosArgument.getLoadedBlockPos(ctx, "pos")))))
                 .then(Commands.argument("pos", BlockPosArgument.blockPos())
                     .executes(ctx -> debugInbound(ctx.getSource(),
                         BlockPosArgument.getLoadedBlockPos(ctx, "pos")))))
@@ -133,14 +138,7 @@ public final class VaultRecordsCommand {
                                     @javax.annotation.Nullable BlockPos pos)
         throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerLevel level = source.getLevel();
-        if (pos == null) {
-            ServerPlayer player = source.getPlayerOrException();
-            Vec3 eye = player.getEyePosition();
-            Vec3 end = eye.add(player.getViewVector(1.0F).scale(8.0));
-            BlockHitResult hit = level.clip(new ClipContext(eye, end,
-                ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
-            pos = hit.getBlockPos();
-        }
+        pos = checkpointTarget(source, pos);
         if (!(level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint)) {
             source.sendFailure(Component.literal("No inbound checkpoint at " + pos));
             return 0;
@@ -149,6 +147,43 @@ public final class VaultRecordsCommand {
             source.sendSuccess(() -> Component.literal(line), false);
         }
         return 1;
+    }
+
+    private static int forceInbound(CommandSourceStack source,
+                                    @javax.annotation.Nullable BlockPos pos)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerLevel level = source.getLevel();
+        BlockPos target = checkpointTarget(source, pos);
+        if (!(level.getBlockEntity(target) instanceof InboundCheckpointBlockEntity checkpoint)) {
+            source.sendFailure(Component.literal("No inbound checkpoint at " + target));
+            return 0;
+        }
+        boolean done = checkpoint.dispatch(source.getPlayer());
+        boolean stagingWork = checkpoint.hasStagingWork();
+        source.sendSuccess(() -> Component.literal(
+            "forced dispatch at " + target + ": done=" + done
+                + " sent=" + checkpoint.lastDispatchSent()
+                + " stagingWork=" + stagingWork), false);
+        if (!done) {
+            source.sendSuccess(() -> Component.literal(
+                "Run '/vaultlogistics inbound " + target.toShortString()
+                    + "' to see dispatchWhy/work/plan/ports."), false);
+        }
+        return done ? 1 : 0;
+    }
+
+    /** Resolve an explicit pos, or raycast up to 8 blocks from the executing player. */
+    private static BlockPos checkpointTarget(CommandSourceStack source, BlockPos pos)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        if (pos != null) {
+            return pos;
+        }
+        ServerPlayer player = source.getPlayerOrException();
+        Vec3 eye = player.getEyePosition();
+        Vec3 end = eye.add(player.getViewVector(1.0F).scale(8.0));
+        BlockHitResult hit = source.getLevel().clip(new ClipContext(eye, end,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        return hit.getBlockPos();
     }
 
     private static int listWarehouses(CommandSourceStack source, @javax.annotation.Nullable String address) {

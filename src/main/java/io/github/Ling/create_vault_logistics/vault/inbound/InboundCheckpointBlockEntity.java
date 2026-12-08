@@ -1283,32 +1283,87 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         lines.add("handler=" + (handler == null ? "null" : handler.getClass().getSimpleName())
             + " slots=" + (handler == null ? 0 : handler.getSlots()));
         InputSnapshot input = readInput();
+        int packageUnits = input.packages().size() + input.loose().size();
+        int groups = countGroups(input);
+        int itemPackages = 0;
+        int gasBalloons = 0;
+        int mixedPackages = 0;
+        for (ItemStack stack : input.packages()) {
+            if (GasCompatLoader.isGasBalloon(stack)) {
+                gasBalloons++;
+            } else if (FluidPackageCompat.isMixed(stack)) {
+                mixedPackages++;
+            } else if (!FluidPackageCompat.hasResources(stack)) {
+                itemPackages++;
+            }
+        }
         lines.add("packages=" + input.packages().size() + " loose=" + input.loose().size()
-            + " incoming=" + input.incoming().size() + " packageUnits="
-            + (input.packages().size() + input.loose().size())
-            + " groups=" + countGroups(input));
+            + " incoming=" + input.incoming().size() + " packageUnits=" + packageUnits
+            + " groups=" + groups + " items=" + itemPackages
+            + " fluidPackages=" + input.fluidPackages().size()
+            + " gasBalloons=" + gasBalloons + " mixed=" + mixedPackages);
+        boolean normalWork = hasNormalStagingWork();
+        boolean rebalanceWork = hasRebalanceStagingWork();
+        boolean includeRebalance = !(normalWork && rebalanceWork);
+        lines.add("work normal=" + normalWork + " rebalance=" + rebalanceWork
+            + " includeRebalance=" + includeRebalance
+            + " lastDispatchSent=" + lastDispatchSent);
         long age = arrivalStart <= 0 || level == null ? 0 : Math.max(0, level.getGameTime() - arrivalStart);
+        long now = level == null ? 0 : level.getGameTime();
+        boolean thresholdsMet = shouldSort(age, packageUnits, groups);
+        long retryIn = Math.max(0, sortRetryAt - now);
+        int stationCount = addresses().size();
+        int portCount = frequency == null ? 0
+            : InboundNetwork.sendPorts(level, frequency).size();
         lines.add("age=" + age + " lower=[" + sortArrivalLower + "," + sortPackagesLower + ","
             + sortGroupsLower + "] upper=[" + sortArrivalUpper + "," + sortPackagesUpper + ","
-            + sortGroupsUpper + "] shouldSort=" + shouldSort(age,
-            input.packages().size() + input.loose().size(), countGroups(input))
-            + " retryIn=" + Math.max(0, sortRetryAt - (level == null ? 0 : level.getGameTime())));
+            + sortGroupsUpper + "] shouldSort=" + thresholdsMet + " retryIn=" + retryIn);
+        String why;
+        if (packageUnits == 0) {
+            why = "staging empty";
+        } else if (!thresholdsMet) {
+            why = "sort thresholds not met";
+        } else if (retryIn > 0) {
+            why = "retry cooldown";
+        } else {
+            why = "dispatchable";
+        }
+        if (frequency == null) {
+            why += "; no frequency";
+        }
+        if (stationCount == 0) {
+            why += "; no stations";
+        }
+        if (portCount == 0 && packageUnits > 0) {
+            why += "; no send ports";
+        }
+        if (normalWork && rebalanceWork) {
+            why += "; rebalance deferred (normal priority)";
+        }
+        lines.add("dispatchWhy=" + why);
         lines.add("frequency=" + frequency);
         lines.add("staging=" + (stagingAddress.isBlank() ? "<unset>" : stagingAddress));
+        lines.add("stations=" + stationCount
+            + " sendPorts=" + portCount
+            + " itemReservations=" + reservations.inFlight()
+            + " fluidReservations=" + fluidReservations.inFlight()
+            + " gasReservations=" + gasReservations.inFlight());
         for (WarehouseBinding binding : bindings()) {
             lines.add("binding=" + binding.address() + " status=" + binding.status()
                 + " packagers=" + binding.packagers().size());
         }
-        ShipmentPlan plan = buildPlan(null);
+        ShipmentPlan plan = buildPlan(null, includeRebalance);
         if (plan == null) {
-            lines.add("plan=null");
+            lines.add("itemPlan=null (no item input, or no stations)");
         } else {
-            lines.add("plan packages=" + plan.packageCount() + " unassigned=" + plan.unassigned().size());
+            lines.add("itemPlan packages=" + plan.packageCount()
+                + " unassigned=" + plan.unassigned().size());
             for (var entry : plan.packagesByAddress().entrySet()) {
                 lines.add("  -> " + entry.getKey() + " packages=" + entry.getValue().size());
             }
-            if (!plan.unassigned().isEmpty()) {
-                lines.add("  unassignedStacks=" + plan.unassigned().size());
+            for (ItemStack stack : plan.unassigned()) {
+                lines.add("  unassigned " + stack.getHoverName().getString()
+                    + " x" + stack.getCount());
             }
         }
         if (frequency != null) {
