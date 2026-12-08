@@ -57,6 +57,14 @@ public class GasVaultBlockEntity extends VaultBlockEntity implements GasInventor
 
     @Override
     public InventoryIdentifier getGasInventoryIdentifier(Direction side) {
+        // Every part of a multiblock must report the controller's bounds. Otherwise the
+        // CCB packager sees different inventory identifiers for each part and refuses to
+        // package/unpack into the assembled vault.
+        GasVaultBlockEntity controller = getControllerBE() instanceof GasVaultBlockEntity gas
+            ? gas : this;
+        if (controller != this) {
+            return controller.getGasInventoryIdentifier(side);
+        }
         int radius = Math.max(1, getWidth());
         int length = Math.max(1, getHeight());
         boolean alongZ = getBlockState().hasProperty(ItemVaultBlock.HORIZONTAL_AXIS)
