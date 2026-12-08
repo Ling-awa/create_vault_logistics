@@ -103,6 +103,7 @@
   "create_vault_logistics.upgrade.need": "需要 %s 个升级工具，你只有 %s 个",
   "create_vault_logistics.upgrade.unloaded": "有保险库方块所在区块未加载",
   "create_vault_logistics.upgrade.wrong_tier": "这个升级工具不能用于该保险库（等级不对）",
+  "item.create_vault_logistics.empty_station": "空仓库站点",
   "item.create_vault_logistics.diamond_vault_upgrade_kit": "钻石升级工具",
   "item.create_vault_logistics.gold_vault_upgrade_kit": "金升级工具",
   "item.create_vault_logistics.missing_item": "缺失物品",

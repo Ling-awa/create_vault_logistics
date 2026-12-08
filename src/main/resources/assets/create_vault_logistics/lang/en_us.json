@@ -103,6 +103,7 @@
   "create_vault_logistics.upgrade.need": "Need %s kits, you only have %s",
   "create_vault_logistics.upgrade.unloaded": "Some vault blocks are in unloaded chunks",
   "create_vault_logistics.upgrade.wrong_tier": "This kit cannot upgrade that vault (wrong tier)",
+  "item.create_vault_logistics.empty_station": "Empty warehouse station",
   "item.create_vault_logistics.diamond_vault_upgrade_kit": "Diamond Vault Upgrade Kit",
   "item.create_vault_logistics.gold_vault_upgrade_kit": "Gold Vault Upgrade Kit",
   "item.create_vault_logistics.missing_item": "Missing Item",

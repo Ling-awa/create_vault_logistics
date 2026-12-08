@@ -56,6 +56,10 @@ public final class AllVaults {
     /** 缂哄け妯＄粍鐗╁搧鐨勫崰浣嶇墿锛涗笉鏀捐繘鍒涢€犻〉锛屽彧鍦ㄦ棫鍐呭缂?id 鏃跺嚭鐜般€?*/
     public static final DeferredItem<MissingItem> MISSING_ITEM = ITEMS.registerItem(
         "missing_item", properties -> new MissingItem(properties.stacksTo(64)));
+
+    /** Invisible stock-ticker placeholder for a warehouse station with no contents. */
+    public static final DeferredItem<Item> EMPTY_STATION_ITEM = ITEMS.registerItem(
+        "empty_station", Item::new);
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITY_TYPES =
         DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, CreateVaultLogistics.MODID);
     public static final DeferredRegister<MenuType<?>> MENUS =

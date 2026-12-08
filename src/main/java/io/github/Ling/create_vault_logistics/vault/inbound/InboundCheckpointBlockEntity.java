@@ -1230,9 +1230,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             if (!hasContent) {
                 // Keep an otherwise-empty station visible in the stock ticker. It is a
                 // placeholder only and can never be ordered.
-                ItemStack placeholder = new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get());
-                placeholder.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
-                    Component.translatable("create_vault_logistics.gui.empty_station"));
+                ItemStack placeholder = new ItemStack(AllVaults.EMPTY_STATION_ITEM.get());
                 placeholder = WarehouseRef.mark(placeholder, binding.address());
                 placeholder = WarehouseRef.markUnsellable(placeholder);
                 summary.add(placeholder, 1);
