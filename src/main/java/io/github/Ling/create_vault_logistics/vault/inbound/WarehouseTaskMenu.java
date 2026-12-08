@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import com.simibubi.create.foundation.gui.menu.MenuBase;
 
+import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode;
 import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask;
 import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskSavedData;
 
@@ -33,6 +34,10 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
     public String stagingAddress;
     public BlockPos checkpointPos;
     public List<TaskView> tasks;
+    public String mergeModeId;
+    public int sturdyThreshold;
+    public int brassThreshold;
+    public int maxInFlight;
 
     public record TaskView(UUID id, String modeId, int sturdyThreshold, int brassThreshold,
                            int maxInFlight, String state, String stagingAddress) {
@@ -46,6 +51,9 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
         if (tasks == null) {
             tasks = List.of();
         }
+        if (mergeModeId == null) {
+            mergeModeId = WarehouseMergeMode.WEAK.id();
+        }
     }
 
     public WarehouseTaskMenu(MenuType<?> type, int id, Inventory inv,
@@ -56,6 +64,9 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
         }
         if (tasks == null) {
             tasks = List.of();
+        }
+        if (mergeModeId == null) {
+            mergeModeId = WarehouseMergeMode.WEAK.id();
         }
     }
 
@@ -68,6 +79,10 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
         if (checkpoint.getLevel() instanceof ServerLevel level) {
             checkpointPos = checkpoint.getBlockPos();
             stagingAddress = checkpoint.stagingAddress();
+            mergeModeId = checkpoint.taskMergeMode().id();
+            sturdyThreshold = checkpoint.taskSturdyThreshold();
+            brassThreshold = checkpoint.taskBrassThreshold();
+            maxInFlight = checkpoint.taskMaxInFlight();
             tasks = readServerTasks(checkpoint);
         }
     }
@@ -89,6 +104,10 @@ public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
         BlockPos pos = data.readBlockPos();
         checkpointPos = pos;
         stagingAddress = data.readUtf();
+        mergeModeId = data.readUtf();
+        sturdyThreshold = data.readVarInt();
+        brassThreshold = data.readVarInt();
+        maxInFlight = data.readVarInt();
         int count = data.readVarInt();
         List<TaskView> views = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {

@@ -67,6 +67,27 @@ class WarehouseTaskSavedDataTest {
     }
 
     @Test
+    void finishedTasksDoNotBlockANewTask() {
+        WarehouseTaskSavedData data = new WarehouseTaskSavedData();
+        BlockPos checkpoint = new BlockPos(7, 8, 9);
+        WarehouseTask completed = new WarehouseTask(
+            UUID.randomUUID(), UUID.randomUUID(), checkpoint,
+            WarehouseMergeMode.WEAK, 20, 1280, 8, "staging", 1,
+            WarehouseTaskState.COMPLETED);
+        WarehouseTask running = new WarehouseTask(
+            UUID.randomUUID(), UUID.randomUUID(), checkpoint,
+            WarehouseMergeMode.STRONG, 20, 1280, 8, "staging", 2,
+            WarehouseTaskState.RUNNING);
+        data.put(completed);
+        data.put(running);
+
+        data.removeFinished(checkpoint);
+
+        assertEquals(1, data.tasksAt(checkpoint).size());
+        assertEquals(running.id(), data.tasksAt(checkpoint).get(0).id());
+    }
+
+    @Test
     void legacyTaskTypeAndThresholdMigrateToUnifiedFields() {
         CompoundTag legacy = new CompoundTag();
         legacy.putUUID("Id", UUID.randomUUID());

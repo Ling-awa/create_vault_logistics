@@ -17,8 +17,8 @@ public record WarehouseTask(UUID id, UUID network, BlockPos checkpointPos,
                             int sturdyThreshold, int brassThreshold, int maxInFlight,
                             String stagingAddress, long createdAt, WarehouseTaskState state) {
 
-    public static final int DEFAULT_STURDY_THRESHOLD = 64;
-    public static final int DEFAULT_BRASS_THRESHOLD = 1024;
+    public static final int DEFAULT_STURDY_THRESHOLD = 20;
+    public static final int DEFAULT_BRASS_THRESHOLD = 1280;
     public static final int DEFAULT_MAX_IN_FLIGHT = 8;
     public static final int MAX_IN_FLIGHT_LIMIT = 64;
 

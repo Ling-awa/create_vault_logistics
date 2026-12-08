@@ -98,12 +98,31 @@ public final class WarehouseTaskSavedData extends SavedData {
         return tasks.get(id);
     }
 
+    /** Drop completed/cancelled/failed tasks so they do not block a new task. */
+    public void removeFinished(BlockPos checkpointPos) {
+        boolean removed = tasks.values().removeIf(task ->
+            task.checkpointPos().equals(checkpointPos) && isFinished(task.state()));
+        if (removed) {
+            setDirty(true);
+        }
+    }
+
+    private static boolean isFinished(WarehouseTaskState state) {
+        return state == WarehouseTaskState.COMPLETED
+            || state == WarehouseTaskState.CANCELLED
+            || state == WarehouseTaskState.FAILED;
+    }
+
     public WarehouseTask create(ServerLevel level, InboundCheckpointBlockEntity checkpoint,
                                 WarehouseMergeMode mergeMode, int sturdyThreshold,
                                 int brassThreshold, int maxInFlight) {
         if (mergeMode == null || checkpoint.frequency() == null
-            || checkpoint.stagingAddress().isBlank()
-            || tasksAt(checkpoint.getBlockPos()).size() >= MAX_TASKS_PER_CHECKPOINT) {
+            || checkpoint.stagingAddress().isBlank()) {
+            return null;
+        }
+        // A finished task must not block the next one; creating a new task closes it.
+        removeFinished(checkpoint.getBlockPos());
+        if (tasksAt(checkpoint.getBlockPos()).size() >= MAX_TASKS_PER_CHECKPOINT) {
             return null;
         }
         WarehouseTask task = new WarehouseTask(

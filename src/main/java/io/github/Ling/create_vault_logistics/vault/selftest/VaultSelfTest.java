@@ -2118,11 +2118,20 @@ public final class VaultSelfTest {
         if (!"frogport_test".equals(updateTag.getString("StagingAddress"))) {
             return fail("staging address is missing from the checkpoint update tag");
         }
+        checkpoint.setTaskDefaults("strong", 20, 1280, 8);
         CompoundTag savedCheckpoint = checkpoint.saveWithoutMetadata(level.registryAccess());
         checkpoint.setStagingAddress("");
+        checkpoint.setTaskDefaults("weak", 1, 2, 3);
         checkpoint.loadWithComponents(savedCheckpoint, level.registryAccess());
         if (!"frogport_test".equals(checkpoint.stagingAddress())) {
             return fail("staging address did not survive the checkpoint NBT round trip");
+        }
+        if (checkpoint.taskMergeMode()
+            != io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode.STRONG
+            || checkpoint.taskSturdyThreshold() != 20
+            || checkpoint.taskBrassThreshold() != 1280
+            || checkpoint.taskMaxInFlight() != 8) {
+            return fail("task defaults did not survive the checkpoint NBT round trip");
         }
         var taskData = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskSavedData.get(level);
         var task = taskData.create(level, checkpoint,
@@ -2131,11 +2140,23 @@ public final class VaultSelfTest {
             io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_BRASS_THRESHOLD,
             io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_MAX_IN_FLIGHT);
         if (task == null || taskData.tasksAt(checkpointPos).size() != 1
-            || !"frogport_test".equals(task.stagingAddress())) {
+            || !"frogport_test".equals(task.stagingAddress())
+            || task.sturdyThreshold() != 20 || task.brassThreshold() != 1280) {
             return fail("warehouse task was not created with the staging snapshot");
         }
-        if (!taskData.delete(checkpointPos, task.id())) {
-            return fail("warehouse task could not be deleted");
+        taskData.updateState(task.id(),
+            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.COMPLETED);
+        var replacement = taskData.create(level, checkpoint,
+            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode.WEAK,
+            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_STURDY_THRESHOLD,
+            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_BRASS_THRESHOLD,
+            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_MAX_IN_FLIGHT);
+        if (replacement == null || replacement.id().equals(task.id())
+            || taskData.tasksAt(checkpointPos).size() != 1) {
+            return fail("a finished task blocked the next task");
+        }
+        if (!taskData.delete(checkpointPos, replacement.id())) {
+            return fail("replacement warehouse task could not be deleted");
         }
         if (!checkpoint.setStagingAddress("missing_warehouse")
             || !"missing_warehouse".equals(checkpoint.stagingAddress())) {

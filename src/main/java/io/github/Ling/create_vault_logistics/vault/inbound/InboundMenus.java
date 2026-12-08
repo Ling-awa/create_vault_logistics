@@ -92,6 +92,10 @@ public final class InboundMenus {
             public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
                 buffer.writeBlockPos(checkpoint.getBlockPos());
                 buffer.writeUtf(checkpoint.stagingAddress());
+                buffer.writeUtf(checkpoint.taskMergeMode().id());
+                buffer.writeVarInt(checkpoint.taskSturdyThreshold());
+                buffer.writeVarInt(checkpoint.taskBrassThreshold());
+                buffer.writeVarInt(checkpoint.taskMaxInFlight());
                 java.util.List<io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask> tasks =
                     java.util.List.of();
                 if (checkpoint.getLevel() instanceof net.minecraft.server.level.ServerLevel level) {

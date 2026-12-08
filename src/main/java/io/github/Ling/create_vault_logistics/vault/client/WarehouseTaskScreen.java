@@ -49,6 +49,12 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
     public WarehouseTaskScreen(WarehouseTaskMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
         tasks = new ArrayList<>(menu.tasks);
+        selectedMode = WarehouseMergeMode.byId(menu.mergeModeId)
+            .orElse(WarehouseMergeMode.WEAK);
+        if (!tasks.isEmpty() && isActive(tasks.get(0).state())) {
+            selectedMode = WarehouseMergeMode.byId(tasks.get(0).modeId())
+                .orElse(selectedMode);
+        }
         lastSentStaging = menu.stagingAddress;
     }
 
@@ -74,15 +80,21 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         }).bounds(leftPos + 92, topPos + 54, 128, 20).build();
         addRenderableWidget(modeButton);
 
-        sturdyBox = numberBox(92, 78, String.valueOf(WarehouseTask.DEFAULT_STURDY_THRESHOLD),
+        WarehouseTaskMenu.TaskView current = tasks.isEmpty() ? null : tasks.get(0);
+        boolean useTask = current != null && isActive(current.state());
+        int sturdy = useTask ? current.sturdyThreshold() : menu.sturdyThreshold;
+        int brass = useTask ? current.brassThreshold() : menu.brassThreshold;
+        int inFlight = useTask ? current.maxInFlight() : menu.maxInFlight;
+
+        sturdyBox = numberBox(92, 78, String.valueOf(sturdy),
             "create_vault_logistics.task.sturdy_threshold");
         addRenderableWidget(sturdyBox);
 
-        brassBox = numberBox(92, 102, String.valueOf(WarehouseTask.DEFAULT_BRASS_THRESHOLD),
+        brassBox = numberBox(92, 102, String.valueOf(brass),
             "create_vault_logistics.task.brass_threshold");
         addRenderableWidget(brassBox);
 
-        inFlightBox = numberBox(92, 126, String.valueOf(WarehouseTask.DEFAULT_MAX_IN_FLIGHT),
+        inFlightBox = numberBox(92, 126, String.valueOf(inFlight),
             "create_vault_logistics.task.max_in_flight");
         addRenderableWidget(inFlightBox);
 
@@ -90,7 +102,7 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
                 button -> createTask())
             .bounds(leftPos + 92, topPos + 150, 128, 20)
             .build();
-        createButton.active = tasks.isEmpty();
+        createButton.active = !hasActiveTask();
         addRenderableWidget(createButton);
 
         for (int i = 0; i < Math.min(VISIBLE_TASKS, tasks.size()); i++) {
@@ -173,8 +185,22 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         tasks.addAll(updated);
         menu.tasks = List.copyOf(updated);
         if (createButton != null) {
-            createButton.active = tasks.isEmpty();
+            createButton.active = !hasActiveTask();
         }
+    }
+
+    private boolean hasActiveTask() {
+        for (WarehouseTaskMenu.TaskView task : tasks) {
+            if (isActive(task.state())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isActive(String state) {
+        return !"COMPLETED".equals(state) && !"CANCELLED".equals(state)
+            && !"FAILED".equals(state);
     }
 
     private void sendStaging(String staging) {
@@ -185,6 +211,24 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         menu.stagingAddress = staging;
         PacketDistributor.sendToServer(new InboundConfigNetwork.WarehouseTaskConfigPayload(
             menu.checkpointPos, staging));
+    }
+
+    @Override
+    public void onClose() {
+        sendTaskSettings();
+        super.onClose();
+    }
+
+    private void sendTaskSettings() {
+        if (menu.checkpointPos == null) {
+            return;
+        }
+        int sturdy = parse(sturdyBox, WarehouseTask.DEFAULT_STURDY_THRESHOLD);
+        int brass = parse(brassBox, WarehouseTask.DEFAULT_BRASS_THRESHOLD);
+        int inFlight = Math.max(1, Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT,
+            parse(inFlightBox, WarehouseTask.DEFAULT_MAX_IN_FLIGHT)));
+        PacketDistributor.sendToServer(new InboundConfigNetwork.WarehouseTaskSettingsPayload(
+            menu.checkpointPos, selectedMode.id(), sturdy, brass, inFlight));
     }
 
     private void createTask() {

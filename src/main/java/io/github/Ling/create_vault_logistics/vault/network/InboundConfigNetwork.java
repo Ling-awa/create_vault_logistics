@@ -47,6 +47,9 @@ public final class InboundConfigNetwork {
             InboundConfigNetwork::handleSorting);
         registrar.playToServer(WarehouseTaskConfigPayload.TYPE, WarehouseTaskConfigPayload.STREAM_CODEC,
             InboundConfigNetwork::handleWarehouseTask);
+        registrar.playToServer(WarehouseTaskSettingsPayload.TYPE,
+            WarehouseTaskSettingsPayload.STREAM_CODEC,
+            InboundConfigNetwork::handleWarehouseTaskSettings);
         registrar.playToServer(CreateWarehouseTaskPayload.TYPE, CreateWarehouseTaskPayload.STREAM_CODEC,
             InboundConfigNetwork::handleCreateWarehouseTask);
         registrar.playToServer(DeleteWarehouseTaskPayload.TYPE, DeleteWarehouseTaskPayload.STREAM_CODEC,
@@ -123,6 +126,24 @@ public final class InboundConfigNetwork {
         });
     }
 
+    private static void handleWarehouseTaskSettings(WarehouseTaskSettingsPayload payload,
+                                                    IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            ServerLevel level = player.serverLevel();
+            if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(payload.pos())) > MAX_DISTANCE_SQR) {
+                return;
+            }
+            if (!(level.getBlockEntity(payload.pos()) instanceof InboundCheckpointBlockEntity checkpoint)) {
+                return;
+            }
+            checkpoint.setTaskDefaults(payload.modeId(), payload.sturdyThreshold(),
+                payload.brassThreshold(), payload.maxInFlight());
+        });
+    }
+
     private static void handleCreateWarehouseTask(CreateWarehouseTaskPayload payload,
                                                   IPayloadContext context) {
         context.enqueueWork(() -> {
@@ -147,6 +168,8 @@ public final class InboundConfigNetwork {
             if (mode == null) {
                 return;
             }
+            checkpoint.setTaskDefaults(payload.modeId(), payload.sturdyThreshold(),
+                payload.brassThreshold(), payload.maxInFlight());
             var task = WarehouseTaskSavedData.get(level).create(
                 level, checkpoint, mode, payload.sturdyThreshold(),
                 payload.brassThreshold(), payload.maxInFlight());
@@ -285,6 +308,27 @@ public final class InboundConfigNetwork {
                 BlockPos.STREAM_CODEC, WarehouseTaskConfigPayload::pos,
                 ByteBufCodecs.STRING_UTF8, WarehouseTaskConfigPayload::stagingAddress,
                 WarehouseTaskConfigPayload::new
+            );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record WarehouseTaskSettingsPayload(BlockPos pos, String modeId, int sturdyThreshold,
+                                               int brassThreshold, int maxInFlight)
+        implements CustomPacketPayload {
+        public static final Type<WarehouseTaskSettingsPayload> TYPE =
+            new Type<>(CreateVaultLogistics.asResource("warehouse_task_settings"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, WarehouseTaskSettingsPayload> STREAM_CODEC =
+            StreamCodec.composite(
+                BlockPos.STREAM_CODEC, WarehouseTaskSettingsPayload::pos,
+                ByteBufCodecs.STRING_UTF8, WarehouseTaskSettingsPayload::modeId,
+                ByteBufCodecs.VAR_INT, WarehouseTaskSettingsPayload::sturdyThreshold,
+                ByteBufCodecs.VAR_INT, WarehouseTaskSettingsPayload::brassThreshold,
+                ByteBufCodecs.VAR_INT, WarehouseTaskSettingsPayload::maxInFlight,
+                WarehouseTaskSettingsPayload::new
             );
 
         @Override
