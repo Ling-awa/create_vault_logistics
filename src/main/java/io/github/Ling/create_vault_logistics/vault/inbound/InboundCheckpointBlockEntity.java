@@ -723,10 +723,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
         long now = level.getGameTime();
 
-        List<FluidTotal> normalTotals = new ArrayList<>();
-        List<FluidChunk> hintedChunks = new ArrayList<>();
-        List<FluidChunk> chunks = new ArrayList<>();
-        int fluidPackages = 0;
+        // Snapshot eligible source packages as copies; slots shift as packages are
+        // consumed, so each copy is matched back to a live slot by value.
+        List<ItemStack> sources = new ArrayList<>();
         for (int slot = 0; slot < transit.getSlots(); slot++) {
             ItemStack box = transit.getStackInSlot(slot);
             if (!PackageItem.isPackage(box) || !FluidPackageCompat.hasResources(box)) {
@@ -740,38 +739,135 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             if (FluidPackageCompat.isMixed(box)) {
                 continue;
             }
+            if (FluidPackageCompat.contents(box).isEmpty()) {
+                continue;
+            }
+            sources.add(box.copy());
+        }
+        if (sources.isEmpty()) {
+            return TypeDispatch.NONE;
+        }
+        List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
+        if (ports.isEmpty()) {
+            return TypeDispatch.NONE;
+        }
+
+        Map<String, FluidTargetCapacity> targets = new LinkedHashMap<>();
+        int sentPackages = 0;
+
+        // Per source package: either the whole package fits and is sent, or it stays in
+        // staging. One fluid without space must not hold back another fluid that fits.
+        for (ItemStack source : sources) {
+            int slot = findFluidPackageSlot(transit, source);
+            if (slot < 0) {
+                continue;
+            }
+            ItemStack box = transit.getStackInSlot(slot).copy();
             List<FluidStack> fluids = FluidPackageCompat.contents(box);
             if (fluids.isEmpty()) {
                 continue;
             }
-            fluidPackages++;
-            String targetHint = box.get(AllVaults.REBALANCE_TARGET.get());
-            if (targetHint != null && !targetHint.isBlank()) {
-                for (FluidStack fluid : fluids) {
-                    int remaining = fluid.getAmount();
-                    int max = maxFluidPerPackage(fluid);
-                    while (remaining > 0) {
-                        int amount = Math.min(remaining, max);
-                        hintedChunks.add(new FluidChunk(targetHint,
-                            fluid.copyWithAmount(amount), amount));
-                        remaining -= amount;
-                    }
+
+            // Try the package against a copy of the capacity state. A package that
+            // cannot be fully placed must not leave its partial claim behind.
+            Map<String, FluidTargetCapacity> trial = copyFluidTargets(targets);
+            List<FluidChunk> chunks = new ArrayList<>();
+            if (!allocateFluidPackage(box, fluids, trial, chunks, now) || chunks.isEmpty()) {
+                continue;
+            }
+
+            Map<SendPortBlockEntity, Integer> enqueued = new HashMap<>();
+            boolean queued = true;
+            for (FluidChunk chunk : chunks) {
+                SendPortBlockEntity port = ports.stream()
+                    .filter(SendPortBlockEntity::hasRoom)
+                    .filter(candidate -> candidate.assignedAddress() == null
+                        || candidate.assignedAddress().equals(chunk.address())
+                        || !candidate.hasActiveWork())
+                    .findFirst().orElse(null);
+                if (port == null) {
+                    queued = false;
+                    break;
                 }
-            } else {
-                mergeFluidTotal(normalTotals, fluids);
+                ItemStack output = FluidPackageCompat.createPackage(chunk.fluid());
+                if (output.isEmpty() || !port.enqueueFluidPackage(chunk.address(), output)) {
+                    queued = false;
+                    break;
+                }
+                enqueued.merge(port, 1, Integer::sum);
+            }
+            if (!queued) {
+                enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
+                continue;
+            }
+
+            ItemStack extracted = transit.extractItem(slot, 1, false);
+            if (extracted.isEmpty()) {
+                enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
+                continue;
+            }
+
+            // Only a package that actually left staging commits its capacity claim.
+            targets.clear();
+            targets.putAll(trial);
+            sentPackages++;
+            for (FluidChunk chunk : chunks) {
+                WarehouseStationBlockEntity station =
+                    InboundNetwork.station(level, frequency, chunk.address());
+                if (station == null) {
+                    continue;
+                }
+                fluidReservations.reserve(chunk.address(), chunk.fluid(), chunk.amount(),
+                    fluidAmount(station, chunk.fluid()), now);
             }
         }
-        if (fluidPackages == 0) {
-            return TypeDispatch.NONE;
+        return new TypeDispatch(sentPackages);
+    }
+
+    /**
+     * Allocate every fluid in one source package. Returns false when any part does not
+     * fit, so the caller can leave the whole package in staging and try another one.
+     */
+    private boolean allocateFluidPackage(ItemStack box, List<FluidStack> fluids,
+                                         Map<String, FluidTargetCapacity> targets,
+                                         List<FluidChunk> chunks, long now) {
+        String targetHint = box.get(AllVaults.REBALANCE_TARGET.get());
+        if (targetHint != null && !targetHint.isBlank()) {
+            if (targetHint.equals(stagingAddress)) {
+                return false;
+            }
+            WarehouseStationBlockEntity station =
+                InboundNetwork.station(level, frequency, targetHint);
+            if (station == null || station.targetFluidHandler() == null) {
+                return false;
+            }
+            CheckpointAddressSettings settings = addressSettings(targetHint);
+            if (!settings.enabled()) {
+                return false;
+            }
+            for (FluidStack fluid : fluids) {
+                ItemStack key = FluidPackageCompat.key(fluid);
+                if (!key.isEmpty() && !settings.accepts(level, key)) {
+                    return false;
+                }
+                int remaining = fluid.getAmount();
+                int max = maxFluidPerPackage(fluid);
+                FluidTargetCapacity capacity = fluidCapacity(targets, targetHint, station, now);
+                while (remaining > 0) {
+                    int amount = Math.min(remaining, max);
+                    if (capacity.reserve(fluid, amount) < amount) {
+                        return false;
+                    }
+                    chunks.add(new FluidChunk(targetHint, fluid.copyWithAmount(amount), amount));
+                    remaining -= amount;
+                }
+            }
+            return true;
         }
 
-        // Normal fluid packages allocate by address order. Use one mutable simulation
-        // per target so two fluid types cannot both claim the same empty tank, and
-        // overlay packages still in flight from earlier dispatches.
-        Map<String, FluidTargetCapacity> targets = new LinkedHashMap<>();
-        for (FluidTotal total : normalTotals) {
-            int remaining = total.amount;
-            int max = maxFluidPerPackage(total.fluid());
+        for (FluidStack fluid : fluids) {
+            int remaining = fluid.getAmount();
+            int max = maxFluidPerPackage(fluid);
             for (String address : addresses()) {
                 if (remaining <= 0) {
                     break;
@@ -783,123 +879,53 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 if (!settings.enabled()) {
                     continue;
                 }
-                ItemStack key = FluidPackageCompat.key(total.fluid());
+                ItemStack key = FluidPackageCompat.key(fluid);
                 if (!key.isEmpty() && !settings.accepts(level, key)) {
                     continue;
                 }
-                WarehouseStationBlockEntity station = InboundNetwork.station(level, frequency, address);
-                if (station == null) {
-                    continue;
-                }
-                IFluidHandler handler = station.targetFluidHandler();
-                if (handler == null) {
+                WarehouseStationBlockEntity station =
+                    InboundNetwork.station(level, frequency, address);
+                if (station == null || station.targetFluidHandler() == null) {
                     continue;
                 }
                 FluidTargetCapacity capacity = fluidCapacity(targets, address, station, now);
-                int accepted = capacity.reserve(total.fluid(), remaining);
+                int accepted = capacity.reserve(fluid, remaining);
                 int left = accepted;
                 while (left > 0) {
                     int amount = Math.min(left, max);
-                    chunks.add(new FluidChunk(address, total.fluid().copyWithAmount(amount), amount));
+                    chunks.add(new FluidChunk(address, fluid.copyWithAmount(amount), amount));
                     left -= amount;
                 }
                 remaining -= accepted;
             }
             if (remaining > 0) {
-                return TypeDispatch.NONE;
+                return false;
             }
         }
-        // Rebalance fluid only gets what normal fluid inbound did not claim.
-        for (FluidChunk chunk : hintedChunks) {
-            if (chunk.address().equals(stagingAddress)) {
-                return TypeDispatch.NONE;
-            }
-            WarehouseStationBlockEntity station =
-                InboundNetwork.station(level, frequency, chunk.address());
-            if (station == null) {
-                return TypeDispatch.NONE;
-            }
-            CheckpointAddressSettings settings = addressSettings(chunk.address());
-            if (!settings.enabled()) {
-                return TypeDispatch.NONE;
-            }
-            ItemStack key = FluidPackageCompat.key(chunk.fluid());
-            if (!key.isEmpty() && !settings.accepts(level, key)) {
-                return TypeDispatch.NONE;
-            }
-            IFluidHandler handler = station.targetFluidHandler();
-            if (handler == null) {
-                return TypeDispatch.NONE;
-            }
-            FluidTargetCapacity capacity = fluidCapacity(targets, chunk.address(), station, now);
-            if (capacity.reserve(chunk.fluid(), chunk.amount()) < chunk.amount()) {
-                return TypeDispatch.NONE;
-            }
-            chunks.add(chunk);
-        }
+        return true;
+    }
 
-        List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
-        Map<SendPortBlockEntity, Integer> enqueued = new HashMap<>();
-        for (FluidChunk chunk : chunks) {
-            SendPortBlockEntity port = ports.stream()
-                .filter(SendPortBlockEntity::hasRoom)
-                .filter(candidate -> candidate.assignedAddress() == null
-                    || candidate.assignedAddress().equals(chunk.address())
-                    || !candidate.hasActiveWork())
-                .findFirst().orElse(null);
-            if (port == null) {
-                enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
-                return TypeDispatch.NONE;
-            }
-            ItemStack box = FluidPackageCompat.createPackage(chunk.fluid());
-            if (box.isEmpty() || !port.enqueueFluidPackage(chunk.address(), box)) {
-                enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
-                return TypeDispatch.NONE;
-            }
-            enqueued.merge(port, 1, Integer::sum);
-        }
-
-        // Only consume source packages after every destination package queued. If an
-        // extraction fails halfway, restore the consumed packages and roll the queue
-        // back; returning success here would duplicate those fluids.
-        List<ItemStack> consumed = new ArrayList<>();
-        int slot = 0;
-        while (slot < transit.getSlots()) {
-            ItemStack box = transit.getStackInSlot(slot);
-            if (!PackageItem.isPackage(box) || FluidPackageCompat.contents(box).isEmpty()
-                || (!includeRebalance && packageHasRebalanceTarget(box))) {
-                slot++;
+    private int findFluidPackageSlot(IItemHandler transit, ItemStack wanted) {
+        for (int slot = 0; slot < transit.getSlots(); slot++) {
+            ItemStack live = transit.getStackInSlot(slot);
+            if (!PackageItem.isPackage(live) || !FluidPackageCompat.hasResources(live)
+                || FluidPackageCompat.isMixed(live)) {
                 continue;
             }
-            ItemStack extracted = transit.extractItem(slot, 1, false);
-            if (extracted.isEmpty()) {
-                for (ItemStack restore : consumed) {
-                    ItemStack leftover = net.neoforged.neoforge.items.ItemHandlerHelper
-                        .insertItemStacked(transit, restore, false);
-                    if (!leftover.isEmpty()) {
-                        net.minecraft.world.Containers.dropItemStack(level,
-                            worldPosition.getX() + 0.5, worldPosition.getY() + 0.5,
-                            worldPosition.getZ() + 0.5, leftover);
-                    }
-                }
-                enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
-                return TypeDispatch.NONE;
+            if (ItemStack.isSameItemSameComponents(live, wanted)) {
+                return slot;
             }
-            consumed.add(extracted);
         }
+        return -1;
+    }
 
-        // Remember what is still travelling so the next dispatch cannot sell the same
-        // empty tank to another fluid.
-        for (FluidChunk chunk : chunks) {
-            WarehouseStationBlockEntity station =
-                InboundNetwork.station(level, frequency, chunk.address());
-            if (station == null) {
-                continue;
-            }
-            fluidReservations.reserve(chunk.address(), chunk.fluid(), chunk.amount(),
-                fluidAmount(station, chunk.fluid()), now);
+    private static Map<String, FluidTargetCapacity> copyFluidTargets(
+        Map<String, FluidTargetCapacity> targets) {
+        Map<String, FluidTargetCapacity> copies = new LinkedHashMap<>();
+        for (Map.Entry<String, FluidTargetCapacity> entry : targets.entrySet()) {
+            copies.put(entry.getKey(), entry.getValue().copy());
         }
-        return new TypeDispatch(chunks.size());
+        return copies;
     }
 
     private FluidTargetCapacity fluidCapacity(Map<String, FluidTargetCapacity> targets,
@@ -926,37 +952,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private static int maxFluidPerPackage(FluidStack fluid) {
         return Math.max(1, Math.min(10_000,
             FluidPackageCompat.maxPerPackage(FluidPackageCompat.key(fluid))));
-    }
-
-    private static void mergeFluidTotal(List<FluidTotal> totals, List<FluidStack> fluids) {
-        for (FluidStack fluid : fluids) {
-            FluidTotal total = null;
-            for (FluidTotal candidate : totals) {
-                if (FluidStack.isSameFluidSameComponents(candidate.fluid(), fluid)) {
-                    total = candidate;
-                    break;
-                }
-            }
-            if (total == null) {
-                totals.add(new FluidTotal(fluid.copy(), fluid.getAmount()));
-            } else {
-                total.amount += fluid.getAmount();
-            }
-        }
-    }
-
-    private static final class FluidTotal {
-        private final FluidStack fluid;
-        private int amount;
-
-        private FluidTotal(FluidStack fluid, int amount) {
-            this.fluid = fluid;
-            this.amount = amount;
-        }
-
-        private FluidStack fluid() {
-            return fluid;
-        }
     }
 
     private record FluidChunk(String address, FluidStack fluid, int amount) {

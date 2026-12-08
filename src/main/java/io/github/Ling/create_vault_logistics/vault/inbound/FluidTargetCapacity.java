@@ -25,6 +25,15 @@ final class FluidTargetCapacity {
         this.tanks = tanks;
     }
 
+    /** Snapshot used to try one source package without committing a partial allocation. */
+    FluidTargetCapacity copy() {
+        List<Tank> copies = new ArrayList<>(tanks.size());
+        for (Tank tank : tanks) {
+            copies.add(new Tank(tank.capacity, tank.fluid.copy()));
+        }
+        return new FluidTargetCapacity(copies);
+    }
+
     static FluidTargetCapacity of(IFluidHandler... handlers) {
         List<Tank> tanks = new ArrayList<>();
         for (IFluidHandler handler : handlers) {
