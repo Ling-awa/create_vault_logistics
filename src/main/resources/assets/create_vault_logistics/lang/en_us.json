@@ -110,5 +110,7 @@
   "item.create_vault_logistics.netherite_vault_upgrade_kit": "Netherite Vault Upgrade Kit",
   "itemGroup.create_vault_logistics.vault_logistics": "Create: Vault Logistics",
   "create.gui.stock_keeper.unsorted_category": "Not Connected to Warehouse Station",
-  "config.jade.plugin_create_vault_logistics.vault_summary": "Vault Summary"
+  "config.jade.plugin_create_vault_logistics.vault_summary": "Vault Summary",
+  "config.jade.plugin_create_vault_logistics.vault_fluid_summary": "Vault Fluid Summary",
+  "config.jade.plugin_create_vault_logistics.vault_gas_summary_data": "Vault Gas Summary"
 }

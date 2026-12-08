@@ -74,7 +74,7 @@ public final class CCBGasJadeCompat {
         CombinedGasStorageHandler merged = new CombinedGasStorageHandler(
             mergedTanks.toArray(net.ty.createcraftedbeginning.api.gas.handler.GasStorageHandler[]::new));
         List<ViewGroup<CompoundTag>> groups = GasStorageDataProvider.fromGasHandler(
-            merged, true, true, false);
+            merged, false, true, false);
         ViewGroup.saveList(tag, GasStorageDataProvider.COMPOUND_KEY_STORAGE, groups,
             Function.identity());
         tag.putString(GasStorageDataProvider.COMPOUND_KEY_STORAGE_UID,

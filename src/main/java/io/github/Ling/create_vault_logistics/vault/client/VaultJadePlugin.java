@@ -1,90 +1,95 @@
 package io.github.Ling.create_vault_logistics.vault.client;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
-import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.block.VaultBlock;
+import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import io.github.Ling.create_vault_logistics.vault.data.VaultKind;
 import io.github.Ling.create_vault_logistics.vault.storage.CopperStorage;
-import io.github.Ling.create_vault_logistics.vault.storage.VaultStorage;
-import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
-import io.github.Ling.create_vault_logistics.vault.warehouse.GasContent;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 import snownee.jade.api.BlockAccessor;
-import snownee.jade.api.IBlockComponentProvider;
+import snownee.jade.api.IServerDataProvider;
 import snownee.jade.api.IWailaClientRegistration;
 import snownee.jade.api.IWailaCommonRegistration;
 import snownee.jade.api.IWailaPlugin;
-import snownee.jade.api.IServerDataProvider;
-import snownee.jade.api.ITooltip;
-import snownee.jade.api.JadeIds;
 import snownee.jade.api.WailaPlugin;
-import snownee.jade.api.config.IPluginConfig;
+import snownee.jade.api.fluid.JadeFluidObject;
+import snownee.jade.api.view.ClientViewGroup;
+import snownee.jade.api.view.FluidView;
+import snownee.jade.api.view.IClientExtensionProvider;
+import snownee.jade.api.view.IServerExtensionProvider;
+import snownee.jade.api.view.ViewGroup;
 
+/**
+ * Jade-only display layer. Capabilities expose physical tanks; this plugin merges
+ * same-fluid/same-gas entries for the overlay without touching storage semantics.
+ */
 @WailaPlugin(CreateVaultLogistics.MODID)
 public final class VaultJadePlugin implements IWailaPlugin {
 
-    private static final String TAG = "VaultSummary";
-
-
     @Override
     public void register(IWailaCommonRegistration registration) {
-        registration.registerBlockDataProvider(new DataProvider(), VaultBlock.class);
+        registration.registerBlockDataProvider(new GasDataProvider(), VaultBlock.class);
+        registration.registerFluidStorage(new FluidStorageProvider(), VaultBlock.class);
     }
 
     @Override
     public void registerClient(IWailaClientRegistration registration) {
-        registration.registerBlockComponent(new ComponentProvider(), VaultBlock.class);
+        registration.registerFluidStorageClient(new FluidClientProvider());
     }
 
-    private static final class DataProvider implements IServerDataProvider<BlockAccessor> {
+    /** Merge CCB's per-block gas bars into one bar per gas type. */
+    private static final class GasDataProvider implements IServerDataProvider<BlockAccessor> {
         @Override
         public void appendServerData(CompoundTag tag, BlockAccessor accessor) {
-            if (!(accessor.getBlockEntity() instanceof VaultBlockEntity vault)) {
+            if (!(accessor.getBlockEntity() instanceof VaultBlockEntity vault)
+                || vault.variant().kind() != VaultKind.GAS
+                || !(accessor.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) {
                 return;
             }
-            ListTag entries = new ListTag();
-            if (vault.variant().kind() == VaultKind.COPPER) {
-                appendFluidEntries(vault, entries);
-            } else if (vault.variant().kind() == VaultKind.GAS) {
-                for (GasContent gas : GasCompatLoader.gasVirtualContentsAt(
-                    accessor.getLevel(), accessor.getPosition())) {
-                    CompoundTag entry = new CompoundTag();
-                    entry.putString("Name", gas.stack().getHoverName().getString());
-                    entry.putLong("Amount", gas.amount());
-                    entry.putLong("Capacity", gas.capacity());
-                    entries.add(entry);
-                }
-                // Let CCB render its normal gas bars, but from merged one-bar-per-gas data.
-                if (accessor.getLevel() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
-                    GasCompatLoader.jadeGasData(serverLevel, accessor.getPosition(), tag);
-                }
-            }
-            if (!entries.isEmpty()) {
-                tag.put(TAG, entries);
-            }
+            GasCompatLoader.jadeGasData(level, accessor.getPosition(), tag);
         }
 
-        private static void appendFluidEntries(VaultBlockEntity vault, ListTag entries) {
+        @Override
+        public net.minecraft.resources.ResourceLocation getUid() {
+            return CreateVaultLogistics.asResource("vault_gas_summary_data");
+        }
+
+        @Override
+        public int getDefaultPriority() {
+            // Run after CCB so the merged JadeGasStorage replaces its per-block data.
+            return 100;
+        }
+    }
+
+    /** Merge same-fluid copper tanks into one Jade fluid bar per fluid type. */
+    private static final class FluidStorageProvider
+        implements IServerExtensionProvider<CompoundTag> {
+
+        @Override
+        public List<ViewGroup<CompoundTag>> getGroups(snownee.jade.api.Accessor<?> accessor) {
+            if (!(accessor instanceof BlockAccessor block)
+                || !(block.getBlockEntity() instanceof VaultBlockEntity vault)
+                || vault.variant().kind() != VaultKind.COPPER) {
+                return List.of();
+            }
             VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
                 ? resolved : vault;
+            List<FluidStack> fluids = new ArrayList<>();
             long totalCapacity = 0;
             for (VaultBlockEntity part : controller.parts()) {
-                if (part.storage() instanceof CopperStorage copper) {
-                    totalCapacity += copper.capacityMb();
+                if (!(part.storage() instanceof CopperStorage copper)) {
+                    continue;
                 }
-            }
-            List<FluidStack> fluids = new java.util.ArrayList<>();
-            List<Long> capacities = new java.util.ArrayList<>();
-            for (VaultBlockEntity part : controller.parts()) {
-                VaultStorage storage = part.storage();
-                if (!(storage instanceof CopperStorage copper) || copper.fluid().isEmpty()) {
+                totalCapacity += copper.capacityMb();
+                if (copper.fluid().isEmpty()) {
                     continue;
                 }
                 FluidStack fluid = copper.fluid();
@@ -97,70 +102,49 @@ public final class VaultJadePlugin implements IWailaPlugin {
                 }
                 if (index < 0) {
                     fluids.add(fluid.copy());
-                    capacities.add((long) copper.capacityMb());
                 } else {
-                    fluids.set(index, fluids.get(index).copyWithAmount(
-                        fluids.get(index).getAmount() + fluid.getAmount()));
-                    capacities.set(index, capacities.get(index) + copper.capacityMb());
+                    fluids.get(index).grow(fluid.getAmount());
                 }
             }
-            for (int i = 0; i < fluids.size(); i++) {
-                CompoundTag entry = new CompoundTag();
-                entry.putString("Name", fluids.get(i).getHoverName().getString());
-                entry.putLong("Amount", fluids.get(i).getAmount());
-                entry.putLong("Capacity", totalCapacity);
-                entries.add(entry);
+            if (fluids.isEmpty()) {
+                return List.of();
             }
+            List<CompoundTag> views = new ArrayList<>();
+            for (FluidStack fluid : fluids) {
+                Fluid type = fluid.getFluid();
+                JadeFluidObject object = JadeFluidObject.of(
+                    type, fluid.getAmount(), fluid.getComponentsPatch());
+                views.add(FluidView.writeDefault(object, totalCapacity));
+            }
+            return List.of(new ViewGroup<>(views));
         }
 
         @Override
         public net.minecraft.resources.ResourceLocation getUid() {
-            return CreateVaultLogistics.asResource("vault_summary_data");
-        }
-
-        @Override
-        public int getDefaultPriority() {
-            // Run after CCB/vanilla data providers so merged gas data wins.
-            return 100;
+            return CreateVaultLogistics.asResource("vault_fluid_summary");
         }
     }
 
-    private static final class ComponentProvider implements IBlockComponentProvider {
-        @Override
-        public void appendTooltip(ITooltip tooltip, BlockAccessor accessor, IPluginConfig config) {
-            // Suppress Jade's built-in per-tank fluid lines; this provider shows the
-            // vault-level summary instead.
-            tooltip.remove(JadeIds.UNIVERSAL_FLUID_STORAGE);
-            tooltip.remove(JadeIds.UNIVERSAL_FLUID_STORAGE_DEFAULT);
-            tooltip.remove(JadeIds.UNIVERSAL_FLUID_STORAGE_DETAILED);
+    private static final class FluidClientProvider
+        implements IClientExtensionProvider<CompoundTag, FluidView> {
 
-            CompoundTag data = accessor.getServerData();
-            if (!data.contains(TAG, net.minecraft.nbt.Tag.TAG_LIST)) {
-                return;
-            }
-            ListTag entries = data.getList(TAG, net.minecraft.nbt.Tag.TAG_COMPOUND);
-            for (int i = 0; i < entries.size(); i++) {
-                CompoundTag entry = entries.getCompound(i);
-                String name = entry.getString("Name");
-                long amount = entry.getLong("Amount");
-                long capacity = entry.getLong("Capacity");
-                if (capacity > 0) {
-                    tooltip.add(Component.literal(name + ": " + amount + " / " + capacity));
-                } else {
-                    tooltip.add(Component.literal(name + ": " + amount));
+        @Override
+        public List<ClientViewGroup<FluidView>> getClientGroups(
+            snownee.jade.api.Accessor<?> accessor, List<ViewGroup<CompoundTag>> groups) {
+            List<ClientViewGroup<FluidView>> result = new ArrayList<>();
+            for (ViewGroup<CompoundTag> group : groups) {
+                List<FluidView> views = new ArrayList<>();
+                for (CompoundTag view : group.views) {
+                    views.add(FluidView.readDefault(view));
                 }
+                result.add(new ClientViewGroup<>(views));
             }
+            return result;
         }
 
         @Override
         public net.minecraft.resources.ResourceLocation getUid() {
-            return CreateVaultLogistics.asResource("vault_summary");
-        }
-
-        @Override
-        public int getDefaultPriority() {
-            // Run after Jade's universal fluid provider so its per-tank lines can be removed.
-            return 100;
+            return CreateVaultLogistics.asResource("vault_fluid_summary");
         }
     }
 }
