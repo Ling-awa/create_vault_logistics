@@ -1205,7 +1205,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             for (io.github.Ling.create_vault_logistics.vault.warehouse.GasContent gas
                 : GasCompatLoader.gasVirtualContents(station)) {
                 ItemStack display = WarehouseRef.mark(gas.stack(), binding.address());
-                if (!sellable) {
+                boolean gasSellable = sellable && binding.packagers().stream()
+                    .anyMatch(GasCompatLoader::supportsPackager);
+                if (!gasSellable) {
                     display = WarehouseRef.markUnsellable(display);
                 }
                 summary.add(display, (int) Math.min(Integer.MAX_VALUE, gas.amount()));

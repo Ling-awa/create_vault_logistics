@@ -77,6 +77,13 @@ public final class CCBGasCompat {
         return gasHandler(station) != null;
     }
 
+    /** True when this packager can create gas balloons for a stock request. */
+    public static boolean supportsPackager(
+        com.simibubi.create.content.logistics.packager.PackagerBlockEntity packager) {
+        return packager instanceof net.ty.createcraftedbeginning.content.airtights
+            .gaspackager.GasPackagerBlockEntity;
+    }
+
     /**
      * Resolve the gas handler on the station's attached block. This works for both
      * our air vaults and any CCB gas container that exposes GasCapabilities.BLOCK.

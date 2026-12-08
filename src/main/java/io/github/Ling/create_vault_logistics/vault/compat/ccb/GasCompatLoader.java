@@ -144,6 +144,20 @@ public final class GasCompatLoader {
         }
     }
 
+    public static boolean supportsPackager(
+        com.simibubi.create.content.logistics.packager.PackagerBlockEntity packager) {
+        if (!available()) {
+            return false;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("supportsPackager",
+                com.simibubi.create.content.logistics.packager.PackagerBlockEntity.class);
+            return (boolean) method.invoke(null, packager);
+        } catch (ReflectiveOperationException failure) {
+            return false;
+        }
+    }
+
     public static net.minecraft.world.item.ItemStack gasVirtual(
         net.minecraft.world.item.ItemStack balloon) {
         if (!available()) {
