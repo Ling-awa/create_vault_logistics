@@ -14,6 +14,24 @@ import org.junit.jupiter.api.Test;
 class WarehouseFluidPlannerTest {
 
     @Test
+    void genericIndependentTankCanBeATarget() {
+        WarehouseFluidPlanner.Station target = new WarehouseFluidPlanner.Station(
+            "G", false, List.of(
+                new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)), true, false);
+        WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station(
+            "D", false, List.of(
+                new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(source, target));
+
+        assertFalse(plan.batches().isEmpty());
+        assertTrue(plan.unresolved().isEmpty());
+        assertEquals(10_000, plan.batches().stream()
+            .mapToInt(batch -> batch.fluid().getAmount()).sum());
+    }
+
+    @Test
     void threeFluidTypeVaultDoesNotAcceptAFourthType() {
         WarehouseFluidPlanner.Station full = new WarehouseFluidPlanner.Station("F", true, List.of(
             new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER)),

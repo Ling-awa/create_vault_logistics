@@ -11,6 +11,7 @@ import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.data.VaultKind;
 import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointAddressSettings;
 import io.github.Ling.create_vault_logistics.vault.inbound.FluidPackageCompat;
+import io.github.Ling.create_vault_logistics.vault.inbound.FluidTankCompat;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
@@ -77,7 +78,7 @@ public final class WarehouseFluidPlanner {
             long remaining = totals.getOrDefault(key, 0L);
             List<Tank> candidates = new ArrayList<>();
             for (Station station : stations) {
-                if (!station.copper) {
+                if (!station.targetable) {
                     continue;
                 }
                 for (Tank tank : station.tanks) {
@@ -187,6 +188,7 @@ public final class WarehouseFluidPlanner {
                 continue;
             }
             List<Tank> tanks = new ArrayList<>();
+            boolean shared = false;
             if (copper) {
                 VaultBlockEntity vault = (VaultBlockEntity) station.target();
                 VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
@@ -206,13 +208,17 @@ public final class WarehouseFluidPlanner {
                 if (handler == null) {
                     continue;
                 }
+                // A shared-capacity multi-fluid tank exposes N "tanks" that all report
+                // the total capacity. It is a valid source, but the tank-level planner
+                // cannot use it as a target without double-counting that capacity.
+                shared = FluidTankCompat.isSharedCapacity(handler);
                 for (int i = 0; i < handler.getTanks(); i++) {
                     tanks.add(new Tank(handler.getTankCapacity(i),
                         handler.getFluidInTank(i).copy()));
                 }
             }
             if (!tanks.isEmpty()) {
-                result.add(new Station(address, copper, tanks));
+                result.add(new Station(address, copper, tanks, !shared && !tanks.isEmpty(), shared));
             }
         }
         return result;
@@ -269,11 +275,20 @@ public final class WarehouseFluidPlanner {
         private final String address;
         private final boolean copper;
         private final List<Tank> tanks;
+        private final boolean targetable;
+        private final boolean shared;
 
         Station(String address, boolean copper, List<Tank> tanks) {
+            this(address, copper, tanks, copper, false);
+        }
+
+        Station(String address, boolean copper, List<Tank> tanks,
+                boolean targetable, boolean shared) {
             this.address = address;
             this.copper = copper;
             this.tanks = tanks;
+            this.targetable = targetable;
+            this.shared = shared;
         }
 
         private long amount(FluidKey key) {
