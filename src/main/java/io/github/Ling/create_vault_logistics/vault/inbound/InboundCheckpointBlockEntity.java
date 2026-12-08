@@ -38,7 +38,6 @@ import net.neoforged.neoforge.items.wrapper.InvWrapper;
 import net.neoforged.neoforge.items.ItemStackHandler;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 
 import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.packager.IdentifiedInventory;
@@ -686,7 +685,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return false;
         }
 
-        // Normal fluid packages keep the existing behavior: allocate by address order.
+        // Normal fluid packages allocate by address order. Use one mutable simulation
+        // per target so two fluid types cannot both claim the same empty tank.
+        Map<String, FluidTargetCapacity> targets = new LinkedHashMap<>();
         for (FluidTotal total : normalTotals) {
             int remaining = total.amount;
             int max = maxFluidPerPackage(total.fluid());
@@ -705,31 +706,25 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 if (handler == null) {
                     continue;
                 }
-                int capacity = handler.fill(total.fluid().copyWithAmount(remaining), FluidAction.SIMULATE);
-                while (capacity > 0 && remaining > 0) {
-                    int amount = Math.min(Math.min(capacity, remaining), max);
+                FluidTargetCapacity capacity = targets.computeIfAbsent(
+                    address, ignored -> FluidTargetCapacity.of(handler));
+                int accepted = capacity.reserve(total.fluid(), remaining);
+                int left = accepted;
+                while (left > 0) {
+                    int amount = Math.min(left, max);
                     chunks.add(new FluidChunk(address, total.fluid().copyWithAmount(amount), amount));
-                    remaining -= amount;
-                    capacity -= amount;
+                    left -= amount;
                 }
+                remaining -= accepted;
             }
             if (remaining > 0) {
                 return false;
             }
         }
         // Rebalance fluid only gets what normal fluid inbound did not claim.
-        chunks.addAll(hintedChunks);
-
-        // Validate the combined demand per target before creating any outgoing package.
-        Map<String, List<FluidTotal>> demandByAddress = new LinkedHashMap<>();
-        for (FluidChunk chunk : chunks) {
-            List<FluidTotal> demand = demandByAddress.computeIfAbsent(
-                chunk.address(), ignored -> new ArrayList<>());
-            mergeFluidTotal(demand, List.of(chunk.fluid()));
-        }
-        for (Map.Entry<String, List<FluidTotal>> entry : demandByAddress.entrySet()) {
+        for (FluidChunk chunk : hintedChunks) {
             WarehouseStationBlockEntity station =
-                InboundNetwork.station(level, frequency, entry.getKey());
+                InboundNetwork.station(level, frequency, chunk.address());
             if (station == null) {
                 return false;
             }
@@ -737,25 +732,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             if (handler == null) {
                 return false;
             }
-            long totalDemand = 0;
-            for (FluidTotal total : entry.getValue()) {
-                totalDemand += total.amount;
-            }
-            long physicalFree = 0;
-            for (int tank = 0; tank < handler.getTanks(); tank++) {
-                physicalFree += Math.max(0,
-                    handler.getTankCapacity(tank) - handler.getFluidInTank(tank).getAmount());
-            }
-            if (totalDemand > physicalFree) {
+            FluidTargetCapacity capacity = targets.computeIfAbsent(
+                chunk.address(), ignored -> FluidTargetCapacity.of(handler));
+            if (capacity.reserve(chunk.fluid(), chunk.amount()) < chunk.amount()) {
                 return false;
             }
-            for (FluidTotal total : entry.getValue()) {
-                int accepted = handler.fill(
-                    total.fluid().copyWithAmount(total.amount), FluidAction.SIMULATE);
-                if (accepted < total.amount) {
-                    return false;
-                }
-            }
+            chunks.add(chunk);
         }
 
         List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
