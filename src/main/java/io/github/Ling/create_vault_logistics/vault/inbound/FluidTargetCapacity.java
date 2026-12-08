@@ -3,6 +3,9 @@ package io.github.Ling.create_vault_logistics.vault.inbound;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.data.VaultKind;
+
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
@@ -22,13 +25,44 @@ final class FluidTargetCapacity {
         this.tanks = tanks;
     }
 
-    static FluidTargetCapacity of(IFluidHandler handler) {
+    static FluidTargetCapacity of(IFluidHandler... handlers) {
         List<Tank> tanks = new ArrayList<>();
-        for (int i = 0; i < handler.getTanks(); i++) {
-            tanks.add(new Tank(handler.getTankCapacity(i),
-                handler.getFluidInTank(i).copy()));
+        for (IFluidHandler handler : handlers) {
+            for (int i = 0; i < handler.getTanks(); i++) {
+                tanks.add(new Tank(handler.getTankCapacity(i),
+                    handler.getFluidInTank(i).copy()));
+            }
         }
         return new FluidTargetCapacity(tanks);
+    }
+
+    /**
+     * Capture real per-block tanks. CombinedFluidVaultHandler merges all empty copper
+     * blocks into one virtual tank, which would let the first fluid reserve the whole
+     * vault and make every later fluid look unable to fit.
+     */
+    static FluidTargetCapacity of(WarehouseStationBlockEntity station) {
+        if (station.target() instanceof VaultBlockEntity vault
+            && vault.variant().kind() == VaultKind.COPPER) {
+            VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
+                ? resolved : vault;
+            List<Tank> tanks = new ArrayList<>();
+            for (VaultBlockEntity part : controller.parts()) {
+                IFluidHandler handler = part.storage().asFluidHandler();
+                if (handler == null) {
+                    continue;
+                }
+                for (int i = 0; i < handler.getTanks(); i++) {
+                    tanks.add(new Tank(handler.getTankCapacity(i),
+                        handler.getFluidInTank(i).copy()));
+                }
+            }
+            if (!tanks.isEmpty()) {
+                return new FluidTargetCapacity(tanks);
+            }
+        }
+        IFluidHandler handler = station.targetFluidHandler();
+        return handler == null ? new FluidTargetCapacity(List.of()) : of(handler);
     }
 
     /** Reserve up to {@code amount} of this fluid; returns the amount actually reserved. */

@@ -707,7 +707,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     continue;
                 }
                 FluidTargetCapacity capacity = targets.computeIfAbsent(
-                    address, ignored -> FluidTargetCapacity.of(handler));
+                    address, ignored -> FluidTargetCapacity.of(station));
                 int accepted = capacity.reserve(total.fluid(), remaining);
                 int left = accepted;
                 while (left > 0) {
@@ -733,7 +733,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 return false;
             }
             FluidTargetCapacity capacity = targets.computeIfAbsent(
-                chunk.address(), ignored -> FluidTargetCapacity.of(handler));
+                chunk.address(), ignored -> FluidTargetCapacity.of(station));
             if (capacity.reserve(chunk.fluid(), chunk.amount()) < chunk.amount()) {
                 return false;
             }
