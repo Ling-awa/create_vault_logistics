@@ -78,6 +78,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private int taskBrassThreshold = WarehouseTask.DEFAULT_BRASS_THRESHOLD;
     private int taskMaxInFlight = WarehouseTask.DEFAULT_MAX_IN_FLIGHT;
 
+    /** Why the last dispatch could not move something (persisted across restarts). */
+    private String lastFailure = "";
+    private long lastFailureAt;
+
     /** Fluid packages queued to a target but not unpacked yet. */
     private final FluidReservations fluidReservations = new FluidReservations();
     /** Gas balloons forwarded to a target but not unpacked yet. */
@@ -294,6 +298,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return lastDispatchSent;
     }
 
+    public String lastFailure() {
+        return lastFailure;
+    }
+
     /**
      * Forward gas balloons in normal-first order. Rebalance balloons are only allowed
      * when no normal inbound work is waiting, matching the item/fluid gate.
@@ -304,10 +312,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
         IItemHandler transit = inputHandler();
         if (transit == null) {
-            return TypeDispatch.NONE;
-        }
-        List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
-        if (ports.isEmpty()) {
             return TypeDispatch.NONE;
         }
         long now = level.getGameTime();
@@ -325,6 +329,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (candidates.isEmpty()) {
             return TypeDispatch.NONE;
         }
+        List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
+        if (ports.isEmpty()) {
+            fail("no send ports in network");
+            return TypeDispatch.NONE;
+        }
         // Stable sort: normal inbound is always attempted before rebalance work.
         candidates.sort(Comparator.comparingInt(
             candidate -> packageHasRebalanceTarget(candidate) ? 1 : 0));
@@ -338,17 +347,27 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             ItemStack balloon = transit.getStackInSlot(slot).copy();
             WarehouseStationBlockEntity target = gasTargetFor(balloon);
             if (target == null) {
+                ItemStack virtualGas = GasCompatLoader.gasVirtual(balloon);
+                String gasName = virtualGas.isEmpty() ? "?"
+                    : virtualGas.getHoverName().getString();
+                fail("no gas target accepted " + gasName);
                 continue;
             }
             SendPortBlockEntity port = ports.stream()
                 .filter(candidatePort -> candidatePort.canAccept(target.address(), now))
                 .findFirst().orElse(null);
-            if (port == null || !port.enqueueGasPackage(target.address(), balloon)) {
+            if (port == null) {
+                fail("no gas send port for " + target.address());
+                continue;
+            }
+            if (!port.enqueueGasPackage(target.address(), balloon)) {
+                fail("gas send port enqueue failed for " + target.address());
                 continue;
             }
             // Enqueue first, then consume the staging balloon; if extraction fails,
             // rollback the queued copy so a retry cannot duplicate the gas.
             if (transit.extractItem(slot, 1, false).isEmpty()) {
+                fail("could not extract gas balloon at slot " + slot);
                 port.rollbackEnqueued(1);
                 continue;
             }
@@ -761,9 +780,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             // A mixed package is split before dispatch. If splitting failed, leave it
             // alone: consuming it here would drop its ordinary item contents.
             if (FluidPackageCompat.isMixed(box)) {
+                fail("mixed fluid+item package could not be split");
                 continue;
             }
             if (FluidPackageCompat.contents(box).isEmpty()) {
+                fail("fluid package has no readable resource contents");
                 continue;
             }
             sources.add(box.copy());
@@ -773,6 +794,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
         List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
         if (ports.isEmpty()) {
+            fail("no send ports in network");
             return TypeDispatch.NONE;
         }
 
@@ -797,6 +819,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             Map<String, FluidTargetCapacity> trial = copyFluidTargets(targets);
             List<FluidChunk> chunks = new ArrayList<>();
             if (!allocateFluidPackage(box, fluids, trial, chunks, now) || chunks.isEmpty()) {
+                FluidStack first = fluids.get(0);
+                fail("fluid " + first.getHoverName().getString() + " x"
+                    + first.getAmount() + "mB has no target capacity/filter");
                 continue;
             }
 
@@ -810,11 +835,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                         || !candidate.hasActiveWork())
                     .findFirst().orElse(null);
                 if (port == null) {
+                    fail("no send port room for fluid -> " + chunk.address());
                     queued = false;
                     break;
                 }
                 ItemStack output = FluidPackageCompat.createPackage(chunk.fluid());
                 if (output.isEmpty() || !port.enqueueFluidPackage(chunk.address(), output)) {
+                    fail("fluid package creation/enqueue failed for " + chunk.address());
                     queued = false;
                     break;
                 }
@@ -827,6 +854,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
             ItemStack extracted = transit.extractItem(slot, 1, false);
             if (extracted.isEmpty()) {
+                fail("could not extract fluid source package at slot " + slot);
                 enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
                 continue;
             }
@@ -988,6 +1016,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return false;
         }
         lastDispatchSent = 0;
+        if (!lastFailure.isBlank() || lastFailureAt != 0) {
+            lastFailure = "";
+            lastFailureAt = 0;
+            setChanged();
+        }
         normalizeMixedPackages();
 
         boolean normalWork = hasNormalStagingWork();
@@ -1008,6 +1041,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
         lastDispatchSent = sent;
         boolean workLeft = includeRebalance ? hasStagingWork() : hasNormalStagingWork();
+        if (workLeft && sent == 0 && lastFailure.isBlank()) {
+            fail("nothing moved; inspect work/itemPlan/port lines");
+        }
         return !workLeft;
     }
 
@@ -1033,15 +1069,18 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private int dispatchItemPackages(Player player, boolean includeRebalance) {
         ShipmentPlan plan = buildPlan(player, includeRebalance);
         if (plan == null) {
+            fail("item plan unavailable (frequency/stations)");
             return 0;
         }
         if (!plan.unassigned().isEmpty()) {
+            fail("item destination rejected " + plan.unassigned().size() + " stack(s)");
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_capacity"), true);
             return 0;
         }
         List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
         if (ports.isEmpty()) {
+            fail("no send ports in network");
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_send_ports"), true);
             return 0;
@@ -1053,6 +1092,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 - (port.heldBox.isEmpty() ? 0 : 1));
         }
         if (freeSlots < packages) {
+            fail("send ports full: need " + packages + ", free " + freeSlots);
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_send_space"), true);
             return 0;
@@ -1102,6 +1142,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
             if (chosen.isEmpty()) {
                 releaseReservations(reservationIds);
+                fail("no send port for address " + address);
                 message(player, Component.translatable(
                     "create_vault_logistics.checkpoint.no_send_space"), true);
                 return 0;
@@ -1111,6 +1152,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
         IItemHandler transit = inputHandler();
         if (transit == null) {
+            fail("staging item handler missing");
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_packages"), true);
             return 0;
@@ -1130,6 +1172,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 SendPortBlockEntity port = chosen.get(index++ % chosen.size());
                 if (port == null || !port.enqueue(entry.getKey(), pkg.contents())) {
                     failed = true;
+                    fail("send port enqueue failed for " + entry.getKey());
                     break;
                 }
                 enqueued.merge(port, 1, Integer::sum);
@@ -1308,6 +1351,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         lines.add("work normal=" + normalWork + " rebalance=" + rebalanceWork
             + " includeRebalance=" + includeRebalance
             + " lastDispatchSent=" + lastDispatchSent);
+        lines.add("lastFailure=" + (lastFailure.isBlank() ? "<none>" : lastFailure)
+            + " at=" + lastFailureAt);
         long age = arrivalStart <= 0 || level == null ? 0 : Math.max(0, level.getGameTime() - arrivalStart);
         long now = level == null ? 0 : level.getGameTime();
         boolean thresholdsMet = shouldSort(age, packageUnits, groups);
@@ -1340,6 +1385,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (normalWork && rebalanceWork) {
             why += "; rebalance deferred (normal priority)";
         }
+        if (retryIn > 0) {
+            why += lastFailure.isBlank()
+                ? " (no failure recorded; check work/ports)"
+                : " (lastFailure: " + lastFailure + ")";
+        }
         lines.add("dispatchWhy=" + why);
         lines.add("frequency=" + frequency);
         lines.add("staging=" + (stagingAddress.isBlank() ? "<unset>" : stagingAddress));
@@ -1371,8 +1421,33 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             lines.add("sendPorts=" + ports.size());
             for (SendPortBlockEntity port : ports) {
                 lines.add("  port=" + port.getBlockPos() + " address=" + port.assignedAddress()
+                    + " room=" + port.hasRoom()
                     + " queued=" + port.queuedExitingPackages.size()
                     + " held=" + !port.heldBox.isEmpty());
+            }
+            for (String address : addresses()) {
+                int free = 0;
+                for (SendPortBlockEntity port : ports) {
+                    if (port.canAccept(address, now)) {
+                        free++;
+                    }
+                }
+                lines.add("  portFor=" + address + " free=" + free);
+            }
+            int held = 0;
+            int blocked = 0;
+            for (SendPortBlockEntity port : ports) {
+                if (!port.heldBox.isEmpty()) {
+                    held++;
+                }
+                if (!port.hasRoom()) {
+                    blocked++;
+                }
+            }
+            if (blocked > 0) {
+                lines.add("portProblem=" + blocked + "/" + ports.size()
+                    + " ports cannot accept (held=" + held
+                    + "); attach a Frogport/receiver or clear the held packages");
             }
         }
         return lines;
@@ -1382,6 +1457,23 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (player != null) {
             player.displayClientMessage(component, actionBar);
         }
+    }
+
+    /** Record why a dispatch attempt could not move something; shown by /vaultlogistics inbound. */
+    private void fail(String reason) {
+        if (reason == null || reason.isBlank()) {
+            return;
+        }
+        if (lastFailure.isBlank()) {
+            lastFailure = reason;
+        } else if (!lastFailure.contains(reason)) {
+            lastFailure = lastFailure + " | " + reason;
+        }
+        if (lastFailure.length() > 240) {
+            lastFailure = lastFailure.substring(0, 240);
+        }
+        lastFailureAt = level == null ? 0 : level.getGameTime();
+        setChanged();
     }
 
     private void releaseReservations(List<Long> ids) {
@@ -1823,6 +1915,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         tag.putInt("TaskSturdy", taskSturdyThreshold);
         tag.putInt("TaskBrass", taskBrassThreshold);
         tag.putInt("TaskMaxInFlight", taskMaxInFlight);
+        tag.putString("LastFailure", lastFailure);
+        tag.putLong("LastFailureAt", lastFailureAt);
         ListTag settingsTag = new ListTag();
         for (Map.Entry<String, CheckpointAddressSettings> entry : addressConfigs.entrySet()) {
             CompoundTag settings = new CompoundTag();
@@ -1861,6 +1955,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             ? Math.max(1, Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT,
                 tag.getInt("TaskMaxInFlight")))
             : WarehouseTask.DEFAULT_MAX_IN_FLIGHT;
+        lastFailure = tag.getString("LastFailure");
+        lastFailureAt = tag.getLong("LastFailureAt");
         addressConfigs.clear();
         clientStations.clear();
         ListTag settingsTag = tag.getList("AddressSettings", Tag.TAG_COMPOUND);

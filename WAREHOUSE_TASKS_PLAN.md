@@ -283,6 +283,18 @@ create_vault_logistics:package_sequence
 
 `inbound` 不带坐标时从玩家视线 8 格内找检查站；也可以直接给坐标。
 
+`dispatchWhy=retry cooldown` 现在会附带 `lastFailure=...`（并持久化到检查站 NBT），例如：
+
+```text
+lastFailure=send ports full: need 12, free 0
+lastFailure=no send port for address G
+lastFailure=no gas target accepted 高能燃料空气
+lastFailure=fluid 水 x10000mB has no target capacity/filter
+lastFailure=item destination rejected 3 stack(s)
+```
+
+发送端口每个最多持有一个 `heldBox`；`heldBox` 非空时 `hasRoom()=false`，所以四个端口各卡一个包裹就会全部无法接单。`inbound` 会显示 `portProblem=4/4 ... held=4` 和 `portFor=<地址> free=0`，需要给发送端口接 Frogport/接收端，或先取走 held 包裹。
+
 ---
 
 ## 6. 当前实现边界

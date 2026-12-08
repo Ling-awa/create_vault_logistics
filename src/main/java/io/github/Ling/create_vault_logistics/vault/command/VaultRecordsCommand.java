@@ -160,10 +160,12 @@ public final class VaultRecordsCommand {
         }
         boolean done = checkpoint.dispatch(source.getPlayer());
         boolean stagingWork = checkpoint.hasStagingWork();
+        String failure = checkpoint.lastFailure();
         source.sendSuccess(() -> Component.literal(
             "forced dispatch at " + target + ": done=" + done
                 + " sent=" + checkpoint.lastDispatchSent()
-                + " stagingWork=" + stagingWork), false);
+                + " stagingWork=" + stagingWork
+                + " lastFailure=" + (failure.isBlank() ? "<none>" : failure)), false);
         if (!done) {
             source.sendSuccess(() -> Component.literal(
                 "Run '/vaultlogistics inbound " + target.toShortString()
