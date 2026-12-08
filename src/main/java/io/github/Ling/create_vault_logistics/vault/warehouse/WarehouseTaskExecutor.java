@@ -384,6 +384,9 @@ public final class WarehouseTaskExecutor {
         }
         packager.queuedExitingPackages.add(new BigItemStack(balloon, 1));
         packager.notifyUpdate();
+        CreateVaultLogistics.LOGGER.info(
+            "[gas] {} -> {} balloon {} GU via {}", batch.sourceAddress(),
+            batch.targetAddress(), batch.amount(), task.stagingAddress());
         return true;
     }
 

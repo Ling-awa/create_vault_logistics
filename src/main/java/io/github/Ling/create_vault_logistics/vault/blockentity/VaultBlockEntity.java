@@ -129,6 +129,9 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
         this.storage = VaultStorages.create(variant, capacitySlots, capacityFluidMb,
             capacityGasLiters);
         this.storage.setChangeListener(this::onStorageChanged);
+        // GasVaultBlockEntity caches its combined handler; a capacity snapshot rebuild
+        // must invalidate that cache before capabilities are queried again.
+        refreshCapabilities();
     }
 
     /** 内容变了：比较器、脏标记、侧车落盘（加载/掉落期间由 {@code loading}/{@code dropping} 屏蔽）。 */

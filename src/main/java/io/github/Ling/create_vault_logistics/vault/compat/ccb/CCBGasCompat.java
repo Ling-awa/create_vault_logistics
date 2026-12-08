@@ -13,6 +13,7 @@ import io.github.Ling.create_vault_logistics.vault.storage.VaultStorage;
 import io.github.Ling.create_vault_logistics.vault.warehouse.GasContent;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.server.level.ServerLevel;
@@ -22,6 +23,7 @@ import net.neoforged.neoforge.items.IItemHandler;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork;
 import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointAddressSettings;
+import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlock;
 import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseGasPlanner;
 
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
@@ -72,12 +74,23 @@ public final class CCBGasCompat {
     }
 
     public static boolean isGasStation(WarehouseStationBlockEntity station) {
-        return station.target() instanceof GasVaultBlockEntity;
+        return gasHandler(station) != null;
     }
 
+    /**
+     * Resolve the gas handler on the station's attached block. This works for both
+     * our air vaults and any CCB gas container that exposes GasCapabilities.BLOCK.
+     */
     public static GasHandler gasHandler(WarehouseStationBlockEntity station) {
-        return station.target() instanceof GasVaultBlockEntity gas
-            ? gas.getGasHandlerForSide() : null;
+        if (station == null || station.getLevel() == null) {
+            return null;
+        }
+        BlockPos target = station.targetPos();
+        Direction side = WarehouseStationBlock.connectedDirection(station.getBlockState());
+        GasHandler handler = station.getLevel().getCapability(GasCapabilities.BLOCK, target, side);
+        return handler != null
+            ? handler
+            : station.getLevel().getCapability(GasCapabilities.BLOCK, target, null);
     }
 
     public static List<GasStack> gasContents(WarehouseStationBlockEntity station) {
@@ -133,22 +146,17 @@ public final class CCBGasCompat {
                 continue;
             }
             CheckpointAddressSettings settings = checkpoint.addressSettings(address);
-            if (!settings.enabled() || !(station.target() instanceof GasVaultBlockEntity vault)) {
+            GasHandler handler = gasHandler(station);
+            if (!settings.enabled() || !(handler instanceof GasStorageHandler storage)) {
                 continue;
             }
             List<WarehouseGasPlanner.Tank> tanks = new ArrayList<>();
-            for (VaultBlockEntity part : vault.parts()) {
-                if (!(part.storage() instanceof GasVaultStorage gasStorage)) {
-                    continue;
-                }
-                GasStorageHandler handler = gasStorage.gasHandler();
-                for (int tank = 0; tank < handler.getTanks(); tank++) {
-                    GasStack gas = handler.getGasInTank(tank);
-                    ItemStack virtual = gas.isEmpty() ? ItemStack.EMPTY
-                        : VirtualGasItems.createVirtualItem(gas.copyWithAmount(1));
-                    tanks.add(new WarehouseGasPlanner.Tank(
-                        handler.getTankMaxAmount(tank), virtual, gas.getAmount()));
-                }
+            for (int tank = 0; tank < storage.getTanks(); tank++) {
+                GasStack gas = storage.getGasInTank(tank);
+                ItemStack virtual = gas.isEmpty() ? ItemStack.EMPTY
+                    : VirtualGasItems.createVirtualItem(gas.copyWithAmount(1));
+                tanks.add(new WarehouseGasPlanner.Tank(
+                    storage.getTankMaxAmount(tank), virtual, gas.getAmount()));
             }
             if (!tanks.isEmpty()) {
                 result.add(new WarehouseGasPlanner.Station(

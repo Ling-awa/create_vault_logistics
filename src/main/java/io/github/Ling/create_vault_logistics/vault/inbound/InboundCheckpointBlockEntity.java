@@ -306,6 +306,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     slot++;
                 } else {
                     done++;
+                    CreateVaultLogistics.LOGGER.info(
+                        "[gas] checkpoint {} unpacked a balloon into {}", worldPosition,
+                        target.address());
                 }
             } else {
                 slot++;
