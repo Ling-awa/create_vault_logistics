@@ -30,12 +30,16 @@ class VaultVariantsTest {
                 if (tier == VaultTier.IRON && function == VaultFunction.ITEM) {
                     continue; // 这一格就是 create:item_vault
                 }
+                if (function == VaultFunction.AIR && !VaultVariants.airEnabled()) {
+                    continue; // optional CCB compatibility
+                }
                 expected.add(tier.id() + "_" + function.id() + "_vault");
             }
         }
 
         List<String> actual = VaultVariants.ALL.stream().map(VaultVariant::id).toList();
-        assertEquals(19, actual.size(), "the mod registers 19 of the 20 matrix cells");
+        assertEquals(VaultVariants.airEnabled() ? 23 : 19, actual.size(),
+            "the mod registers every matrix cell except iron_item, plus optional air variants");
         assertEquals(new ArrayList<>(expected), actual, "every matrix cell except iron_item, in tier-major order");
         assertFalse(actual.contains("iron_item_vault"), "iron_item_vault is create:item_vault and must not be registered");
     }
@@ -70,7 +74,9 @@ class VaultVariantsTest {
             "the creative tab walks ALL directly, so the order has to be right here");
 
         assertEquals(VaultVariants.IRON_ANDESITE, VaultVariants.ALL.get(0));
-        assertEquals(VaultVariants.NETHERITE_STURDY, VaultVariants.ALL.get(VaultVariants.ALL.size() - 1));
+        assertEquals(VaultVariants.airEnabled()
+                ? "netherite_air_vault" : "netherite_sturdy_vault",
+            VaultVariants.ALL.get(VaultVariants.ALL.size() - 1).id());
     }
 
     @Test
@@ -81,6 +87,7 @@ class VaultVariantsTest {
                 case COPPER -> VaultKind.COPPER;
                 case BRASS -> VaultKind.BRASS;
                 case STURDY -> VaultKind.STURDY;
+                case AIR -> VaultKind.GAS;
             };
             assertEquals(expected, variant.kind(), variant.id());
         }

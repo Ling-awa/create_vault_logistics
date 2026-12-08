@@ -188,6 +188,11 @@ public final class WarehouseFluidPlanner {
             }
             boolean copper = station.target() instanceof VaultBlockEntity vault
                 && vault.variant().kind() == VaultKind.COPPER;
+            boolean gas = station.target() instanceof VaultBlockEntity vault
+                && vault.variant().kind() == VaultKind.GAS;
+            if (gas) {
+                continue;
+            }
             List<Tank> tanks = new ArrayList<>();
             if (copper) {
                 VaultBlockEntity vault = (VaultBlockEntity) station.target();

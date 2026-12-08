@@ -7,11 +7,13 @@ import java.util.Map;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.VaultFunction;
+import io.github.Ling.create_vault_logistics.vault.VaultFunction;
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
 import io.github.Ling.create_vault_logistics.vault.VaultVariants;
 import io.github.Ling.create_vault_logistics.vault.block.VaultBlock;
 import io.github.Ling.create_vault_logistics.vault.block.VaultBlockItem;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlock;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockItem;
@@ -190,6 +192,13 @@ public final class AllVaults {
 
     // 鐢ㄧ嫭绔嬫柟娉曡€屼笉鏄?lambda锛氬瓧娈靛垵濮嬪寲寮忛噷鐩存帴寮曠敤鑷繁浼氳Е鍙?"self-reference in initializer"銆?
     private static BlockEntityType<VaultBlockEntity> createType(VaultVariant variant) {
+        if (variant.function() == VaultFunction.AIR) {
+            return BlockEntityType.Builder.of(
+                (pos, state) -> GasCompatLoader.createGasBlockEntity(
+                    TYPES_BY_VARIANT.get(variant).get(), pos, state),
+                BLOCKS_BY_VARIANT.get(variant).get()
+            ).build(null);
+        }
         return BlockEntityType.Builder.of(
             (pos, state) -> new VaultBlockEntity(TYPES_BY_VARIANT.get(variant).get(), pos, state),
             BLOCKS_BY_VARIANT.get(variant).get()
@@ -213,6 +222,7 @@ public final class AllVaults {
             case COPPER -> MapColor.TERRACOTTA_ORANGE;
             case BRASS -> MapColor.TERRACOTTA_YELLOW;
             case STURDY -> MapColor.TERRACOTTA_BLACK;
+            case AIR -> MapColor.TERRACOTTA_LIGHT_BLUE;
         };
     }
 }

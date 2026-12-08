@@ -8,6 +8,8 @@ import java.util.Optional;
 
 import io.github.Ling.create_vault_logistics.vault.data.VaultTier;
 
+import net.neoforged.fml.ModList;
+
 /**
  * 变体清单：4 个容量等级 × 5 个功能类型 = 20 格矩阵，**减去** {@code iron_item} 那一格
  * （它就是 {@code create:item_vault}，用户 2026-12-04 明确要求原样不动），剩下 19 个由我们注册。
@@ -42,6 +44,11 @@ public final class VaultVariants {
                 if (tier == VaultTier.IRON && function == VaultFunction.ITEM) {
                     continue;
                 }
+                // 气密库需要 CCB 的 GasStack/GasTank API；没有 CCB 时整组都不注册。
+                if (function == VaultFunction.AIR
+                    && !ModList.get().isLoaded("createcraftedbeginning")) {
+                    continue;
+                }
                 all.add(new VaultVariant(function, tier));
             }
         }
@@ -68,5 +75,10 @@ public final class VaultVariants {
 
     public static int count() {
         return ALL.size();
+    }
+
+    /** CCB is optional; the air variants only exist when its gas API is present. */
+    public static boolean airEnabled() {
+        return ModList.get().isLoaded("createcraftedbeginning");
     }
 }

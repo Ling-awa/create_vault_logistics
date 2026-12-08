@@ -5,20 +5,24 @@
     "create_vault_logistics:iron_copper_vault",
     "create_vault_logistics:iron_brass_vault",
     "create_vault_logistics:iron_sturdy_vault",
+    "create_vault_logistics:iron_air_vault",
     "create_vault_logistics:gold_item_vault",
     "create_vault_logistics:gold_andesite_vault",
     "create_vault_logistics:gold_copper_vault",
     "create_vault_logistics:gold_brass_vault",
     "create_vault_logistics:gold_sturdy_vault",
+    "create_vault_logistics:gold_air_vault",
     "create_vault_logistics:diamond_item_vault",
     "create_vault_logistics:diamond_andesite_vault",
     "create_vault_logistics:diamond_copper_vault",
     "create_vault_logistics:diamond_brass_vault",
     "create_vault_logistics:diamond_sturdy_vault",
+    "create_vault_logistics:diamond_air_vault",
     "create_vault_logistics:netherite_item_vault",
     "create_vault_logistics:netherite_andesite_vault",
     "create_vault_logistics:netherite_copper_vault",
     "create_vault_logistics:netherite_brass_vault",
-    "create_vault_logistics:netherite_sturdy_vault"
+    "create_vault_logistics:netherite_sturdy_vault",
+    "create_vault_logistics:netherite_air_vault"
   ]
 }

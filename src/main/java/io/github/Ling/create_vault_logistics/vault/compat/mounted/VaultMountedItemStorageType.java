@@ -32,7 +32,8 @@ public class VaultMountedItemStorageType extends MountedItemStorageType<VaultMou
         if (level.isClientSide || !(be instanceof VaultBlockEntity vault)) {
             return null;
         }
-        if (vault.variant().kind() == VaultKind.COPPER) {
+        if (vault.variant().kind() == VaultKind.COPPER
+            || vault.variant().kind() == VaultKind.GAS) {
             return null;
         }
         vault.ensureContents();

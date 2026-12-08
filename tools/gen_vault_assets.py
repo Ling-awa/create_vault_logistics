@@ -27,13 +27,14 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 RESOURCES = ROOT / "src" / "main" / "resources"
-ASSETS = RESOURCES / "assets" / "create_varied_vaults"
+ASSETS = RESOURCES / "assets" / "create_vault_logistics"
 DATA = RESOURCES / "data"
 VANILLA_TEXTURES = ROOT / "art" / "colors" / "vanilla" / "raw"
 COLOR1 = ROOT / "art" / "colors" / "color1.png"
 COLOR2 = ROOT / "art" / "colors" / "color2.png"
+AIR_COLOR_STRIP = ROOT / "art" / "colors" / "air vault.png"
 
-MODID = "create_varied_vaults"
+MODID = "create_vault_logistics"
 
 FACES = ("front", "side", "top", "bottom")
 SIZES = ("small", "medium", "large")
@@ -65,10 +66,11 @@ FUNCTIONS = {
     "copper": ("Copper", "铜", (200, 120, 85)),
     "brass": ("Brass", "黄铜", (235, 195, 95)),
     "sturdy": ("Sturdy", "坚固板", (105, 82, 120)),
+    "air": ("Airtight", "气密", (77, 83, 88)),
 }
 
 TIER_ORDER = ("iron", "gold", "diamond", "netherite")
-FUNCTION_ORDER = ("item", "andesite", "copper", "brass", "sturdy")
+FUNCTION_ORDER = ("item", "andesite", "copper", "brass", "sturdy", "air")
 
 
 def variants() -> list[tuple[str, str, str]]:
@@ -96,6 +98,10 @@ def read_columns(path: Path) -> list[list[tuple[int, int, int]]]:
 
 FRAME_COLUMNS = read_columns(COLOR2)
 BODY_COLUMNS = read_columns(COLOR1)
+AIR_COLUMN = read_columns(AIR_COLOR_STRIP)[0]
+if len(AIR_COLUMN) != len(BODY_SRC):
+    raise SystemExit(f"air vault.png must be 1 x {len(BODY_SRC)}")
+BODY_COLUMNS.append(AIR_COLUMN)
 if len(FRAME_COLUMNS) != len(TIER_ORDER) or any(len(c) != len(FRAME_SRC) for c in FRAME_COLUMNS):
     raise SystemExit(f"color2.png must be {len(TIER_ORDER)} columns x {len(FRAME_SRC)} rows")
 if len(BODY_COLUMNS) != len(FUNCTION_ORDER) or any(len(c) != len(BODY_SRC) for c in BODY_COLUMNS):
@@ -234,8 +240,8 @@ def main() -> None:
 
     en = load_lang("en_us.json")
     zh = load_lang("zh_cn.json")
-    en["itemGroup.create_varied_vaults.varied_vaults"] = "Create: Varied Vaults"
-    zh["itemGroup.create_varied_vaults.varied_vaults"] = "机械动力：多元保险库"
+    en["itemGroup.create_vault_logistics.vault_logistics"] = "Create: Vault Logistics"
+    zh["itemGroup.create_vault_logistics.vault_logistics"] = "机械动力：库储物流"
     for tier, function, variant in variants():
         key = f"block.{MODID}.{variant}"
         en[key] = f"{TIERS[tier][0]} {FUNCTIONS[function][0]} Vault"

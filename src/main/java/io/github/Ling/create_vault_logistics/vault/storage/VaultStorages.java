@@ -1,6 +1,7 @@
 package io.github.Ling.create_vault_logistics.vault.storage;
 
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
+import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 
 /**
  * 变体 → 存储实现。放在一个地方，免得"铜该用哪种 handler"这种问题散落在方块实体里。
@@ -19,6 +20,7 @@ public final class VaultStorages {
             case COPPER -> new CopperStorage(variant.fluidCapacityMb());
             case STURDY -> new SturdyStorage(variant.slotsPerBlock());
             case BRASS -> new BrassStorage(variant.slotsPerBlock());
+            case AIR -> GasCompatLoader.createStorage(variant);
         };
     }
 }

@@ -4,8 +4,10 @@ import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.VaultFunction;
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
 import io.github.Ling.create_vault_logistics.vault.VaultVariants;
+import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
@@ -35,6 +37,8 @@ public final class VaultCapabilities {
                     AllVaults.blockEntityType(variant),
                     (vault, side) -> vault.getFluidHandlerForSide()
                 );
+            } else if (variant.function() == VaultFunction.AIR) {
+                // Gas capability is registered by the CCB bridge below; no item capability.
             } else {
                 event.registerBlockEntity(
                     Capabilities.ItemHandler.BLOCK,
@@ -42,6 +46,9 @@ public final class VaultCapabilities {
                     (vault, side) -> vault.getItemHandlerForSide()
                 );
             }
+        }
+        if (ModList.get().isLoaded("createcraftedbeginning")) {
+            GasCompatLoader.registerCapabilities(event);
         }
         event.registerBlockEntity(
             Capabilities.ItemHandler.BLOCK,

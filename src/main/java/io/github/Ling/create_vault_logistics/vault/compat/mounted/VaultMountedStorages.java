@@ -51,7 +51,8 @@ public final class VaultMountedStorages {
             VaultBlock block = AllVaults.block(variant);
             if (variant.kind() == VaultKind.COPPER) {
                 MountedFluidStorageType.REGISTRY.register(block, FLUID_TYPE.get());
-            } else {
+            } else if (variant.kind() != VaultKind.GAS) {
+                // Gas vaults currently have no Create contraption mounted-storage adapter.
                 MountedItemStorageType.REGISTRY.register(block, ITEM_TYPE.get());
             }
         }

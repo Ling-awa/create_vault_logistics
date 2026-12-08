@@ -40,6 +40,7 @@ public record VaultVariant(VaultFunction function, VaultTier tier) {
             case BRASS -> tier.multiplier();
             case STURDY -> sturdyBudget();
             case COPPER -> 1;
+            case AIR -> 1;
             default -> baseSlotsPerBlock() * tier.multiplier();
         };
     }
@@ -57,6 +58,11 @@ public record VaultVariant(VaultFunction function, VaultTier tier) {
     /** 铜每方块（= 每个流体槽）的容量，P3 用（20,000/40,000/60,000/100,000 mB）。 */
     public int fluidCapacityMb() {
         return 20_000 * tier.multiplier();
+    }
+
+    /** 气密库每方块（= 每个气体槽）的容量，与铜库同倍率。 */
+    public long gasCapacityUnits() {
+        return 20_000L * tier.multiplier();
     }
 
     /** 提示文案用的桶数（1 B = 1,000 mB）。 */

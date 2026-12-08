@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "MMM",
+    "MVM",
+    "MMM"
+  ],
+  "key": {
+    "M": {
+      "item": "minecraft:gold_ingot"
+    },
+    "V": {
+      "item": "create_vault_logistics:iron_air_vault"
+    }
+  },
+  "result": {
+    "id": "create_vault_logistics:gold_air_vault",
+    "count": 1
+  },
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "createcraftedbeginning"
+    }
+  ]
+}

@@ -160,7 +160,8 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
     @Override
     public CapacitySnapshot capacitySnapshot() {
         VaultBlockEntity controller = getControllerBE() instanceof VaultBlockEntity resolved ? resolved : this;
-        if (controller.variant.kind() == VaultKind.COPPER) {
+        if (controller.variant.kind() == VaultKind.COPPER
+            || controller.variant.kind() == VaultKind.GAS) {
             return CapacitySnapshots.empty();
         }
         List<CapacitySnapshot> parts = new ArrayList<>();
@@ -628,17 +629,17 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
 
     @Override
     public InventoryIdentifier getInvId() {
-        // 铜是流体仓库：没有物品库存，打包机的库存标识对它没有意义。
-        if (variant.kind() == VaultKind.COPPER) {
+        // 铜是流体仓库、气密库是气体仓库：没有物品库存，打包机的物品库存标识对它们没有意义。
+        if (variant.kind() == VaultKind.COPPER || variant.kind() == VaultKind.GAS) {
             return null;
         }
         ensureItemCapability();
         return invId;
     }
 
-    /** 物品能力入口（由 {@code VaultCapabilities} 按方块实体类型注册）。铜没有物品能力。 */
+    /** 物品能力入口（由 {@code VaultCapabilities} 按方块实体类型注册）。铜/气密库没有物品能力。 */
     public IItemHandler getItemHandlerForSide() {
-        if (variant.kind() == VaultKind.COPPER) {
+        if (variant.kind() == VaultKind.COPPER || variant.kind() == VaultKind.GAS) {
             return null;
         }
         ensureItemCapability();
@@ -703,7 +704,7 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
      * 父类那份是 private 且写死 {@code AllBlockEntityTypes.ITEM_VAULT}，没法复用。
      */
     private void ensureItemCapability() {
-        if (variant.kind() == VaultKind.COPPER) {
+        if (variant.kind() == VaultKind.COPPER || variant.kind() == VaultKind.GAS) {
             return;
         }
         if (itemCapability != null && itemCapability.getCapability() != null) {

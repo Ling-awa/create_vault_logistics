@@ -150,6 +150,10 @@ dependencies {
     // FluidPackageCompat are loaded when the "fluidlogistics" mod is present.
     compileOnly(files("libs/fluidlogistics-1.3.3-mc1.21.1.jar"))
 
+    // Create: Crafted Beginning (optional). Gas storage/logistics API only; the runtime
+    // classes are loaded only when the "createcraftedbeginning" mod is present.
+    compileOnly(files("libs/createcraftedbeginning-0.1.1.jar"))
+
     // Dev runtime only: runClient/runServer must have Create present, because neoforge.mods.toml
     // declares it as required and FML refuses to load this mod without it.
     runtimeOnly("com.simibubi.create:create-1.21.1:${create_version}") { transitive = false }

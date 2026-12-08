@@ -8,7 +8,8 @@ public enum VaultKind {
     ITEM("item"),
     STURDY("sturdy"),
     BRASS("brass"),
-    COPPER("copper");
+    COPPER("copper"),
+    GAS("gas");
 
     private final String id;
 

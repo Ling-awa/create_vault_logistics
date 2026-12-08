@@ -18,6 +18,8 @@ public final class VaultTooltips {
                 variant.fluidCapacityBuckets()).getString();
             case BRASS -> Component.translatable("create_vault_logistics.tooltip.brass", variant.brassTypes()).getString();
             case STURDY -> Component.translatable("create_vault_logistics.tooltip.sturdy", variant.sturdyBudget()).getString();
+            case AIR -> Component.translatable("create_vault_logistics.tooltip.air",
+                variant.gasCapacityUnits()).getString();
         };
     }
 

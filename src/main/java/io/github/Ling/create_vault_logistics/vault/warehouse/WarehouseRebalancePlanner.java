@@ -145,8 +145,8 @@ public final class WarehouseRebalancePlanner {
             }
             if (target instanceof VaultBlockEntity vault) {
                 VaultKind kind = vault.variant().kind();
-                if (kind == VaultKind.COPPER) {
-                    continue; // fluids are planned separately
+                if (kind == VaultKind.COPPER || kind == VaultKind.GAS) {
+                    continue; // fluids/gases are planned separately
                 }
                 List<ItemStack> contents = station.stockContents();
                 WarehouseStorageModel storage;

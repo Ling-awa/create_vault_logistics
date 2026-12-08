@@ -340,6 +340,9 @@ public class VaultUpgradeKitItem extends Item {
                     targetHandler.fill(fluid.copy(), IFluidHandler.FluidAction.EXECUTE);
                 }
             }
+        } else if (target.kind() == VaultKind.GAS) {
+            io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader
+                .copyGasContents(source, next, registries);
         } else {
             for (int slot = 0; slot < source.getSlots(); slot++) {
                 ItemStack stack = source.getStackInSlot(slot);

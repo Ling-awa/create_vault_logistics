@@ -13,6 +13,7 @@ import java.util.UUID;
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -260,6 +261,84 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
     private boolean hasFluidPackages() {
         return hasIncludedFluidPackages(true);
+    }
+
+    private boolean hasGasPackages() {
+        IItemHandler handler = inputHandler();
+        if (handler == null || !GasCompatLoader.available()) {
+            return false;
+        }
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            if (GasCompatLoader.isGasBalloon(handler.getStackInSlot(slot))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * CCB gas balloons are packages, but their contents are a GasStack component instead of
+     * item slots. Drain them into the addressed air vault here; anything not fully drained
+     * stays in staging for the next pass.
+     */
+    private boolean dispatchGasPackages() {
+        if (level == null || level.isClientSide || !GasCompatLoader.available()) {
+            return false;
+        }
+        IItemHandler transit = inputHandler();
+        if (transit == null) {
+            return false;
+        }
+        int total = 0;
+        int done = 0;
+        int slot = 0;
+        while (slot < transit.getSlots()) {
+            ItemStack box = transit.getStackInSlot(slot);
+            if (!GasCompatLoader.isGasBalloon(box)) {
+                slot++;
+                continue;
+            }
+            total++;
+            WarehouseStationBlockEntity target = gasTargetFor(box);
+            if (target != null && GasCompatLoader.fillStationFromBalloon(target, box)
+                && !GasCompatLoader.isGasBalloon(box)) {
+                if (transit.extractItem(slot, 1, false).isEmpty()) {
+                    slot++;
+                } else {
+                    done++;
+                }
+            } else {
+                slot++;
+            }
+        }
+        return total > 0 && done == total;
+    }
+
+    private WarehouseStationBlockEntity gasTargetFor(ItemStack balloon) {
+        String hint = balloon.get(AllVaults.REBALANCE_TARGET.get());
+        if (hint != null && !hint.isBlank()) {
+            WarehouseStationBlockEntity hinted =
+                InboundNetwork.station(level, frequency, hint);
+            if (hinted != null && GasCompatLoader.isGasStation(hinted)) {
+                return hinted;
+            }
+        }
+        String address = PackageItem.getAddress(balloon);
+        if (!address.isBlank()) {
+            WarehouseStationBlockEntity addressed =
+                InboundNetwork.station(level, frequency, address);
+            if (addressed != null && GasCompatLoader.isGasStation(addressed)) {
+                return addressed;
+            }
+        }
+        for (String candidate : addresses()) {
+            WarehouseStationBlockEntity station =
+                InboundNetwork.station(level, frequency, candidate);
+            if (station != null && GasCompatLoader.isGasStation(station)) {
+                return station;
+            }
+        }
+        return null;
     }
 
     private boolean hasIncludedFluidPackages(boolean includeRebalance) {
@@ -724,6 +803,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         boolean normalWork = hasNormalStagingWork();
         boolean rebalanceWork = hasRebalanceStagingWork();
         boolean normalOnly = normalWork && rebalanceWork;
+        boolean gasSent = dispatchGasPackages();
+        if (!gasSent && hasGasPackages()) {
+            // A gas balloon must never be consumed by the item/fluid path.
+            return false;
+        }
         boolean fluidSent = dispatchFluidPackages(!normalOnly);
         if (!fluidSent && hasIncludedFluidPackages(!normalOnly)) {
             // Do not let the item path extract and discard fluid packages that could not

@@ -567,7 +567,8 @@ public final class VaultSelfTest {
      */
     private static boolean checkAllVariants(ServerLevel level, BlockPos origin) {
         BlockPos base = origin.offset(0, 8, -40);
-        clearRegion(level, base.offset(-4, -2, -2), base.offset(19 * 4 + 4, 4, 4));
+        clearRegion(level, base.offset(-4, -2, -2),
+            base.offset(VaultVariants.count() * 4 + 4, 4, 4));
 
         Set<BlockEntityType<?>> types = new HashSet<>();
         // 物品族的铁档基准（= vaultCapacity，默认 20）：别的档按倍率算，不写死 20。
@@ -587,6 +588,7 @@ public final class VaultSelfTest {
                 case STURDY -> 400 * variant.tier().multiplier();
                 case BRASS -> variant.tier().multiplier();
                 case COPPER -> 1;
+                case AIR -> 1;
                 default -> itemBase * variant.tier().multiplier();
             };
             if (be.slots() != expectedSlots) {
@@ -596,6 +598,7 @@ public final class VaultSelfTest {
                 case STURDY -> be.storage() instanceof SturdyStorage;
                 case BRASS -> be.storage() instanceof BrassStorage;
                 case COPPER -> be.storage() instanceof CopperStorage;
+                case AIR -> be.storage().getClass().getSimpleName().equals("GasVaultStorage");
                 default -> be.storage() instanceof ItemSlotStorage;
             };
             if (!kindBacked) {
@@ -611,11 +614,12 @@ public final class VaultSelfTest {
             }
             placed++;
         }
-        if (placed != 19 || VaultVariants.count() != 19) {
+        if (placed != VaultVariants.count() || VaultVariants.count() != placed) {
             return fail("variant sweep placed " + placed + " of " + VaultVariants.count() + " variants");
         }
-        if (types.size() != 19) {
-            return fail("only " + types.size() + " distinct block entity types for 19 variants");
+        if (types.size() != VaultVariants.count()) {
+            return fail("only " + types.size() + " distinct block entity types for "
+                + VaultVariants.count() + " variants");
         }
         CreateVaultLogistics.LOGGER.info("[selftest] variant sweep: {} variants, {} distinct block entity types, "
             + "slots {}-{}", placed, types.size(), VaultVariants.ALL.get(0).slotsPerBlock(),
@@ -672,8 +676,9 @@ public final class VaultSelfTest {
         }
         CreateVaultLogistics.LOGGER.info("[selftest] creative tab: {} stacks, first={}", displayed.size(),
             BuiltInRegistries.ITEM.getKey(displayed.get(0).getItem()));
-        if (displayed.size() != 26) {
-            return fail("creative tab has " + displayed.size() + " stacks, expected 26");
+        if (displayed.size() != VaultVariants.count() + 7) {
+            return fail("creative tab has " + displayed.size() + " stacks, expected "
+                + (VaultVariants.count() + 7));
         }
         if (!BuiltInRegistries.ITEM.getKey(displayed.get(0).getItem())
             .equals(ResourceLocation.fromNamespaceAndPath("create", "item_vault"))) {
@@ -687,26 +692,28 @@ public final class VaultSelfTest {
             }
         }
         String[] kits = {"gold_vault_upgrade_kit", "diamond_vault_upgrade_kit", "netherite_vault_upgrade_kit"};
+        int kitStart = 1 + VaultVariants.count();
         for (int i = 0; i < kits.length; i++) {
-            String actual = BuiltInRegistries.ITEM.getKey(displayed.get(20 + i).getItem()).getPath();
+            String actual = BuiltInRegistries.ITEM.getKey(displayed.get(kitStart + i).getItem()).getPath();
             if (!kits[i].equals(actual)) {
-                return fail("creative tab slot " + (20 + i) + " is " + actual + ", expected " + kits[i]);
+                return fail("creative tab slot " + (kitStart + i) + " is " + actual + ", expected " + kits[i]);
             }
         }
-        if (!BuiltInRegistries.ITEM.getKey(displayed.get(23).getItem()).getPath()
+        if (!BuiltInRegistries.ITEM.getKey(displayed.get(kitStart + 3).getItem()).getPath()
             .equals("warehouse_station")) {
-            return fail("creative tab slot 23 is not warehouse_station");
+            return fail("creative tab slot " + (kitStart + 3) + " is not warehouse_station");
         }
-        if (!BuiltInRegistries.ITEM.getKey(displayed.get(24).getItem()).getPath()
+        if (!BuiltInRegistries.ITEM.getKey(displayed.get(kitStart + 4).getItem()).getPath()
             .equals("inbound_checkpoint")) {
-            return fail("creative tab slot 24 is not inbound_checkpoint");
+            return fail("creative tab slot " + (kitStart + 4) + " is not inbound_checkpoint");
         }
-        if (!BuiltInRegistries.ITEM.getKey(displayed.get(25).getItem()).getPath()
+        if (!BuiltInRegistries.ITEM.getKey(displayed.get(kitStart + 5).getItem()).getPath()
             .equals("send_port")) {
             return fail("creative tab last slot is not send_port");
         }
 
-        clearRegion(level, base.offset(-4, -2, -2), base.offset(19 * 4 + 4, 4, 4));
+        clearRegion(level, base.offset(-4, -2, -2),
+            base.offset(VaultVariants.count() * 4 + 4, 4, 4));
         return true;
     }
 
@@ -1106,8 +1113,10 @@ public final class VaultSelfTest {
         long count = level.getRecipeManager().getRecipes().stream()
             .filter(holder -> holder.id().getNamespace().equals(CreateVaultLogistics.MODID))
             .count();
-        if (count != 22) {
-            return fail("expected 22 recipes in " + CreateVaultLogistics.MODID + ", found " + count);
+        int expectedRecipes = VaultVariants.airEnabled() ? 26 : 22;
+        if (count != expectedRecipes) {
+            return fail("expected " + expectedRecipes + " recipes in "
+                + CreateVaultLogistics.MODID + ", found " + count);
         }
 
         ItemStack copperSheet = new ItemStack(BuiltInRegistries.ITEM.get(
@@ -1182,7 +1191,8 @@ public final class VaultSelfTest {
         }
 
         CreateVaultLogistics.LOGGER.info(
-            "[selftest] recipes: 22 loaded, function / gold / netherite / upgrade-kits all craft correctly");
+            "[selftest] recipes: {} loaded, function / gold / netherite / upgrade-kits all craft correctly",
+            expectedRecipes);
         return true;
     }
 

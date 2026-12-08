@@ -33,10 +33,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "src" / "main" / "resources" / "data"
-MODID = "create_varied_vaults"
+MODID = "create_vault_logistics"
 
 TIERS = ("iron", "gold", "diamond", "netherite")
-FUNCTIONS = ("item", "andesite", "copper", "brass", "sturdy")
+FUNCTIONS = ("item", "andesite", "copper", "brass", "sturdy", "air")
 
 # target function -> the two sheets
 FUNCTION_MATERIALS = {
@@ -44,6 +44,7 @@ FUNCTION_MATERIALS = {
     "copper": "create:copper_sheet",
     "brass": "create:brass_sheet",
     "sturdy": "create:sturdy_sheet",
+    "air": "createcraftedbeginning:airtight_sheet",
 }
 
 # target tier -> ring material
@@ -59,6 +60,14 @@ def vault_item(tier: str, function: str) -> str:
     if tier == "iron" and function == "item":
         return "create:item_vault"
     return f"{MODID}:{tier}_{function}_vault"
+
+
+def air_condition(function: str) -> dict:
+    if function != "air":
+        return {}
+    return {"neoforge:conditions": [
+        {"type": "neoforge:mod_loaded", "modid": "createcraftedbeginning"}
+    ]}
 
 
 def write_json(path: Path, payload: object) -> None:
@@ -114,42 +123,37 @@ def main() -> None:
     for target, material in FUNCTION_MATERIALS.items():
         source = vault_item("iron", "item")  # create:item_vault
         name = f"convert_iron_item_to_{target}"
-        recipes.append((
+        recipe = shaped(
             name,
-            shaped(
-                name,
-                [" M ", " V ", " M "],
-                {"M": {"item": material}, "V": {"item": source}},
-                vault_item("iron", target),
-            ),
-            source,
-        ))
+            [" M ", " V ", " M "],
+            {"M": {"item": material}, "V": {"item": source}},
+            vault_item("iron", target),
+        )
+        recipe.update(air_condition(target))
+        recipes.append((name, recipe, source))
 
     # 2) capacity upgrades (ring of 8), function preserved
     for target_tier, previous_tier in (("gold", "iron"), ("diamond", "gold")):
         for function in FUNCTIONS:
             source = vault_item(previous_tier, function)
             name = f"upgrade_{previous_tier}_{function}_to_{target_tier}"
-            recipes.append((
+            recipe = shaped(
                 name,
-                shaped(
-                    name,
-                    ["MMM", "MVM", "MMM"],
-                    {"M": {"item": UPGRADE_MATERIALS[target_tier]}, "V": {"item": source}},
-                    vault_item(target_tier, function),
-                ),
-                source,
-            ))
+                ["MMM", "MVM", "MMM"],
+                {"M": {"item": UPGRADE_MATERIALS[target_tier]}, "V": {"item": source}},
+                vault_item(target_tier, function),
+            )
+            recipe.update(air_condition(function))
+            recipes.append((name, recipe, source))
 
     # 3) netherite: shapeless diamond-tier vault + 1 ingot
     for function in FUNCTIONS:
         source = vault_item("diamond", function)
         name = f"upgrade_diamond_{function}_to_netherite"
-        recipes.append((
-            name,
-            shapeless([{"item": source}, {"item": NETHERITE_INGOT}], vault_item("netherite", function)),
-            source,
-        ))
+        recipe = shapeless([{"item": source}, {"item": NETHERITE_INGOT}],
+                           vault_item("netherite", function))
+        recipe.update(air_condition(function))
+        recipes.append((name, recipe, source))
 
     # 4) upgrade kits (PLAN §7.6 / §10.20): template-style recipes
     recipes.append((

@@ -12,7 +12,9 @@ public enum VaultFunction {
     ANDESITE("andesite", VaultKind.ITEM, 8),
     COPPER("copper", VaultKind.COPPER, 3),
     BRASS("brass", VaultKind.BRASS, 3),
-    STURDY("sturdy", VaultKind.STURDY, 3);
+    STURDY("sturdy", VaultKind.STURDY, 3),
+    /** Create: Crafted Beginning gas vault: one gas type per block. Only registered when CCB is present. */
+    AIR("air", VaultKind.GAS, 3);
 
     private final String id;
     private final VaultKind kind;

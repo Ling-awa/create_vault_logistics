@@ -52,6 +52,7 @@ public final class VaultUnpackingHandler implements UnpackingHandler {
         return switch (controller.variant().kind()) {
             case STURDY -> unpackSturdy(level, pos, controller, items, simulate);
             case BRASS -> unpackBrass(level, pos, controller, items, simulate);
+            case GAS -> false;
             // 物品槽（item / andesite / 铜）的槽永远 ≤64，默认处理器的假设成立，交给它。
             default -> UnpackingHandler.DEFAULT.unpack(level, pos, state, side, items, orderContext, simulate);
         };
