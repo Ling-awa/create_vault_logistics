@@ -47,6 +47,10 @@ public final class CCBGasCompat {
         return new GasVaultStorage(variant.gasCapacityUnits());
     }
 
+    public static VaultStorage createStorage(VaultVariant variant, long volumeLiters) {
+        return new GasVaultStorage(volumeLiters);
+    }
+
     public static void applyAmbientPressure(VaultStorage storage, Level level, BlockPos pos) {
         if (storage instanceof GasVaultStorage gas && level != null && pos != null) {
             gas.setAmbientPressure(BalloonPressureSemantics.ambientPressurePa(level, pos));

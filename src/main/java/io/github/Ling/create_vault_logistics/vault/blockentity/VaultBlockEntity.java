@@ -73,10 +73,17 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
      * {@code creative_snapshots/} 里的一份快照，放下时复制成新记录（PLAN §4.11.2）。
      */
     public static final String NBT_SNAPSHOT = "CreativeSnapshot";
+    public static final String NBT_CAPACITY_SLOTS = "VaultCapacitySlots";
+    public static final String NBT_CAPACITY_FLUID_MB = "VaultCapacityFluidMb";
+    public static final String NBT_CAPACITY_GAS_LITERS = "VaultCapacityGasLiters";
 
     private final VaultVariant variant;
     /** 真正的内容物：按功能类型是物品槽 / 计件额度 / 类型表 / 流体槽（见 {@link VaultStorage}）。 */
-    private final VaultStorage storage;
+    private VaultStorage storage;
+    /** 放置时冻结的容量；配置改动不会修改已存在方块。 */
+    private int capacitySlots;
+    private int capacityFluidMb;
+    private long capacityGasLiters;
 
     /** 流体能力（只有铜有；父类只有物品能力）。 */
     protected ICapabilityProvider<IFluidHandler> fluidCapability = null;
@@ -110,7 +117,17 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
         // 父类会按 vaultCapacity 建一份 handler。换成 0 格占位，让区块 NBT 里永远不出现真实库存。
         this.inventory = new ItemStackHandler(0);
 
-        this.storage = VaultStorages.create(variant);
+        this.capacitySlots = variant.slotsPerBlock();
+        this.capacityFluidMb = variant.fluidCapacityMb();
+        this.capacityGasLiters = variant.gasCapacityUnits();
+        this.storage = VaultStorages.create(variant, capacitySlots, capacityFluidMb,
+            capacityGasLiters);
+        this.storage.setChangeListener(this::onStorageChanged);
+    }
+
+    private void rebuildStorage() {
+        this.storage = VaultStorages.create(variant, capacitySlots, capacityFluidMb,
+            capacityGasLiters);
         this.storage.setChangeListener(this::onStorageChanged);
     }
 
@@ -181,7 +198,7 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
     }
 
     public int slots() {
-        return variant.slotsPerBlock();
+        return capacitySlots;
     }
 
     /** 由 {@code VaultBlock#playerWillDestroy} 调用：创造模式破坏时设为 false。 */
@@ -439,6 +456,19 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
     @Override
     protected void read(CompoundTag compound, HolderLookup.Provider registries, boolean clientPacket) {
         super.read(compound, registries, clientPacket);
+        int savedSlots = compound.contains(NBT_CAPACITY_SLOTS)
+            ? compound.getInt(NBT_CAPACITY_SLOTS) : capacitySlots;
+        int savedFluidMb = compound.contains(NBT_CAPACITY_FLUID_MB)
+            ? compound.getInt(NBT_CAPACITY_FLUID_MB) : capacityFluidMb;
+        long savedGasLiters = compound.contains(NBT_CAPACITY_GAS_LITERS)
+            ? compound.getLong(NBT_CAPACITY_GAS_LITERS) : capacityGasLiters;
+        if (savedSlots != capacitySlots || savedFluidMb != capacityFluidMb
+            || savedGasLiters != capacityGasLiters) {
+            capacitySlots = Math.max(1, savedSlots);
+            capacityFluidMb = Math.max(1, savedFluidMb);
+            capacityGasLiters = Math.max(1, savedGasLiters);
+            rebuildStorage();
+        }
         if (clientPacket) {
             // A block update after a multiblock upgrade must invalidate the
             // client-side cached combined handler as well.
@@ -458,6 +488,9 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
         // 父类会写 Inventory（我们的是 0 格占位）与 StorageType，这里清掉，区块 NBT 只留身份。
         compound.remove("Inventory");
         compound.remove("StorageType");
+        compound.putInt(NBT_CAPACITY_SLOTS, capacitySlots);
+        compound.putInt(NBT_CAPACITY_FLUID_MB, capacityFluidMb);
+        compound.putLong(NBT_CAPACITY_GAS_LITERS, capacityGasLiters);
         if (!clientPacket && vaultId != null) {
             compound.putUUID(NBT_VAULT_ID, vaultId);
         }

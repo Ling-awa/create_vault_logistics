@@ -18,12 +18,19 @@ public final class VaultStorages {
     }
 
     public static VaultStorage create(VaultVariant variant) {
+        return create(variant, variant.slotsPerBlock(), variant.fluidCapacityMb(),
+            variant.gasCapacityUnits());
+    }
+
+    /** Create a storage with frozen capacities, e.g. from a block's saved capacity snapshot. */
+    public static VaultStorage create(VaultVariant variant, int slots, int fluidCapacityMb,
+                                      long gasVolumeLiters) {
         return switch (variant.function()) {
-            case ITEM, ANDESITE -> new ItemSlotStorage(variant.slotsPerBlock());
-            case COPPER -> new CopperStorage(variant.fluidCapacityMb());
-            case STURDY -> new SturdyStorage(variant.slotsPerBlock());
-            case BRASS -> new BrassStorage(variant.slotsPerBlock());
-            case AIR -> GasCompatLoader.createStorage(variant);
+            case ITEM, ANDESITE -> new ItemSlotStorage(slots);
+            case COPPER -> new CopperStorage(fluidCapacityMb);
+            case STURDY -> new SturdyStorage(slots);
+            case BRASS -> new BrassStorage(slots);
+            case AIR -> GasCompatLoader.createStorage(variant, gasVolumeLiters);
         };
     }
 

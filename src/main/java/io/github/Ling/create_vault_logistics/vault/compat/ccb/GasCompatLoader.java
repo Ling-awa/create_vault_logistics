@@ -52,6 +52,19 @@ public final class GasCompatLoader {
         }
     }
 
+    public static VaultStorage createStorage(VaultVariant variant, long volumeLiters) {
+        if (!available()) {
+            throw new IllegalStateException("CCB is not loaded");
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("createStorage",
+                VaultVariant.class, long.class);
+            return (VaultStorage) method.invoke(null, variant, volumeLiters);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Could not create CCB gas storage", failure);
+        }
+    }
+
     public static VaultBlockEntity createGasBlockEntity(BlockEntityType<?> type,
                                                         BlockPos pos, BlockState state) {
         try {

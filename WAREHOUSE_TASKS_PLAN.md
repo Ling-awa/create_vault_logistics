@@ -369,6 +369,14 @@ stagingAddress
 - 整理任务有独立气体计划：按槽分配、同种续槽、空槽一次只给一种气体，然后通过气球走 `源库 -> staging -> 检查站 -> 目标气密库`。
 - 检查站的过滤槽可以放物品过滤器或 CCB 气体过滤器；物品过滤器不会把物品送进气密库，气体过滤器不会把气体送进物品库。
 
+### 7.7.1 容量配置
+
+- 服务端配置 `create_vault_logistics-server.toml`：
+  - `tier_multipliers.gold/diamond/netherite`，默认 2/3/5；铁固定 1x；三项必须为正整数且非递减。
+  - `capacities.copper_buckets` 默认 20 B；`capacities.brass_types` 默认 1；`capacities.sturdy_items` 默认 400；`capacities.air_volume_liters` 默认 80,000 L。
+- 物品库/安山库继续使用 Create 的 `vaultCapacity`，不额外覆盖。
+- 配置只在**新放置的方块**上冻结到方块 NBT；已存在方块保留放置时的容量，改配置不会立即改变旧容器。
+
 ### 7.8 当前边界
 
 - 过滤规则已有规划器单测覆盖“接受/拒绝”之外的分支；带真实过滤物品的集成测试还需补。

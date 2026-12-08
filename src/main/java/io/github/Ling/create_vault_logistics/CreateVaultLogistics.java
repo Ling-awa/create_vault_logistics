@@ -11,6 +11,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.config.ModConfigEvent;
 
 import org.slf4j.Logger;
 
@@ -32,6 +34,9 @@ public class CreateVaultLogistics {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public CreateVaultLogistics(IEventBus modEventBus, ModContainer modContainer) {
+        modContainer.registerConfig(ModConfig.Type.SERVER, VaultConfig.SPEC);
+        modEventBus.addListener(ModConfigEvent.Loading.class, event -> VaultConfig.validate());
+        modEventBus.addListener(ModConfigEvent.Reloading.class, event -> VaultConfig.validate());
         AllVaults.register(modEventBus);
         VaultUpgradeKits.init();
         VaultCreativeTab.register(modEventBus);

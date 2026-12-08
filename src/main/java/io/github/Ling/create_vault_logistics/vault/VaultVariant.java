@@ -2,6 +2,7 @@ package io.github.Ling.create_vault_logistics.vault;
 
 import com.simibubi.create.infrastructure.config.AllConfigs;
 
+import io.github.Ling.create_vault_logistics.VaultConfig;
 import io.github.Ling.create_vault_logistics.vault.data.VaultKind;
 import io.github.Ling.create_vault_logistics.vault.data.VaultTier;
 
@@ -9,7 +10,7 @@ import io.github.Ling.create_vault_logistics.vault.data.VaultTier;
  * 一个具体变体 = 功能类型 × 容量等级。方块 id 规则：{@code <tier>_<function>_vault}。
  *
  * <p>每方块槽位数沿用 Create 的服务端配置 {@code vaultCapacity}（默认 20）作为铁档基准，
- * 金/钻石/下界合金分别是它的 2/3/5 倍——这样管理员调了配置，整族一起变，不会出现"原版保险库比金框还大"。
+ * 金/钻石/下界合金的倍率来自 {@link VaultConfig}（默认 2/3/5）；功能基础容量也各自独立配置。
  */
 public record VaultVariant(VaultFunction function, VaultTier tier) {
 
@@ -25,6 +26,11 @@ public record VaultVariant(VaultFunction function, VaultTier tier) {
         return function.maxLengthFactor();
     }
 
+    /** Configurable tier multiplier; iron is fixed at 1. */
+    public int tierMultiplier() {
+        return VaultConfig.multiplier(tier());
+    }
+
     /**
      * 每方块的存储单位数，含义随功能变（PLAN §3.2 / §4.6）：
      *
@@ -37,33 +43,32 @@ public record VaultVariant(VaultFunction function, VaultTier tier) {
      */
     public int slotsPerBlock() {
         return switch (function()) {
-            case BRASS -> tier.multiplier();
+            case BRASS -> VaultConfig.brassTypes() * tierMultiplier();
             case STURDY -> sturdyBudget();
             case COPPER -> 1;
             case AIR -> 1;
-            default -> baseSlotsPerBlock() * tier.multiplier();
+            default -> baseSlotsPerBlock() * tierMultiplier();
         };
     }
 
-    /** 坚固板每方块的计件额度（400/800/1200/2000）。 */
+    /** 坚固板每方块的计件额度（基础 400 × 倍率）。 */
     public int sturdyBudget() {
-        return 400 * tier.multiplier();
+        return VaultConfig.sturdyItems() * tierMultiplier();
     }
 
-    /** 黄铜每方块的种类数（1/2/3/5）。 */
+    /** 黄铜每方块的种类数（基础 1 × 倍率）。 */
     public int brassTypes() {
-        return tier.multiplier();
+        return VaultConfig.brassTypes() * tierMultiplier();
     }
 
-    /** 铜每方块（= 每个流体槽）的容量，P3 用（20,000/40,000/60,000/100,000 mB）。 */
+    /** 铜每方块（= 每个流体槽）的容量，基础 20 B × 倍率。 */
     public int fluidCapacityMb() {
-        return 20_000 * tier.multiplier();
+        return VaultConfig.copperCapacityMb() * tierMultiplier();
     }
 
-    /** 气密库每方块（= 每个气体槽）的容量，与铜库同倍率。 */
     /** Nominal gas volume of one block in liters; actual GU capacity depends on ambient pressure. */
     public long gasCapacityUnits() {
-        return 80_000L * tier.multiplier();
+        return VaultConfig.airVolumeLiters() * tierMultiplier();
     }
 
     /** 提示文案用的桶数（1 B = 1,000 mB）。 */

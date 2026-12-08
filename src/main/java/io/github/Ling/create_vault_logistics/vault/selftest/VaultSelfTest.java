@@ -12,6 +12,7 @@ import com.simibubi.create.api.contraption.storage.item.MountedItemStorageType;
 import com.simibubi.create.api.packager.unpacking.UnpackingHandler;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
+import io.github.Ling.create_vault_logistics.VaultConfig;
 import io.github.Ling.create_vault_logistics.vault.VaultDrops;
 import io.github.Ling.create_vault_logistics.vault.VaultFunction;
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
@@ -251,6 +252,9 @@ public final class VaultSelfTest {
             return false;
         }
         if (!checkGasDimensionCapacity(level, pos)) {
+            return false;
+        }
+        if (!checkCapacitySnapshot(level, pos)) {
             return false;
         }
 
@@ -590,11 +594,11 @@ public final class VaultSelfTest {
                 return fail("block entity of " + variant.id() + " reports variant " + be.variant().id());
             }
             int expectedSlots = switch (variant.function()) {
-                case STURDY -> 400 * variant.tier().multiplier();
-                case BRASS -> variant.tier().multiplier();
+                case STURDY -> variant.sturdyBudget();
+                case BRASS -> variant.brassTypes();
                 case COPPER -> 1;
                 case AIR -> 1;
-                default -> itemBase * variant.tier().multiplier();
+                default -> itemBase * variant.tierMultiplier();
             };
             if (be.slots() != expectedSlots) {
                 return fail(variant.id() + " has " + be.slots() + " slots, expected " + expectedSlots);
@@ -614,7 +618,7 @@ public final class VaultSelfTest {
                 return fail(variant.id() + " gas capability rejected a real gas");
             }
             if (variant.function() == VaultFunction.AIR
-                && be.storage().capacityUnits() != 80_000 * variant.tier().multiplier()) {
+                && be.storage().capacityUnits() != variant.gasCapacityUnits()) {
                 return fail(variant.id() + " gas capacity is "
                     + be.storage().capacityUnits());
             }
@@ -777,6 +781,49 @@ public final class VaultSelfTest {
         if (actual != expected) {
             return fail("air vault capacity in " + level.dimension().location()
                 + " is " + actual + ", expected " + expected);
+        }
+        return true;
+    }
+
+    /**
+     * Config changes are frozen into the block that was placed with the old value;
+     * only a newly placed block picks up the new config.
+     */
+    private static boolean checkCapacitySnapshot(ServerLevel level, BlockPos origin) {
+        if (!VaultVariants.airEnabled()) {
+            return true;
+        }
+        VaultVariant air = VaultVariants.byId("iron_air_vault").orElseThrow();
+        BlockPos firstPos = findAir(level, origin.offset(4, 8, -60));
+        clearRegion(level, firstPos.offset(-2, -2, -2), firstPos.offset(2, 2, 2));
+        level.setBlockAndUpdate(firstPos, AllVaults.block(air).defaultBlockState());
+        if (!(level.getBlockEntity(firstPos) instanceof VaultBlockEntity first)) {
+            return fail("no first air vault for config snapshot test");
+        }
+        long before = first.storage().capacityUnits();
+        int configured = VaultConfig.AIR_VOLUME_LITERS.get();
+        try {
+            VaultConfig.AIR_VOLUME_LITERS.set(configured * 2);
+            BlockPos secondPos = findAir(level, origin.offset(8, 8, -60));
+            clearRegion(level, secondPos.offset(-2, -2, -2), secondPos.offset(2, 2, 2));
+            level.setBlockAndUpdate(secondPos, AllVaults.block(air).defaultBlockState());
+            if (!(level.getBlockEntity(secondPos) instanceof VaultBlockEntity second)) {
+                return fail("no second air vault for config snapshot test");
+            }
+            long after = second.storage().capacityUnits();
+            long stillOld = first.storage().capacityUnits();
+            clearRegion(level, secondPos.offset(-2, -2, -2), secondPos.offset(2, 2, 2));
+            if (stillOld != before) {
+                return fail("config change resized an existing air vault: " + before
+                    + " -> " + stillOld);
+            }
+            if (after <= before) {
+                return fail("new air vault did not use the new config: " + after
+                    + " vs old " + before);
+            }
+        } finally {
+            VaultConfig.AIR_VOLUME_LITERS.set(configured);
+            clearRegion(level, firstPos.offset(-2, -2, -2), firstPos.offset(2, 2, 2));
         }
         return true;
     }
