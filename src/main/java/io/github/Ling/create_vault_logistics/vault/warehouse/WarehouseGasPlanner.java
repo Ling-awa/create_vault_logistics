@@ -1,0 +1,274 @@
+package io.github.Ling.create_vault_logistics.vault.warehouse;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
+
+import net.minecraft.world.item.ItemStack;
+
+/**
+ * 气密库的气体整理规划。
+ *
+ * <p>每个气密库方块是一个气体槽，只能放一种气体；这里按“槽”分配，不按站点总容量分配。
+ * 气体用 CCB 的 virtual gas ItemStack 表示，核心代码不依赖 CCB 类型。
+ */
+public final class WarehouseGasPlanner {
+
+    private WarehouseGasPlanner() {
+    }
+
+    public static Plan plan(List<Station> stations) {
+        if (stations.isEmpty()) {
+            return Plan.EMPTY;
+        }
+        Map<ItemStack, Long> totals = new LinkedHashMap<>();
+        for (Station station : stations) {
+            for (Tank tank : station.tanks) {
+                if (tank.amount <= 0 || tank.gas.isEmpty()) {
+                    continue;
+                }
+                ItemStack key = tank.gas.copyWithCount(1);
+                ItemStack found = findKey(totals, key);
+                if (found == null) {
+                    totals.put(key, tank.amount);
+                } else {
+                    totals.put(found, totals.get(found) + tank.amount);
+                }
+            }
+        }
+
+        Map<Tank, ItemStack> assigned = new HashMap<>();
+        Map<ItemStack, Long> unresolved = new LinkedHashMap<>();
+        List<ItemStack> keys = new ArrayList<>(totals.keySet());
+        keys.sort(Comparator
+            .comparingLong((ItemStack key) -> totals.getOrDefault(key, 0L)).reversed()
+            .thenComparing(Object::toString));
+
+        for (ItemStack key : keys) {
+            long remaining = totals.getOrDefault(key, 0L);
+            List<Tank> same = new ArrayList<>();
+            List<Tank> empty = new ArrayList<>();
+            for (Station station : stations) {
+                if (!station.air || !station.accepts(key)) {
+                    continue;
+                }
+                for (Tank tank : station.tanks) {
+                    if (tank.matches(key)) {
+                        assigned.put(tank, key);
+                        remaining -= tank.amount;
+                        same.add(tank);
+                    } else if (tank.isEmpty() && !assigned.containsKey(tank)) {
+                        empty.add(tank);
+                    }
+                }
+            }
+            same.sort(Comparator
+                .comparingLong(Tank::free).reversed()
+                .thenComparingLong(tank -> tank.capacity));
+            empty.sort(Comparator
+                .comparingLong((Tank tank) -> tank.capacity).reversed());
+            for (Tank tank : same) {
+                if (remaining <= 0) {
+                    break;
+                }
+                long add = Math.min(remaining, tank.free());
+                if (add > 0) {
+                    tank.desired += add;
+                    remaining -= add;
+                }
+            }
+            for (Tank tank : empty) {
+                if (remaining <= 0) {
+                    break;
+                }
+                long add = Math.min(remaining, tank.capacity);
+                if (add > 0) {
+                    tank.desired = add;
+                    assigned.put(tank, key);
+                    remaining -= add;
+                }
+            }
+            if (remaining > 0) {
+                merge(unresolved, key, remaining);
+            }
+        }
+
+        List<Move> moves = new ArrayList<>();
+        for (ItemStack key : keys) {
+            List<Surplus> surplus = new ArrayList<>();
+            List<Demand> demand = new ArrayList<>();
+            for (Station station : stations) {
+                long current = station.amount(key);
+                long keep = 0;
+                if (station.air && station.accepts(key)) {
+                    for (Tank tank : station.tanks) {
+                        if (assigned.get(tank) != null
+                            && sameGas(assigned.get(tank), key)) {
+                            keep += tank.desired;
+                        }
+                    }
+                }
+                long delta = current - keep;
+                if (delta > 0) {
+                    surplus.add(new Surplus(station, delta));
+                } else if (delta < 0) {
+                    demand.add(new Demand(station, -delta));
+                }
+            }
+            int si = 0;
+            int di = 0;
+            while (si < surplus.size() && di < demand.size()) {
+                Surplus source = surplus.get(si);
+                Demand target = demand.get(di);
+                long moved = Math.min(source.remaining, target.remaining);
+                if (moved > 0) {
+                    moves.add(new Move(source.station.address, target.station.address,
+                        key.copyWithCount(1), moved));
+                    source.remaining -= moved;
+                    target.remaining -= moved;
+                }
+                if (source.remaining <= 0) {
+                    si++;
+                }
+                if (target.remaining <= 0) {
+                    di++;
+                }
+            }
+        }
+        return batches(moves, unresolved);
+    }
+
+    private static Plan batches(List<Move> moves, Map<ItemStack, Long> unresolved) {
+        List<Batch> batches = new ArrayList<>();
+        for (Move move : moves) {
+            batches.add(new Batch(move.source, move.target, move.gas, move.amount));
+        }
+        List<GasContent> unresolvedContent = new ArrayList<>();
+        for (Map.Entry<ItemStack, Long> entry : unresolved.entrySet()) {
+            unresolvedContent.add(new GasContent(entry.getKey(), entry.getValue()));
+        }
+        return new Plan(List.copyOf(batches), List.copyOf(unresolvedContent));
+    }
+
+    private static ItemStack findKey(Map<ItemStack, Long> map, ItemStack key) {
+        for (ItemStack existing : map.keySet()) {
+            if (sameGas(existing, key)) {
+                return existing;
+            }
+        }
+        return null;
+    }
+
+    private static boolean sameGas(ItemStack a, ItemStack b) {
+        return !a.isEmpty() && !b.isEmpty() && ItemStack.isSameItemSameComponents(a, b);
+    }
+
+    private static void merge(Map<ItemStack, Long> map, ItemStack key, long amount) {
+        ItemStack found = findKey(map, key);
+        if (found == null) {
+            map.put(key.copyWithCount(1), amount);
+        } else {
+            map.put(found, map.get(found) + amount);
+        }
+    }
+
+    public static final class Tank {
+        private final long capacity;
+        private final ItemStack gas;
+        private final long amount;
+        private long desired;
+
+        public Tank(long capacity, ItemStack gas, long amount) {
+            this.capacity = Math.max(0, capacity);
+            this.gas = gas == null ? ItemStack.EMPTY : gas.copyWithCount(1);
+            this.amount = Math.max(0, Math.min(amount, capacity));
+            this.desired = this.amount;
+        }
+
+        public long free() {
+            return Math.max(0, capacity - amount);
+        }
+
+        public boolean isEmpty() {
+            return gas.isEmpty() || amount <= 0;
+        }
+
+        public boolean matches(ItemStack key) {
+            return sameGas(gas, key);
+        }
+    }
+
+    public record Station(String address, boolean air, List<Tank> tanks,
+                          Predicate<ItemStack> accepts) {
+        public Station {
+            tanks = List.copyOf(tanks);
+            accepts = accepts == null ? key -> true : accepts;
+        }
+
+        public Station(String address, boolean air, List<Tank> tanks) {
+            this(address, air, tanks, key -> true);
+        }
+
+        public boolean accepts(ItemStack key) {
+            return accepts.test(key);
+        }
+
+        private long amount(ItemStack key) {
+            long total = 0;
+            for (Tank tank : tanks) {
+                if (tank.matches(key)) {
+                    total += tank.amount;
+                }
+            }
+            return total;
+        }
+    }
+
+    private static final class Surplus {
+        private final Station station;
+        private long remaining;
+
+        private Surplus(Station station, long remaining) {
+            this.station = station;
+            this.remaining = remaining;
+        }
+    }
+
+    private static final class Demand {
+        private final Station station;
+        private long remaining;
+
+        private Demand(Station station, long remaining) {
+            this.station = station;
+            this.remaining = remaining;
+        }
+    }
+
+    private record Move(String source, String target, ItemStack gas, long amount) {
+    }
+
+    public record Batch(String sourceAddress, String targetAddress,
+                        ItemStack gas, long amount) {
+        public Batch {
+            gas = gas.copyWithCount(1);
+            amount = Math.max(1, amount);
+        }
+    }
+
+    public record Plan(List<Batch> batches, List<GasContent> unresolved) {
+        public static final Plan EMPTY = new Plan(List.of(), List.of());
+
+        public Plan {
+            batches = List.copyOf(batches);
+            unresolved = List.copyOf(unresolved);
+        }
+
+        public boolean isEmpty() {
+            return batches.isEmpty();
+        }
+    }
+}

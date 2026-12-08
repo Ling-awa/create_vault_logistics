@@ -21,18 +21,22 @@ import net.neoforged.neoforge.fluids.FluidStack;
 public final class WarehouseSnapshot {
 
     public static final WarehouseSnapshot EMPTY = new WarehouseSnapshot(
-        Map.of(), Map.of(), 0, 0, false);
+        Map.of(), Map.of(), Map.of(), 0, 0, false);
 
     private final Map<StockKey, Long> items;
     private final Map<FluidKey, Long> fluids;
+    /** Gas entries use CCB's virtual gas ItemStack as the key so core code needs no CCB types. */
+    private final Map<ItemStack, Long> gases;
     private final long version;
     private final long auditedAt;
     private final boolean present;
 
     private WarehouseSnapshot(Map<StockKey, Long> items, Map<FluidKey, Long> fluids,
+                              Map<ItemStack, Long> gases,
                               long version, long auditedAt, boolean present) {
         this.items = Collections.unmodifiableMap(new LinkedHashMap<>(items));
         this.fluids = Collections.unmodifiableMap(new LinkedHashMap<>(fluids));
+        this.gases = Collections.unmodifiableMap(new LinkedHashMap<>(gases));
         this.version = version;
         this.auditedAt = auditedAt;
         this.present = present;
@@ -48,6 +52,10 @@ public final class WarehouseSnapshot {
 
     public Map<FluidKey, Long> fluids() {
         return fluids;
+    }
+
+    public Map<ItemStack, Long> gases() {
+        return gases;
     }
 
     public long version() {
@@ -70,6 +78,10 @@ public final class WarehouseSnapshot {
         return fluids.size();
     }
 
+    public int gasTypes() {
+        return gases.size();
+    }
+
     public long totalItems() {
         long total = 0;
         for (long amount : items.values()) {
@@ -81,6 +93,14 @@ public final class WarehouseSnapshot {
     public long totalFluidAmount() {
         long total = 0;
         for (long amount : fluids.values()) {
+            total += amount;
+        }
+        return total;
+    }
+
+    public long totalGasAmount() {
+        long total = 0;
+        for (long amount : gases.values()) {
             total += amount;
         }
         return total;
@@ -110,20 +130,49 @@ public final class WarehouseSnapshot {
         return 0;
     }
 
+    public long gasAmount(ItemStack virtualGas) {
+        if (virtualGas.isEmpty()) {
+            return 0;
+        }
+        for (Map.Entry<ItemStack, Long> entry : gases.entrySet()) {
+            if (ItemStack.isSameItemSameComponents(entry.getKey(), virtualGas)) {
+                return entry.getValue();
+            }
+        }
+        return 0;
+    }
+
     /** 内容或存在状态是否相同；不比较审计时间。 */
     public boolean sameContents(WarehouseSnapshot other) {
         return other != null && present == other.present
-            && items.equals(other.items) && fluids.equals(other.fluids);
+            && items.equals(other.items) && fluids.equals(other.fluids)
+            && sameGasContents(other.gases);
+    }
+
+    private boolean sameGasContents(Map<ItemStack, Long> other) {
+        if (gases.size() != other.size()) {
+            return false;
+        }
+        for (Map.Entry<ItemStack, Long> entry : gases.entrySet()) {
+            long amount = other.entrySet().stream()
+                .filter(candidate -> ItemStack.isSameItemSameComponents(
+                    candidate.getKey(), entry.getKey()))
+                .mapToLong(Map.Entry::getValue).findFirst().orElse(Long.MIN_VALUE);
+            if (amount != entry.getValue()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 内容没变，只刷新审计时间。 */
     public WarehouseSnapshot refreshed(long tick, boolean stillPresent) {
-        return new WarehouseSnapshot(items, fluids, version, tick, stillPresent);
+        return new WarehouseSnapshot(items, fluids, gases, version, tick, stillPresent);
     }
 
     /** 用新的版本号/审计时间包装当前内容（内容通常来自一次新的真实扫描）。 */
     public WarehouseSnapshot withVersion(long newVersion, long tick, boolean stillPresent) {
-        return new WarehouseSnapshot(items, fluids, newVersion, tick, stillPresent);
+        return new WarehouseSnapshot(items, fluids, gases, newVersion, tick, stillPresent);
     }
 
     public CompoundTag save(HolderLookup.Provider registries) {
@@ -155,6 +204,18 @@ public final class WarehouseSnapshot {
             fluidList.add(fluidTag);
         }
         tag.put("Fluids", fluidList);
+
+        ListTag gasList = new ListTag();
+        for (Map.Entry<ItemStack, Long> entry : gases.entrySet()) {
+            if (entry.getValue() <= 0) {
+                continue;
+            }
+            CompoundTag gasTag = new CompoundTag();
+            gasTag.put("Stack", entry.getKey().saveOptional(registries));
+            gasTag.putLong("Count", entry.getValue());
+            gasList.add(gasTag);
+        }
+        tag.put("Gases", gasList);
         return tag;
     }
 
@@ -178,6 +239,15 @@ public final class WarehouseSnapshot {
                 builder.add(stack, count);
             }
         }
+        ListTag gases = tag.getList("Gases", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        for (int i = 0; i < gases.size(); i++) {
+            CompoundTag entry = gases.getCompound(i);
+            ItemStack stack = ItemStack.parseOptional(registries, entry.getCompound("Stack"));
+            long count = entry.getLong("Count");
+            if (!stack.isEmpty() && count > 0) {
+                builder.addGas(stack, count);
+            }
+        }
         return builder.build(
             tag.getLong("AuditedAt"),
             tag.getLong("Version"),
@@ -188,6 +258,7 @@ public final class WarehouseSnapshot {
 
         private final Map<StockKey, Long> items = new LinkedHashMap<>();
         private final Map<FluidKey, Long> fluids = new LinkedHashMap<>();
+        private final Map<ItemStack, Long> gases = new LinkedHashMap<>();
 
         private Builder() {
         }
@@ -224,12 +295,27 @@ public final class WarehouseSnapshot {
             return this;
         }
 
+        public Builder addGas(ItemStack virtualGas, long amount) {
+            if (virtualGas.isEmpty() || amount <= 0) {
+                return this;
+            }
+            ItemStack key = virtualGas.copyWithCount(1);
+            for (Map.Entry<ItemStack, Long> entry : gases.entrySet()) {
+                if (ItemStack.isSameItemSameComponents(entry.getKey(), key)) {
+                    entry.setValue(entry.getValue() + amount);
+                    return this;
+                }
+            }
+            gases.put(key, amount);
+            return this;
+        }
+
         public boolean isEmpty() {
-            return items.isEmpty() && fluids.isEmpty();
+            return items.isEmpty() && fluids.isEmpty() && gases.isEmpty();
         }
 
         public WarehouseSnapshot build(long auditedAt, long version, boolean present) {
-            return new WarehouseSnapshot(items, fluids, version, auditedAt, present);
+            return new WarehouseSnapshot(items, fluids, gases, version, auditedAt, present);
         }
     }
 }

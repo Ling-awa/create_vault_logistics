@@ -6,13 +6,21 @@ import java.util.List;
 import io.github.Ling.create_vault_logistics.vault.VaultFunction;
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
 import io.github.Ling.create_vault_logistics.vault.VaultVariants;
+import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.storage.VaultStorage;
+import io.github.Ling.create_vault_logistics.vault.warehouse.GasContent;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.server.level.ServerLevel;
 import net.neoforged.neoforge.items.IItemHandler;
+
+import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork;
+import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointAddressSettings;
+import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseGasPlanner;
 
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 
@@ -20,8 +28,11 @@ import net.ty.createcraftedbeginning.api.gas.GasAction;
 import net.ty.createcraftedbeginning.api.gas.GasCapabilities;
 import net.ty.createcraftedbeginning.api.gas.GasStack;
 import net.ty.createcraftedbeginning.api.gas.handler.GasHandler;
+import net.ty.createcraftedbeginning.api.gas.handler.GasStorageHandler;
 import net.ty.createcraftedbeginning.content.airtights.balloon.BalloonFactory;
 import net.ty.createcraftedbeginning.content.airtights.balloon.BalloonItem;
+import net.ty.createcraftedbeginning.content.airtights.gasfilter.GasFilters;
+import net.ty.createcraftedbeginning.content.airtights.gasfilter.VirtualGasItems;
 
 /** CCB-only bridge. This class is never loaded when createcraftedbeginning is absent. */
 public final class CCBGasCompat {
@@ -83,6 +94,106 @@ public final class CCBGasCompat {
         return result;
     }
 
+    /** Core-safe view: virtual gas item + amount, for ledger/UI/stock ticker. */
+    public static List<GasContent> gasVirtualContents(WarehouseStationBlockEntity station) {
+        List<GasContent> result = new ArrayList<>();
+        for (GasStack gas : gasContents(station)) {
+            ItemStack virtual = VirtualGasItems.createVirtualItem(gas.copyWithAmount(1));
+            if (!virtual.isEmpty()) {
+                result.add(new GasContent(virtual, gas.getAmount()));
+            }
+        }
+        return result;
+    }
+
+    /** Build the pure planner's per-block gas tank view for every addressed air vault. */
+    public static List<WarehouseGasPlanner.Station> snapshotGasStations(
+        ServerLevel level, InboundCheckpointBlockEntity checkpoint, String stagingAddress) {
+        List<WarehouseGasPlanner.Station> result = new ArrayList<>();
+        for (String address : checkpoint.addresses()) {
+            if (address.equals(stagingAddress)) {
+                continue;
+            }
+            WarehouseStationBlockEntity station =
+                InboundNetwork.station(level, checkpoint.frequency(), address);
+            if (station == null || station.isRemoved()) {
+                continue;
+            }
+            CheckpointAddressSettings settings = checkpoint.addressSettings(address);
+            if (!settings.enabled() || !(station.target() instanceof GasVaultBlockEntity vault)) {
+                continue;
+            }
+            List<WarehouseGasPlanner.Tank> tanks = new ArrayList<>();
+            for (VaultBlockEntity part : vault.parts()) {
+                if (!(part.storage() instanceof GasVaultStorage gasStorage)) {
+                    continue;
+                }
+                GasStorageHandler handler = gasStorage.gasHandler();
+                for (int tank = 0; tank < handler.getTanks(); tank++) {
+                    GasStack gas = handler.getGasInTank(tank);
+                    ItemStack virtual = gas.isEmpty() ? ItemStack.EMPTY
+                        : VirtualGasItems.createVirtualItem(gas.copyWithAmount(1));
+                    tanks.add(new WarehouseGasPlanner.Tank(
+                        handler.getTankMaxAmount(tank), virtual, gas.getAmount()));
+                }
+            }
+            if (!tanks.isEmpty()) {
+                result.add(new WarehouseGasPlanner.Station(
+                    address, true, tanks, settings::acceptsGas));
+            }
+        }
+        return result;
+    }
+
+    public static ItemStack createGasBalloon(WarehouseStationBlockEntity station,
+                                             ItemStack virtualGas, long amount,
+                                             String stagingAddress, String targetAddress) {
+        GasHandler handler = gasHandler(station);
+        if (handler == null || virtualGas.isEmpty() || amount <= 0) {
+            return ItemStack.EMPTY;
+        }
+        GasStack sample = VirtualGasItems.readGasSample(virtualGas);
+        if (sample.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        GasStack drained = handler.drain(sample.copyWithAmount(amount), GasAction.EXECUTE);
+        if (drained.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack balloon = BalloonFactory.create(drained, stagingAddress);
+        if (balloon.isEmpty()) {
+            handler.fill(drained, GasAction.EXECUTE);
+            return ItemStack.EMPTY;
+        }
+        if (targetAddress != null && !targetAddress.isBlank()) {
+            balloon.set(AllVaults.REBALANCE_TARGET.get(), targetAddress);
+        }
+        return balloon;
+    }
+
+    /** Selftest: prove the block's gas capability can accept a real registered gas. */
+    public static boolean selfTest(ServerLevel level, net.minecraft.core.BlockPos pos) {
+        if (!(level.getBlockEntity(pos) instanceof GasVaultBlockEntity gas)) {
+            return false;
+        }
+        GasHandler handler = gas.getGasHandlerForSide();
+        if (handler == null || handler.getTanks() <= 0) {
+            return false;
+        }
+        GasStack sample = null;
+        for (net.ty.createcraftedbeginning.api.gas.Gas candidate
+            : net.ty.createcraftedbeginning.api.gas.GasRegistries.GAS_REGISTRY) {
+            if (!candidate.isEmpty()) {
+                sample = new GasStack(candidate, 1000);
+                break;
+            }
+        }
+        if (sample == null) {
+            return true; // registry has no gases in this environment; capability still exists
+        }
+        return handler.fill(sample, GasAction.EXECUTE) > 0;
+    }
+
     public static long fill(WarehouseStationBlockEntity station, GasStack gas) {
         GasHandler handler = gasHandler(station);
         return handler == null ? 0 : handler.fill(gas.copy(), GasAction.EXECUTE);
@@ -99,6 +210,27 @@ public final class CCBGasCompat {
 
     public static GasStack gasOf(ItemStack balloon) {
         return isGasBalloon(balloon) ? BalloonItem.getGas(balloon) : GasStack.EMPTY;
+    }
+
+    public static ItemStack gasVirtual(ItemStack balloon) {
+        GasStack gas = gasOf(balloon);
+        return gas.isEmpty() ? ItemStack.EMPTY
+            : VirtualGasItems.createVirtualItem(gas.copyWithAmount(1));
+    }
+
+    public static boolean isGasFilter(ItemStack stack) {
+        return GasFilters.isFilter(stack);
+    }
+
+    public static boolean gasFilterMatches(ItemStack filter, ItemStack virtualGas) {
+        if (filter.isEmpty()) {
+            return true;
+        }
+        if (!GasFilters.isFilter(filter) || virtualGas.isEmpty()) {
+            return false;
+        }
+        GasStack gas = VirtualGasItems.readGasSample(virtualGas);
+        return !gas.isEmpty() && GasFilters.matches(filter, gas);
     }
 
     public static ItemStack createBalloon(GasStack gas, String address, String targetHint) {

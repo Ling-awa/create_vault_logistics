@@ -9,6 +9,7 @@ import com.simibubi.create.content.logistics.filter.FilterItem;
 import com.simibubi.create.foundation.gui.menu.MenuBase;
 
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
+import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -124,7 +125,8 @@ public class InboundCheckpointMenu extends MenuBase<InboundCheckpointBlockEntity
 
         @Override
         public boolean mayPlace(@NotNull ItemStack stack) {
-            return stack.isEmpty() || stack.getItem() instanceof FilterItem;
+            return stack.isEmpty() || stack.getItem() instanceof FilterItem
+                || GasCompatLoader.isGasFilterItem(stack);
         }
 
         @Override

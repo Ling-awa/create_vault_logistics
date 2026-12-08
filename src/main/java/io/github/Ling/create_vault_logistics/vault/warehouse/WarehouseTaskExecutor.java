@@ -17,6 +17,7 @@ import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseBinding;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseBindingStatus;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
+import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -51,6 +52,7 @@ public final class WarehouseTaskExecutor {
 
     private static final Map<UUID, WarehouseRebalancePlanner.Plan> PLANS = new HashMap<>();
     private static final Map<UUID, WarehouseFluidPlanner.Plan> FLUID_PLANS = new HashMap<>();
+    private static final Map<UUID, WarehouseGasPlanner.Plan> GAS_PLANS = new HashMap<>();
     private static final Map<UUID, Long> LAST_SEND = new HashMap<>();
     /** Tasks that sent a cycle and wait for those packages to reach staging before sending more. */
     private static final Map<UUID, Long> WAITING_FOR_STAGING = new HashMap<>();
@@ -73,6 +75,7 @@ public final class WarehouseTaskExecutor {
         }
         PLANS.keySet().retainAll(live);
         FLUID_PLANS.keySet().retainAll(live);
+        GAS_PLANS.keySet().retainAll(live);
         LAST_SEND.keySet().retainAll(live);
         WAITING_FOR_STAGING.keySet().retainAll(live);
         FLUID_REPLAN.retainAll(live);
@@ -158,12 +161,27 @@ public final class WarehouseTaskExecutor {
             }
         }
 
-        if (plan.isEmpty() && fluidPlan.isEmpty()) {
-            if (!plan.unresolved().isEmpty() || !fluidPlan.unresolved().isEmpty()) {
+        WarehouseGasPlanner.Plan gasPlan = GAS_PLANS.get(task.id());
+        if (gasPlan == null) {
+            gasPlan = WarehouseGasPlanner.plan(GasCompatLoader.snapshotGasStations(
+                level, checkpoint, task.stagingAddress()));
+            GAS_PLANS.put(task.id(), gasPlan);
+            for (WarehouseGasPlanner.Batch batch : gasPlan.batches()) {
+                CreateVaultLogistics.LOGGER.info(
+                    "[tasks] {} gas plan {} -> {}: {} x{}",
+                    task.id(), batch.sourceAddress(), batch.targetAddress(),
+                    batch.gas().getHoverName().getString(), batch.amount());
+            }
+        }
+
+        if (plan.isEmpty() && fluidPlan.isEmpty() && gasPlan.isEmpty()) {
+            if (!plan.unresolved().isEmpty() || !fluidPlan.unresolved().isEmpty()
+                || !gasPlan.unresolved().isEmpty()) {
                 if (!wasPaused) {
                     CreateVaultLogistics.LOGGER.warn(
-                        "[tasks] {} blocked: {} item type(s), {} fluid type(s) have no legal destination",
-                        task.id(), plan.unresolved().size(), fluidPlan.unresolved().size());
+                        "[tasks] {} blocked: {} item, {} fluid, {} gas type(s) have no legal destination",
+                        task.id(), plan.unresolved().size(), fluidPlan.unresolved().size(),
+                        gasPlan.unresolved().size());
                 }
                 data.updateState(task.id(), WarehouseTaskState.PAUSED);
                 return;
@@ -176,6 +194,7 @@ public final class WarehouseTaskExecutor {
             data.updateState(task.id(), WarehouseTaskState.COMPLETED);
             PLANS.remove(task.id());
             FLUID_PLANS.remove(task.id());
+            GAS_PLANS.remove(task.id());
             LAST_SEND.remove(task.id());
             WAITING_FOR_STAGING.remove(task.id());
             CreateVaultLogistics.LOGGER.info("[tasks] {} completed at {}", task.id(), task.checkpointPos());
@@ -184,6 +203,7 @@ public final class WarehouseTaskExecutor {
 
         List<WarehouseRebalancePlanner.Batch> remaining = new ArrayList<>(plan.batches());
         List<WarehouseFluidPlanner.FluidBatch> remainingFluids = new ArrayList<>(fluidPlan.batches());
+        List<WarehouseGasPlanner.Batch> remainingGases = new ArrayList<>(gasPlan.batches());
         int sent = 0;
         int budget = Math.min(MAX_PACKAGES_PER_CYCLE, task.maxInFlight());
         for (WarehouseRebalancePlanner.Batch batch : plan.batches()) {
@@ -208,6 +228,17 @@ public final class WarehouseTaskExecutor {
             budget--;
             sent++;
         }
+        for (WarehouseGasPlanner.Batch batch : gasPlan.batches()) {
+            if (budget <= 0) {
+                break;
+            }
+            if (!sendGasBatch(level, checkpoint, task, batch)) {
+                continue;
+            }
+            remainingGases.remove(batch);
+            budget--;
+            sent++;
+        }
         PLANS.put(task.id(), new WarehouseRebalancePlanner.Plan(remaining, plan.unresolved()));
         if (FLUID_REPLAN.remove(task.id())) {
             FLUID_PLANS.remove(task.id());
@@ -215,13 +246,15 @@ public final class WarehouseTaskExecutor {
             FLUID_PLANS.put(task.id(), new WarehouseFluidPlanner.Plan(
                 remainingFluids, fluidPlan.unresolved()));
         }
+        GAS_PLANS.put(task.id(), new WarehouseGasPlanner.Plan(
+            remainingGases, gasPlan.unresolved()));
         if (sent > 0) {
             data.updateState(task.id(), WarehouseTaskState.RUNNING);
             LAST_SEND.put(task.id(), level.getGameTime());
             WAITING_FOR_STAGING.put(task.id(), level.getGameTime());
             CreateVaultLogistics.LOGGER.info(
-                "[tasks] {} sent {} package(s), {} item + {} fluid remaining",
-                task.id(), sent, remaining.size(), remainingFluids.size());
+                "[tasks] {} sent {} package(s), {} item + {} fluid + {} gas remaining",
+                task.id(), sent, remaining.size(), remainingFluids.size(), remainingGases.size());
         }
     }
 
@@ -316,6 +349,40 @@ public final class WarehouseTaskExecutor {
         PackageItem.addAddress(box, task.stagingAddress());
         box.set(AllVaults.REBALANCE_TARGET.get(), batch.targetAddress());
         packager.queuedExitingPackages.add(new BigItemStack(box, 1));
+        packager.notifyUpdate();
+        return true;
+    }
+
+
+    private static boolean sendGasBatch(ServerLevel level, InboundCheckpointBlockEntity checkpoint,
+                                        WarehouseTask task, WarehouseGasPlanner.Batch batch) {
+        if (!GasCompatLoader.available()) {
+            return false;
+        }
+        WarehouseBinding binding = checkpoint.bindings().stream()
+            .filter(candidate -> candidate.address().equals(batch.sourceAddress()))
+            .filter(candidate -> candidate.status() == WarehouseBindingStatus.READY)
+            .findFirst().orElse(null);
+        if (binding == null) {
+            return false;
+        }
+        PackagerBlockEntity packager = binding.packagers().stream()
+            .filter(candidate -> candidate.queuedExitingPackages.size() < 16)
+            .findFirst().orElse(null);
+        if (packager == null) {
+            return false;
+        }
+        WarehouseStationBlockEntity station =
+            InboundNetwork.station(level, checkpoint.frequency(), batch.sourceAddress());
+        if (station == null) {
+            return false;
+        }
+        ItemStack balloon = GasCompatLoader.createGasBalloon(
+            station, batch.gas(), batch.amount(), task.stagingAddress(), batch.targetAddress());
+        if (balloon.isEmpty()) {
+            return false;
+        }
+        packager.queuedExitingPackages.add(new BigItemStack(balloon, 1));
         packager.notifyUpdate();
         return true;
     }

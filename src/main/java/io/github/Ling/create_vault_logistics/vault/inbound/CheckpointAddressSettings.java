@@ -2,6 +2,8 @@ package io.github.Ling.create_vault_logistics.vault.inbound;
 
 import com.simibubi.create.content.logistics.filter.FilterItemStack;
 
+import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
+
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
@@ -24,6 +26,20 @@ public record CheckpointAddressSettings(int priority, int maxWorkers, ItemStack 
         if (filter.isEmpty()) {
             return true;
         }
+        if (GasCompatLoader.isGasFilterItem(filter)) {
+            return false;
+        }
         return FilterItemStack.of(filter).test(level, stack, false);
+    }
+
+    /** Gas filter slot uses CCB's GasFilterItem; an item filter does not accept gases. */
+    public boolean acceptsGas(ItemStack virtualGas) {
+        if (!enabled) {
+            return false;
+        }
+        if (filter.isEmpty()) {
+            return true;
+        }
+        return GasCompatLoader.gasFilterMatches(filter, virtualGas);
     }
 }

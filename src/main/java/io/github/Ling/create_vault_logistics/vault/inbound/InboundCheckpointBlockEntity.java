@@ -315,11 +315,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     private WarehouseStationBlockEntity gasTargetFor(ItemStack balloon) {
+        ItemStack virtualGas = GasCompatLoader.gasVirtual(balloon);
         String hint = balloon.get(AllVaults.REBALANCE_TARGET.get());
         if (hint != null && !hint.isBlank()) {
             WarehouseStationBlockEntity hinted =
                 InboundNetwork.station(level, frequency, hint);
-            if (hinted != null && GasCompatLoader.isGasStation(hinted)) {
+            if (hinted != null && GasCompatLoader.isGasStation(hinted)
+                && addressSettings(hint).acceptsGas(virtualGas)) {
                 return hinted;
             }
         }
@@ -327,14 +329,16 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (!address.isBlank()) {
             WarehouseStationBlockEntity addressed =
                 InboundNetwork.station(level, frequency, address);
-            if (addressed != null && GasCompatLoader.isGasStation(addressed)) {
+            if (addressed != null && GasCompatLoader.isGasStation(addressed)
+                && addressSettings(address).acceptsGas(virtualGas)) {
                 return addressed;
             }
         }
         for (String candidate : addresses()) {
             WarehouseStationBlockEntity station =
                 InboundNetwork.station(level, frequency, candidate);
-            if (station != null && GasCompatLoader.isGasStation(station)) {
+            if (station != null && GasCompatLoader.isGasStation(station)
+                && addressSettings(candidate).acceptsGas(virtualGas)) {
                 return station;
             }
         }
@@ -1159,6 +1163,14 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     display = WarehouseRef.markUnsellable(display);
                 }
                 summary.add(display, fluid.getAmount());
+            }
+            for (io.github.Ling.create_vault_logistics.vault.warehouse.GasContent gas
+                : GasCompatLoader.gasVirtualContents(station)) {
+                ItemStack display = WarehouseRef.mark(gas.stack(), binding.address());
+                if (!sellable) {
+                    display = WarehouseRef.markUnsellable(display);
+                }
+                summary.add(display, (int) Math.min(Integer.MAX_VALUE, gas.amount()));
             }
         }
         summary.contributingLinks = links;

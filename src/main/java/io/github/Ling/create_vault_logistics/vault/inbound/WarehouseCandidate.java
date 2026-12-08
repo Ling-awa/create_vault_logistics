@@ -6,6 +6,7 @@ import java.util.List;
 import com.simibubi.create.content.logistics.filter.FilterItemStack;
 
 import io.github.Ling.create_vault_logistics.vault.capacity.CapacitySnapshot;
+import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -45,6 +46,9 @@ public record WarehouseCandidate(String address, int priority, int order, ItemSt
     public boolean accepts(Level level, ItemStack stack) {
         if (filter.isEmpty()) {
             return true;
+        }
+        if (GasCompatLoader.isGasFilterItem(filter)) {
+            return false;
         }
         return FilterItemStack.of(filter).test(level, stack, false);
     }

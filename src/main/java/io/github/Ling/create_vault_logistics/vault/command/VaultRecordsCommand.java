@@ -170,11 +170,11 @@ public final class VaultRecordsCommand {
             long age = Math.max(0, level.getGameTime() - snapshot.auditedAt());
             source.sendSuccess(() -> Component.literal(String.format(
                 "warehouse %s network=%s present=%s items=%d types=%d fluids=%d fluidTypes=%d "
-                    + "version=%d age=%dt%s",
+                    + "gases=%d gasTypes=%d version=%d age=%dt%s",
                 entry.key().address(), entry.key().shortNetwork(), snapshot.present(),
                 snapshot.totalItems(), snapshot.itemTypes(), snapshot.totalFluidAmount(),
-                snapshot.fluidTypes(), snapshot.version(), age,
-                entry.dirty() ? " DIRTY" : "")), false);
+                snapshot.fluidTypes(), snapshot.totalGasAmount(), snapshot.gasTypes(),
+                snapshot.version(), age, entry.dirty() ? " DIRTY" : "")), false);
 
             var items = new ArrayList<>(snapshot.items().entrySet());
             items.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
@@ -198,6 +198,17 @@ public final class VaultRecordsCommand {
                 source.sendSuccess(() -> Component.literal(String.format("  %s x%dmB",
                     fluid.getKey().prototype().getHoverName().getString(), fluid.getValue())), false);
             }
+            var gases = new ArrayList<>(snapshot.gases().entrySet());
+            gases.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+            int gasShown = 0;
+            for (var gas : gases) {
+                if (gasShown++ >= 10) {
+                    source.sendSuccess(() -> Component.literal("  ..."), false);
+                    break;
+                }
+                source.sendSuccess(() -> Component.literal(String.format("  %s x%d",
+                    gas.getKey().getHoverName().getString(), gas.getValue())), false);
+            }
             return 1;
         }
 
@@ -213,10 +224,11 @@ public final class VaultRecordsCommand {
             WarehouseSnapshot snapshot = entry.snapshot();
             long age = Math.max(0, level.getGameTime() - snapshot.auditedAt());
             source.sendSuccess(() -> Component.literal(String.format(
-                "%-24s net=%s items=%d types=%d fluids=%d/%d v=%d age=%dt%s",
+                "%-24s net=%s items=%d types=%d fluids=%d/%d gases=%d/%d v=%d age=%dt%s",
                 entry.key().address(), entry.key().shortNetwork(),
                 snapshot.totalItems(), snapshot.itemTypes(),
                 snapshot.totalFluidAmount(), snapshot.fluidTypes(),
+                snapshot.totalGasAmount(), snapshot.gasTypes(),
                 snapshot.version(), age, entry.dirty() ? " DIRTY" : "")), false);
         }
         int total = entries.size();

@@ -13,12 +13,14 @@ import com.simibubi.create.api.packager.unpacking.UnpackingHandler;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.VaultDrops;
+import io.github.Ling.create_vault_logistics.vault.VaultFunction;
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
 import io.github.Ling.create_vault_logistics.vault.VaultVariants;
 import io.github.Ling.create_vault_logistics.vault.block.VaultBlockItem;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultMultiblockPartitioner;
 import io.github.Ling.create_vault_logistics.vault.compat.VaultUnpackingHandler;
+import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import io.github.Ling.create_vault_logistics.vault.compat.mounted.VaultMountedStorages;
 import io.github.Ling.create_vault_logistics.vault.data.VaultDataStores;
 import io.github.Ling.create_vault_logistics.vault.data.VaultRecord;
@@ -603,6 +605,10 @@ public final class VaultSelfTest {
             };
             if (!kindBacked) {
                 return fail(variant.id() + " is not backed by the storage type of its function");
+            }
+            if (variant.function() == VaultFunction.AIR
+                && !GasCompatLoader.selfTest(level, pos)) {
+                return fail(variant.id() + " gas capability rejected a real gas");
             }
             if (be.getType() != AllVaults.blockEntityType(variant)) {
                 return fail(variant.id() + " uses the wrong block entity type");

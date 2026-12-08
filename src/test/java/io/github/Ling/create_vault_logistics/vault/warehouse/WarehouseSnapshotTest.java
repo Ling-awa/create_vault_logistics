@@ -76,6 +76,8 @@ class WarehouseSnapshotTest {
             .add(new ItemStack(Items.STONE, 5))
             .add(named(Items.DIAMOND_SWORD, "alpha"))
             .add(new FluidStack(Fluids.WATER, 1250))
+            .addGas(named(Items.PAPER, "gas_a"), 100)
+            .addGas(named(Items.PAPER, "gas_a"), 50)
             .build(12345, 9, true);
 
         CompoundTag tag = snapshot.save(REGISTRIES);
@@ -86,6 +88,9 @@ class WarehouseSnapshotTest {
         assertEquals(69, loaded.count(new ItemStack(Items.STONE)));
         assertEquals(1, loaded.fluidTypes());
         assertEquals(1250, loaded.totalFluidAmount());
+        assertEquals(1, loaded.gasTypes());
+        assertEquals(150, loaded.totalGasAmount());
+        assertEquals(150, loaded.gasAmount(named(Items.PAPER, "gas_a")));
         assertTrue(snapshot.sameContents(loaded));
     }
 

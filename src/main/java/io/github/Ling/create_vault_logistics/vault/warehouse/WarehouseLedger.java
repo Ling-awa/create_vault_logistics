@@ -95,6 +95,10 @@ public final class WarehouseLedger {
             for (FluidStack fluid : station.fluidContents()) {
                 builder.add(fluid);
             }
+            for (GasContent gas : io.github.Ling.create_vault_logistics.vault.compat.ccb
+                .GasCompatLoader.gasVirtualContents(station)) {
+                builder.addGas(gas.stack(), gas.amount());
+            }
         }
 
         long now = level.getGameTime();

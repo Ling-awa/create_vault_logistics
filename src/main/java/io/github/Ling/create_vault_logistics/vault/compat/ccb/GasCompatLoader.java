@@ -2,13 +2,19 @@ package io.github.Ling.create_vault_logistics.vault.compat.ccb;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.util.List;
 
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.storage.VaultStorage;
+import io.github.Ling.create_vault_logistics.vault.warehouse.GasContent;
+import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseGasPlanner;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -121,6 +127,111 @@ public final class GasCompatLoader {
             Method method = Class.forName(BRIDGE).getMethod("isGasStation",
                 io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity.class);
             return (boolean) method.invoke(null, station);
+        } catch (ReflectiveOperationException failure) {
+            return false;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static List<GasContent> gasVirtualContents(WarehouseStationBlockEntity station) {
+        if (!available()) {
+            return List.of();
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("gasVirtualContents",
+                WarehouseStationBlockEntity.class);
+            return (List<GasContent>) method.invoke(null, station);
+        } catch (ReflectiveOperationException failure) {
+            return List.of();
+        }
+    }
+
+    public static net.minecraft.world.item.ItemStack gasVirtual(
+        net.minecraft.world.item.ItemStack balloon) {
+        if (!available()) {
+            return net.minecraft.world.item.ItemStack.EMPTY;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("gasVirtual",
+                net.minecraft.world.item.ItemStack.class);
+            return (net.minecraft.world.item.ItemStack) method.invoke(null, balloon);
+        } catch (ReflectiveOperationException failure) {
+            return net.minecraft.world.item.ItemStack.EMPTY;
+        }
+    }
+
+    public static boolean isGasFilterItem(net.minecraft.world.item.ItemStack stack) {
+        if (!available()) {
+            return false;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("isGasFilter",
+                net.minecraft.world.item.ItemStack.class);
+            return (boolean) method.invoke(null, stack);
+        } catch (ReflectiveOperationException failure) {
+            return false;
+        }
+    }
+
+    public static boolean gasFilterMatches(net.minecraft.world.item.ItemStack filter,
+                                           net.minecraft.world.item.ItemStack virtualGas) {
+        if (!available()) {
+            return filter.isEmpty();
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("gasFilterMatches",
+                net.minecraft.world.item.ItemStack.class, net.minecraft.world.item.ItemStack.class);
+            return (boolean) method.invoke(null, filter, virtualGas);
+        } catch (ReflectiveOperationException failure) {
+            return filter.isEmpty();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static List<WarehouseGasPlanner.Station> snapshotGasStations(
+        ServerLevel level,
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity checkpoint,
+        String stagingAddress) {
+        if (!available()) {
+            return List.of();
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("snapshotGasStations",
+                ServerLevel.class,
+                io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity.class,
+                String.class);
+            return (List<WarehouseGasPlanner.Station>) method.invoke(
+                null, level, checkpoint, stagingAddress);
+        } catch (ReflectiveOperationException failure) {
+            return List.of();
+        }
+    }
+
+    public static ItemStack createGasBalloon(WarehouseStationBlockEntity station,
+                                             ItemStack virtualGas, long amount,
+                                             String stagingAddress, String targetAddress) {
+        if (!available()) {
+            return ItemStack.EMPTY;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("createGasBalloon",
+                WarehouseStationBlockEntity.class, ItemStack.class, long.class,
+                String.class, String.class);
+            return (ItemStack) method.invoke(null, station, virtualGas, amount,
+                stagingAddress, targetAddress);
+        } catch (ReflectiveOperationException failure) {
+            return ItemStack.EMPTY;
+        }
+    }
+
+    public static boolean selfTest(ServerLevel level, BlockPos pos) {
+        if (!available()) {
+            return true;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("selfTest",
+                ServerLevel.class, BlockPos.class);
+            return (boolean) method.invoke(null, level, pos);
         } catch (ReflectiveOperationException failure) {
             return false;
         }
