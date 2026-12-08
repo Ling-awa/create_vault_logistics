@@ -306,6 +306,42 @@ public final class CCBGasCompat {
         return pressureFirst == each && pressureSecond == each;
     }
 
+    /** 71k of B + 10k must spill into an empty third tank; gas packager uses FULL_ONLY. */
+    public static boolean selfTestSplit(ServerLevel level, BlockPos pos, long each) {
+        GasHandler handler = level.getCapability(GasCapabilities.BLOCK, pos, null);
+        if (handler == null || handler.getTanks() < 3) {
+            return false;
+        }
+        GasStack firstGas = null;
+        GasStack secondGas = null;
+        for (net.ty.createcraftedbeginning.api.gas.Gas candidate
+            : net.ty.createcraftedbeginning.api.gas.GasRegistries.GAS_REGISTRY) {
+            if (candidate.isEmpty()) {
+                continue;
+            }
+            if (firstGas == null) {
+                firstGas = new GasStack(candidate, 1);
+            } else if (secondGas == null) {
+                secondGas = new GasStack(candidate, 1);
+                break;
+            }
+        }
+        if (firstGas == null || secondGas == null) {
+            return true;
+        }
+        long a = handler.fill(firstGas.copyWithAmount(each), GasAction.EXECUTE);
+        long b = handler.fill(secondGas.copyWithAmount(71_000), GasAction.EXECUTE);
+        long split = net.ty.createcraftedbeginning.content.airtights.balloon
+            .BalloonGasTransferPlan.plan(handler, secondGas.copyWithAmount(each), 100_000L,
+                net.ty.createcraftedbeginning.content.airtights.balloon
+                    .BalloonGasTransferPlan.TransferPolicy.FULL_ONLY)
+            .execute().transferredAmount();
+        io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.info(
+            "[gas] split selftest at {}: tanks={}, a={}, b={}, split={}, each={}",
+            pos, handler.getTanks(), a, b, split, each);
+        return a == each && b == 71_000 && split == each;
+    }
+
     public static long fill(WarehouseStationBlockEntity station, GasStack gas) {
         GasHandler handler = gasHandler(station);
         return handler == null ? 0 : handler.fill(gas.copy(), GasAction.EXECUTE);

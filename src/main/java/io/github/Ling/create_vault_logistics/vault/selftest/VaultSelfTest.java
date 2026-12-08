@@ -260,6 +260,9 @@ public final class VaultSelfTest {
         if (!checkGasMultiblockFill(level, pos)) {
             return false;
         }
+        if (!checkGasSplitFill(level, pos)) {
+            return false;
+        }
 
         // ---- 9. 坚固板：计件额度（P2）
         if (!checkSturdy(level, pos)) {
@@ -852,6 +855,28 @@ public final class VaultSelfTest {
         }
         if (!ok) {
             return fail("1x1x2 air vault rejected the second 10k GU fill");
+        }
+        return true;
+    }
+
+    private static boolean checkGasSplitFill(ServerLevel level, BlockPos origin) {
+        if (!VaultVariants.airEnabled()) {
+            return true;
+        }
+        VaultVariant air = VaultVariants.byId("iron_air_vault").orElseThrow();
+        BlockPos pos = findAir(level, origin.offset(16, 8, -60));
+        clearRegion(level, pos.offset(-2, -2, -2), pos.offset(2, 5, 2));
+        level.setBlockAndUpdate(pos, AllVaults.block(air).defaultBlockState());
+        level.setBlockAndUpdate(pos.above(), AllVaults.block(air).defaultBlockState());
+        level.setBlockAndUpdate(pos.above(2), AllVaults.block(air).defaultBlockState());
+        boolean ok;
+        try {
+            ok = GasCompatLoader.selfTestSplit(level, pos, 10_000);
+        } finally {
+            clearRegion(level, pos.offset(-2, -2, -2), pos.offset(2, 5, 2));
+        }
+        if (!ok) {
+            return fail("1x1x3 air vault rejected the 71k+10k split fill");
         }
         return true;
     }

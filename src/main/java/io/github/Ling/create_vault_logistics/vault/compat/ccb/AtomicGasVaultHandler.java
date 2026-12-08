@@ -23,6 +23,30 @@ final class AtomicGasVaultHandler extends CombinedGasStorageHandler {
         super(handlers);
     }
 
+    /**
+     * Fill all eligible tanks, not just the first matching one. The parent
+     * CombinedGasStorageHandler returns after the first tank that already contained
+     * this gas, which cannot represent a 71k + 10k fill spilling into an empty tank.
+     */
+    @Override
+    public long fill(GasStack resource, GasAction action) {
+        if (resource == null || resource.isEmpty()) {
+            return 0;
+        }
+        long remaining = resource.getAmount();
+        long filled = 0;
+        for (GasStorageHandler handler : gasHandlers) {
+            if (remaining <= 0) {
+                break;
+            }
+            long got = handler.fill(resource.copyWithAmount(remaining), action);
+            got = Math.max(0, Math.min(got, remaining));
+            filled += got;
+            remaining -= got;
+        }
+        return filled;
+    }
+
     @Override
     public AtomicFillResult tryFillAtomicallyFromPressure(List<GasStack> gases,
                                                            long pressurePa,
