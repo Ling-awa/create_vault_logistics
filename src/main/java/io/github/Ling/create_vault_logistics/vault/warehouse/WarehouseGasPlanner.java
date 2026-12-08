@@ -63,16 +63,6 @@ public final class WarehouseGasPlanner {
                 if (!station.air || !station.accepts(key)) {
                     continue;
                 }
-                boolean stationHasOtherGas = false;
-                for (Tank tank : station.tanks) {
-                    if (!tank.isEmpty() && !tank.matches(key)) {
-                        stationHasOtherGas = true;
-                        break;
-                    }
-                }
-                if (stationHasOtherGas) {
-                    continue;
-                }
                 for (Tank tank : station.tanks) {
                     if (tank.matches(key)
                         || (strong && tank.isEmpty() && !assigned.containsKey(tank))) {

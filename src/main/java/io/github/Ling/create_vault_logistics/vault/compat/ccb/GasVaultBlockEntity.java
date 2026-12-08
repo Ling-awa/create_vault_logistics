@@ -49,7 +49,7 @@ public class GasVaultBlockEntity extends VaultBlockEntity implements GasInventor
         } else if (handlers.size() == 1) {
             gasCapability = handlers.get(0);
         } else {
-            CombinedGasStorageHandler combined = new VarietyGasVaultHandler(
+            CombinedGasStorageHandler combined = new AtomicGasVaultHandler(
                 handlers.toArray(GasStorageHandler[]::new));
             gasCapability = combined;
             if (level != null && !level.isClientSide) {
