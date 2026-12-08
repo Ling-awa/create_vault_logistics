@@ -271,27 +271,6 @@ public final class CCBGasCompat {
         return gas;
     }
 
-    /**
-     * Move a balloon's gas into a station's airtight vault. Returns false when the target
-     * cannot accept any of it; partial fills leave the remainder on the balloon for retry.
-     */
-    public static boolean fillStationFromBalloon(WarehouseStationBlockEntity station,
-                                                 ItemStack balloon) {
-        GasStack gas = gasOf(balloon);
-        GasHandler handler = gasHandler(station);
-        if (gas.isEmpty() || handler == null) {
-            return false;
-        }
-        long accepted = handler.fill(gas.copy(), GasAction.EXECUTE);
-        if (accepted <= 0) {
-            return false;
-        }
-        long remaining = gas.getAmount() - accepted;
-        BalloonItem.setGas(balloon, remaining <= 0
-            ? GasStack.EMPTY : gas.copyWithAmount(remaining));
-        return true;
-    }
-
     /** Copy gas contents when an air vault is upgraded to another tier. */
     public static void copyGasContents(IItemHandler source, VaultStorage target,
                                        HolderLookup.Provider registries) {

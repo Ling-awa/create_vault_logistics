@@ -292,6 +292,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         int total = 0;
         int done = 0;
         int slot = 0;
+        long now = level.getGameTime();
+        List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
+        if (ports.isEmpty()) {
+            return false;
+        }
         while (slot < transit.getSlots()) {
             ItemStack box = transit.getStackInSlot(slot);
             if (!GasCompatLoader.isGasBalloon(box)) {
@@ -300,18 +305,27 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
             total++;
             WarehouseStationBlockEntity target = gasTargetFor(box);
-            if (target != null && GasCompatLoader.fillStationFromBalloon(target, box)
-                && !GasCompatLoader.isGasBalloon(box)) {
-                if (transit.extractItem(slot, 1, false).isEmpty()) {
-                    slot++;
-                } else {
-                    done++;
-                    CreateVaultLogistics.LOGGER.info(
-                        "[gas] checkpoint {} unpacked a balloon into {}", worldPosition,
-                        target.address());
-                }
-            } else {
+            if (target == null) {
                 slot++;
+                continue;
+            }
+            SendPortBlockEntity port = ports.stream()
+                .filter(candidate -> candidate.canAccept(target.address(), now))
+                .findFirst().orElse(null);
+            if (port == null || !port.enqueueGasPackage(target.address(), box.copy())) {
+                slot++;
+                continue;
+            }
+            // Enqueue first, then consume the staging balloon; if extraction fails,
+            // rollback the queued copy so a retry cannot duplicate the gas.
+            if (transit.extractItem(slot, 1, false).isEmpty()) {
+                port.rollbackEnqueued(1);
+                slot++;
+            } else {
+                done++;
+                CreateVaultLogistics.LOGGER.info(
+                    "[gas] checkpoint {} forwarded a balloon to {}", worldPosition,
+                    target.address());
             }
         }
         return total > 0 && done == total;
@@ -812,11 +826,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         boolean normalWork = hasNormalStagingWork();
         boolean rebalanceWork = hasRebalanceStagingWork();
         boolean normalOnly = normalWork && rebalanceWork;
-        boolean gasSent = dispatchGasPackages();
-        if (!gasSent && hasGasPackages()) {
-            // A gas balloon must never be consumed by the item/fluid path.
-            return false;
-        }
+        dispatchGasPackages();
+        // Gas balloons are forwarded as their own packages. If none can be routed this
+        // pass (no send port / no target), leave them in staging and let item/fluid work
+        // continue; extractTransit explicitly skips gas balloons.
         boolean fluidSent = dispatchFluidPackages(!normalOnly);
         if (!fluidSent && hasIncludedFluidPackages(!normalOnly)) {
             // Do not let the item path extract and discard fluid packages that could not
@@ -958,6 +971,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         while (slot < transit.getSlots()) {
             ItemStack stack = transit.getStackInSlot(slot);
             if (stack.isEmpty()) {
+                slot++;
+                continue;
+            }
+            if (GasCompatLoader.isGasBalloon(stack)) {
+                // Gas balloons are forwarded by dispatchGasPackages, never unpacked by
+                // the item path or discarded by extractTransit.
                 slot++;
                 continue;
             }

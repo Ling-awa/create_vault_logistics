@@ -109,6 +109,14 @@ public class SendPortBlockEntity extends PackagerBlockEntity {
         return true;
     }
 
+    /**
+     * Queue a pre-built gas balloon. The balloon is a Create PackageItem with a GasStack
+     * component; only its address is changed so it travels to the target gas unpackager.
+     */
+    public boolean enqueueGasPackage(String address, ItemStack balloon) {
+        return enqueueFluidPackage(address, balloon);
+    }
+
     @Override
     public void tick() {
         super.tick();

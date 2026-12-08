@@ -116,19 +116,17 @@ public final class GasCompatLoader {
         }
     }
 
-    public static boolean fillStationFromBalloon(
-        io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity station,
-        net.minecraft.world.item.ItemStack balloon) {
+    @SuppressWarnings("unchecked")
+    public static List<GasContent> gasVirtualContents(WarehouseStationBlockEntity station) {
         if (!available()) {
-            return false;
+            return List.of();
         }
         try {
-            Method method = Class.forName(BRIDGE).getMethod("fillStationFromBalloon",
-                io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity.class,
-                net.minecraft.world.item.ItemStack.class);
-            return (boolean) method.invoke(null, station, balloon);
+            Method method = Class.forName(BRIDGE).getMethod("gasVirtualContents",
+                WarehouseStationBlockEntity.class);
+            return (List<GasContent>) method.invoke(null, station);
         } catch (ReflectiveOperationException failure) {
-            return false;
+            return List.of();
         }
     }
 
@@ -143,20 +141,6 @@ public final class GasCompatLoader {
             return (boolean) method.invoke(null, station);
         } catch (ReflectiveOperationException failure) {
             return false;
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    public static List<GasContent> gasVirtualContents(WarehouseStationBlockEntity station) {
-        if (!available()) {
-            return List.of();
-        }
-        try {
-            Method method = Class.forName(BRIDGE).getMethod("gasVirtualContents",
-                WarehouseStationBlockEntity.class);
-            return (List<GasContent>) method.invoke(null, station);
-        } catch (ReflectiveOperationException failure) {
-            return List.of();
         }
     }
 
