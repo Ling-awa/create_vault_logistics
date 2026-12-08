@@ -164,7 +164,7 @@ public final class WarehouseTaskExecutor {
         WarehouseGasPlanner.Plan gasPlan = GAS_PLANS.get(task.id());
         if (gasPlan == null) {
             gasPlan = WarehouseGasPlanner.plan(GasCompatLoader.snapshotGasStations(
-                level, checkpoint, task.stagingAddress()));
+                level, checkpoint, task.stagingAddress()), task.mergeMode());
             GAS_PLANS.put(task.id(), gasPlan);
             for (WarehouseGasPlanner.Batch batch : gasPlan.batches()) {
                 CreateVaultLogistics.LOGGER.info(

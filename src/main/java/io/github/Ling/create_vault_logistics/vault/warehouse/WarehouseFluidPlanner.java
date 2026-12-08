@@ -40,14 +40,20 @@ public final class WarehouseFluidPlanner {
         if (!FluidPackageCompat.available()) {
             return Plan.EMPTY;
         }
-        return planWithStations(readStations(level, checkpoint, task.stagingAddress()));
+        return planWithStations(readStations(level, checkpoint, task.stagingAddress()),
+            task.mergeMode());
     }
 
     /** Pure tank-level allocation entry point; also used by unit tests. */
     static Plan planWithStations(List<Station> stations) {
+        return planWithStations(stations, WarehouseMergeMode.STRONG);
+    }
+
+    static Plan planWithStations(List<Station> stations, WarehouseMergeMode mergeMode) {
         if (stations.isEmpty()) {
             return Plan.EMPTY;
         }
+        boolean strong = mergeMode == WarehouseMergeMode.STRONG;
         Map<FluidKey, Long> totals = new LinkedHashMap<>();
         for (Station station : stations) {
             for (Tank tank : station.tanks) {
@@ -57,8 +63,9 @@ public final class WarehouseFluidPlanner {
             }
         }
 
-        // Assign whole tanks to fluids. Existing same-fluid tanks stay with their fluid;
-        // empty tanks are claimed by at most one fluid. This is what enforces the type cap.
+        // Weak merge only top-ups existing same-fluid tanks. Strong merge also claims
+        // empty tanks and sorts all eligible slots by capacity so it can free small
+        // slots for future fluid types.
         Map<Tank, FluidKey> assigned = new HashMap<>();
         Map<FluidKey, Long> unresolved = new LinkedHashMap<>();
         List<FluidKey> fluids = new ArrayList<>(totals.keySet());
@@ -67,50 +74,31 @@ public final class WarehouseFluidPlanner {
             .thenComparing(Object::toString));
 
         for (FluidKey key : fluids) {
-            long total = totals.getOrDefault(key, 0L);
-            long remaining = total;
-
-            // Existing same-fluid tanks stay with this fluid; they can also take top-ups.
-            List<Tank> same = new ArrayList<>();
-            List<Tank> empty = new ArrayList<>();
+            long remaining = totals.getOrDefault(key, 0L);
+            List<Tank> candidates = new ArrayList<>();
             for (Station station : stations) {
                 if (!station.copper) {
                     continue;
                 }
                 for (Tank tank : station.tanks) {
-                    if (tank.matches(key)) {
-                        assigned.put(tank, key);
-                        remaining -= tank.fluid.getAmount();
-                        same.add(tank);
-                    } else if (tank.fluid.isEmpty() && !assigned.containsKey(tank)) {
-                        empty.add(tank);
+                    if (tank.matches(key)
+                        || (strong && tank.fluid.isEmpty() && !assigned.containsKey(tank))) {
+                        candidates.add(tank);
                     }
                 }
             }
-            same.sort(Comparator
-                .comparingLong(Tank::free).reversed()
-                .thenComparingLong(tank -> tank.capacity));
-            empty.sort(Comparator
-                .comparingLong((Tank tank) -> tank.capacity).reversed());
-            for (Tank tank : same) {
+            candidates.sort(Comparator
+                .comparingLong((Tank tank) -> tank.capacity).reversed()
+                .thenComparingLong(tank -> tank.free()));
+            for (Tank tank : candidates) {
                 if (remaining <= 0) {
                     break;
                 }
-                long add = Math.min(remaining, tank.free());
-                if (add > 0) {
-                    tank.desiredAmount += add;
-                    remaining -= add;
-                }
-            }
-            for (Tank tank : empty) {
-                if (remaining <= 0) {
-                    break;
-                }
-                long add = Math.min(remaining, tank.capacity);
-                if (add > 0) {
-                    tank.desiredAmount = add;
+                long desired = Math.min(remaining, tank.capacity);
+                if (desired > 0) {
+                    tank.desiredAmount = desired;
                     assigned.put(tank, key);
-                    remaining -= add;
+                    remaining -= desired;
                 }
             }
             if (remaining > 0) {
@@ -118,27 +106,32 @@ public final class WarehouseFluidPlanner {
             }
         }
 
-        // For every station and fluid, compare current amount with desired final amount.
+        // For every tank and fluid, compare current amount with desired final amount.
         // Everything above desired is a source; everything below is demand.
         List<Move> moves = new ArrayList<>();
         for (FluidKey key : fluids) {
             List<Surplus> surplus = new ArrayList<>();
             List<Demand> demand = new ArrayList<>();
             for (Station station : stations) {
-                long current = station.amount(key);
-                long keep = 0;
-                if (station.copper) {
-                    for (Tank tank : station.tanks) {
-                        if (assigned.get(tank) == key) {
-                            keep += tank.desiredAmount;
-                        }
+                for (Tank tank : station.tanks) {
+                    if (!tank.matches(key)) {
+                        continue;
+                    }
+                    long desired = assigned.get(tank) == key ? tank.desiredAmount : 0;
+                    long delta = tank.fluid.getAmount() - desired;
+                    if (delta > 0) {
+                        surplus.add(new Surplus(station, delta));
+                    } else if (delta < 0) {
+                        demand.add(new Demand(station, -delta));
                     }
                 }
-                long delta = current - keep;
-                if (delta > 0) {
-                    surplus.add(new Surplus(station, delta));
-                } else if (delta < 0) {
-                    demand.add(new Demand(station, -delta));
+                for (Tank tank : station.tanks) {
+                    if (!tank.fluid.isEmpty() || assigned.get(tank) != key) {
+                        continue;
+                    }
+                    if (tank.desiredAmount > 0) {
+                        demand.add(new Demand(station, tank.desiredAmount));
+                    }
                 }
             }
             int si = 0;

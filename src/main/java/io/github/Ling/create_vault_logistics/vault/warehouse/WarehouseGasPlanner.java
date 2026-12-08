@@ -22,9 +22,14 @@ public final class WarehouseGasPlanner {
     }
 
     public static Plan plan(List<Station> stations) {
+        return plan(stations, WarehouseMergeMode.STRONG);
+    }
+
+    public static Plan plan(List<Station> stations, WarehouseMergeMode mergeMode) {
         if (stations.isEmpty()) {
             return Plan.EMPTY;
         }
+        boolean strong = mergeMode == WarehouseMergeMode.STRONG;
         Map<ItemStack, Long> totals = new LinkedHashMap<>();
         for (Station station : stations) {
             for (Tank tank : station.tanks) {
@@ -70,7 +75,7 @@ public final class WarehouseGasPlanner {
                 }
                 for (Tank tank : station.tanks) {
                     if (tank.matches(key)
-                        || (tank.isEmpty() && !assigned.containsKey(tank))) {
+                        || (strong && tank.isEmpty() && !assigned.containsKey(tank))) {
                         candidates.add(tank);
                     }
                 }

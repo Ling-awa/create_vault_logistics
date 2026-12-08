@@ -64,7 +64,28 @@ class WarehouseFluidPlannerTest {
         assertTrue(plan.unresolved().isEmpty());
     }
 
+    @Test
+    void strongMergeMovesTwoSmallTanksIntoOneLargerTank() {
+        WarehouseFluidPlanner.Station station = new WarehouseFluidPlanner.Station("A", true, List.of(
+            new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 20_000)),
+            new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 20_000)),
+            new WarehouseFluidPlanner.Tank(40_000, FluidStack.EMPTY)));
+        List<WarehouseFluidPlanner.Station> stations = List.of(station);
+
+        assertTrue(WarehouseFluidPlanner.planWithStations(
+            stations, WarehouseMergeMode.WEAK).batches().isEmpty());
+
+        WarehouseFluidPlanner.Plan strong = WarehouseFluidPlanner.planWithStations(
+            stations, WarehouseMergeMode.STRONG);
+        assertEquals(40_000, strong.batches().stream()
+            .mapToInt(batch -> batch.fluid().getAmount()).sum());
+    }
+
     private static FluidStack fluid(net.minecraft.world.level.material.Fluid fluid) {
         return new FluidStack(fluid, 1_000);
+    }
+
+    private static FluidStack fluid(net.minecraft.world.level.material.Fluid fluid, int amount) {
+        return new FluidStack(fluid, amount);
     }
 }

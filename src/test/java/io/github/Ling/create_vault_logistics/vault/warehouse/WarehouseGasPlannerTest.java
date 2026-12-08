@@ -58,6 +58,23 @@ class WarehouseGasPlannerTest {
     }
 
     @Test
+    void strongMergeMovesTwoSmallTanksIntoOneLargerTank() {
+        WarehouseGasPlanner.Station station = new WarehouseGasPlanner.Station("A", true,
+            List.of(
+                new WarehouseGasPlanner.Tank(20, new ItemStack(Items.STONE), 20),
+                new WarehouseGasPlanner.Tank(20, new ItemStack(Items.STONE), 20),
+                new WarehouseGasPlanner.Tank(40, ItemStack.EMPTY, 0)));
+        List<WarehouseGasPlanner.Station> stations = List.of(station);
+
+        assertTrue(WarehouseGasPlanner.plan(stations, WarehouseMergeMode.WEAK).batches().isEmpty());
+
+        WarehouseGasPlanner.Plan strong = WarehouseGasPlanner.plan(
+            stations, WarehouseMergeMode.STRONG);
+        assertEquals(40, strong.batches().stream().mapToLong(WarehouseGasPlanner.Batch::amount).sum());
+        assertFalse(strong.batches().isEmpty());
+    }
+
+    @Test
     void gasFilterRejectedTargetIsNotUsed() {
         WarehouseGasPlanner.Station source = new WarehouseGasPlanner.Station("D", false, List.of(
             new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 50)));
