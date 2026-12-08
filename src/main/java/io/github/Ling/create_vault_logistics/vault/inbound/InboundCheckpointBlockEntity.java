@@ -1566,12 +1566,33 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
     @Override
     public InventorySummary getRecentSummary() {
-        return buildSummary();
+        return refreshActiveLinks(buildSummary());
     }
 
     @Override
     public InventorySummary getAccurateSummary() {
-        return buildSummary();
+        return refreshActiveLinks(buildSummary());
+    }
+
+    /**
+     * Create's Stock Keeper screen checks {@code activeLinks} directly (not just
+     * {@code InventorySummary.contributingLinks}) to choose between
+     * "no packagers linked" and "no matching items". Our overridden summaries must
+     * update it, otherwise a checkpoint with monitored stock still says it has no
+     * linked packagers.
+     */
+    private InventorySummary refreshActiveLinks(InventorySummary summary) {
+        if (level == null || level.isClientSide) {
+            return summary;
+        }
+        int links = summary.contributingLinks;
+        if (activeLinks != links) {
+            activeLinks = links;
+            if (!isRemoved()) {
+                sendData();
+            }
+        }
+        return summary;
     }
 
     private InventorySummary buildSummary() {
@@ -1585,10 +1606,18 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     continue;
                 }
                 links++;
+                boolean hasGas = false;
                 for (io.github.Ling.create_vault_logistics.vault.warehouse.GasContent gas
                     : GasCompatLoader.gasVirtualContentsAt(level, binding.containerPos())) {
+                    hasGas = true;
                     ItemStack display = WarehouseRef.markUnsellable(gas.stack());
                     summary.add(display, (int) Math.min(Integer.MAX_VALUE, gas.amount()));
+                }
+                if (!hasGas) {
+                    // Keep the "monitored but empty" branch distinct from "no links":
+                    // Create's screen shows "no matching items" instead of "empty".
+                    summary.add(WarehouseRef.markUnsellable(
+                        new ItemStack(AllVaults.EMPTY_STATION_ITEM.get())), 1);
                 }
                 continue;
             }
