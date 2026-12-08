@@ -15,6 +15,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -234,6 +235,19 @@ public final class GasCompatLoader {
             return (boolean) method.invoke(null, level, pos);
         } catch (ReflectiveOperationException failure) {
             return false;
+        }
+    }
+
+    public static void applyAmbientPressure(VaultStorage storage, Level level, BlockPos pos) {
+        if (!available()) {
+            return;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("applyAmbientPressure",
+                VaultStorage.class, Level.class, BlockPos.class);
+            method.invoke(null, storage, level, pos);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Could not apply CCB ambient gas pressure", failure);
         }
     }
 }

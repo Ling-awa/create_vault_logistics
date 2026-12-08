@@ -12,9 +12,11 @@ import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.storage.VaultStorage;
 import io.github.Ling.create_vault_logistics.vault.warehouse.GasContent;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.items.IItemHandler;
 
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
@@ -31,6 +33,7 @@ import net.ty.createcraftedbeginning.api.gas.handler.GasHandler;
 import net.ty.createcraftedbeginning.api.gas.handler.GasStorageHandler;
 import net.ty.createcraftedbeginning.content.airtights.balloon.BalloonFactory;
 import net.ty.createcraftedbeginning.content.airtights.balloon.BalloonItem;
+import net.ty.createcraftedbeginning.content.airtights.balloon.BalloonPressureSemantics;
 import net.ty.createcraftedbeginning.content.airtights.gasfilter.GasFilters;
 import net.ty.createcraftedbeginning.content.airtights.gasfilter.VirtualGasItems;
 
@@ -42,6 +45,12 @@ public final class CCBGasCompat {
 
     public static VaultStorage createStorage(VaultVariant variant) {
         return new GasVaultStorage(variant.gasCapacityUnits());
+    }
+
+    public static void applyAmbientPressure(VaultStorage storage, Level level, BlockPos pos) {
+        if (storage instanceof GasVaultStorage gas && level != null && pos != null) {
+            gas.setAmbientPressure(BalloonPressureSemantics.ambientPressurePa(level, pos));
+        }
     }
 
     public static void registerCapabilities(RegisterCapabilitiesEvent event) {

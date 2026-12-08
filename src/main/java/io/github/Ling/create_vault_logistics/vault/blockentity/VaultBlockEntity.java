@@ -28,6 +28,7 @@ import io.github.Ling.create_vault_logistics.vault.data.VaultOwner;
 import io.github.Ling.create_vault_logistics.vault.data.VaultRecord;
 import io.github.Ling.create_vault_logistics.vault.data.VaultTemplateStores;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
+import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import io.github.Ling.create_vault_logistics.vault.storage.CombinedFluidVaultHandler;
 import io.github.Ling.create_vault_logistics.vault.storage.VaultStorage;
 import io.github.Ling.create_vault_logistics.vault.storage.VaultStorages;
@@ -207,6 +208,15 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
     public void ensureContents() {
         if (contentsReady || level == null || level.isClientSide) {
             return;
+        }
+        if (variant.kind() == io.github.Ling.create_vault_logistics.vault.data.VaultKind.GAS) {
+            boolean wasLoading = loading;
+            loading = true;
+            try {
+                GasCompatLoader.applyAmbientPressure(storage, level, worldPosition);
+            } finally {
+                loading = wasLoading;
+            }
         }
         VaultDataStore store = VaultDataStores.of(level);
         VaultOwner owner = owner();

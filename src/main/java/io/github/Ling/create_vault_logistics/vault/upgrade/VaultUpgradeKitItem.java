@@ -161,13 +161,13 @@ public class VaultUpgradeKitItem extends Item {
                 if (vanilla) {
                     ItemStackHandler old = ((ItemVaultBlockEntity) be).getInventoryOfBlock();
                     oldPayload = old.serializeNBT(registries);
-                    newPayload = copyTo(target, old, registries);
+                    newPayload = copyTo(target, old, registries, level, pos);
                 } else {
                     VaultBlockEntity vault = (VaultBlockEntity) be;
                     vault.ensureContents();
                     oldId = vault.getVaultId();
                     oldPayload = vault.storage().save(registries);
-                    newPayload = copyTo(target, vault.storage(), registries);
+                    newPayload = copyTo(target, vault.storage(), registries, level, pos);
                 }
 
                 VaultRecord record = store.createEmpty(target.kind(), target.tier(), target.slotsPerBlock(),
@@ -329,8 +329,10 @@ public class VaultUpgradeKitItem extends Item {
             .orElse(null);
     }
 
-    private static CompoundTag copyTo(VaultVariant target, IItemHandler source, net.minecraft.core.HolderLookup.Provider registries) {
-        VaultStorage next = VaultStorages.create(target);
+    private static CompoundTag copyTo(VaultVariant target, IItemHandler source,
+                                      net.minecraft.core.HolderLookup.Provider registries,
+                                      net.minecraft.server.level.ServerLevel level, BlockPos pos) {
+        VaultStorage next = VaultStorages.create(target, level, pos);
         if (target.kind() == VaultKind.COPPER && source instanceof VaultStorage old) {
             IFluidHandler handler = old.asFluidHandler();
             if (handler != null) {

@@ -1,5 +1,8 @@
 package io.github.Ling.create_vault_logistics.vault.storage;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
 import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 
@@ -22,5 +25,14 @@ public final class VaultStorages {
             case BRASS -> new BrassStorage(variant.slotsPerBlock());
             case AIR -> GasCompatLoader.createStorage(variant);
         };
+    }
+
+    /** Create a storage already configured for the dimension/position it will live in. */
+    public static VaultStorage create(VaultVariant variant, Level level, BlockPos pos) {
+        VaultStorage storage = create(variant);
+        if (variant.kind() == io.github.Ling.create_vault_logistics.vault.data.VaultKind.GAS) {
+            GasCompatLoader.applyAmbientPressure(storage, level, pos);
+        }
+        return storage;
     }
 }

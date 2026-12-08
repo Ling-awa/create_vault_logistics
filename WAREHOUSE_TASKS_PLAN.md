@@ -362,7 +362,7 @@ stagingAddress
 ### 7.7 气密保险库与气体物流（CCB 可选）
 
 - 气密保险库是 CCB 的可选兼容：没有 `createcraftedbeginning` 时四个气密变体不注册，基础模组正常启动。
-- 每个气密库方块一个气体槽，只能存一种气体；容量与铜库同倍率（20k/40k/60k/100k 气体单位/方块）。
+- 每个气密库方块一个气体槽，只能存一种气体；每方块名义体积 80k/160k/240k/400k L，实际 GU 容量 = 体积 × 维度环境气压 / 100,000（主世界 1 atm 时即 80k/160k/240k/400k GU，下界 ×1.6，末地 ×0.4）。
 - `GasHandler` / `GasInventoryIdentifierProvider` 已接入；气闸管、气闸打包机和气闸气球可识别该库。
 - 仓库账本把气体保存为 CCB 的 virtual gas ItemStack，核心代码不依赖 CCB 类型；`/vaultlogistics warehouse` 会显示气体总量和种类。
 - 检查站会把 staging 里的气闸气球按目标地址/气体过滤灌入对应气密库；部分装不下的气球留在 staging 重试。

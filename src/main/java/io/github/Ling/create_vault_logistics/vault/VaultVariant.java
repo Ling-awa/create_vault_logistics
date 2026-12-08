@@ -61,8 +61,9 @@ public record VaultVariant(VaultFunction function, VaultTier tier) {
     }
 
     /** 气密库每方块（= 每个气体槽）的容量，与铜库同倍率。 */
+    /** Nominal gas volume of one block in liters; actual GU capacity depends on ambient pressure. */
     public long gasCapacityUnits() {
-        return 20_000L * tier.multiplier();
+        return 80_000L * tier.multiplier();
     }
 
     /** 提示文案用的桶数（1 B = 1,000 mB）。 */

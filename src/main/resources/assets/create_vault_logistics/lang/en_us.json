@@ -93,7 +93,7 @@
   "create_vault_logistics.tooltip.copper": "Each vault block stores one fluid, up to _%s mB_. Good for _mixed fluid storage_.",
   "create_vault_logistics.tooltip.item": "Each vault block stores _%s stacks_ of items.",
   "create_vault_logistics.tooltip.sturdy": "Each vault block stores _%s arbitrary items_. Good for _many different unstackable items_.",
-  "create_vault_logistics.tooltip.air": "Each airtight vault block is one gas slot for a single gas type, capacity _%s_ gas units per block.",
+  "create_vault_logistics.tooltip.air": "Each airtight vault block is one gas slot for a single gas type; nominal volume _%s_ L per block. Capacity in GU depends on the dimension's ambient pressure.",
   "create_vault_logistics.tooltip.unsellable": "Cannot be packed out",
   "create_vault_logistics.tooltip.upgrade_kit": "Right-click a vault to _upgrade the vault_ while _keeping its contents_. Upgrades the _entire vault_ at once; each block consumes one kit, and insufficient kits cannot upgrade.",
   "create_vault_logistics.upgrade.done": "Upgraded %s vault blocks (used %s kits)",

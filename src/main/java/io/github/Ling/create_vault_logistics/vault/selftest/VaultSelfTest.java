@@ -250,6 +250,9 @@ public final class VaultSelfTest {
         if (!checkAllVariants(level, pos)) {
             return false;
         }
+        if (!checkGasDimensionCapacity(level, pos)) {
+            return false;
+        }
 
         // ---- 9. 坚固板：计件额度（P2）
         if (!checkSturdy(level, pos)) {
@@ -611,7 +614,7 @@ public final class VaultSelfTest {
                 return fail(variant.id() + " gas capability rejected a real gas");
             }
             if (variant.function() == VaultFunction.AIR
-                && be.storage().capacityUnits() != 20_000 * variant.tier().multiplier()) {
+                && be.storage().capacityUnits() != 80_000 * variant.tier().multiplier()) {
                 return fail(variant.id() + " gas capacity is "
                     + be.storage().capacityUnits());
             }
@@ -725,6 +728,56 @@ public final class VaultSelfTest {
 
         clearRegion(level, base.offset(-4, -2, -2),
             base.offset(VaultVariants.count() * 4 + 4, 4, 4));
+        return true;
+    }
+
+    /**
+     * 气密库容量必须跟随维度环境压力：主世界 1 atm、下界 1.6 atm、末地 0.4 atm。
+     * 这与 CCB 解包机“只填到环境压力”的语义一致。
+     */
+    private static boolean checkGasDimensionCapacity(ServerLevel overworld, BlockPos origin) {
+        if (!VaultVariants.airEnabled()) {
+            return true;
+        }
+        VaultVariant air = VaultVariants.byId("iron_air_vault").orElseThrow();
+        if (!checkGasCapacityAt(overworld, findAir(overworld, origin.offset(0, 8, -60)),
+            air, 80_000)) {
+            return false;
+        }
+        ServerLevel nether = overworld.getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+        if (nether == null) {
+            return fail("nether level is missing");
+        }
+        if (!checkGasCapacityAt(nether, findAir(nether, nether.getSharedSpawnPos()),
+            air, 128_000)) {
+            return false;
+        }
+        ServerLevel end = overworld.getServer().getLevel(net.minecraft.world.level.Level.END);
+        if (end == null) {
+            return fail("end level is missing");
+        }
+        if (!checkGasCapacityAt(end, findAir(end, end.getSharedSpawnPos()),
+            air, 32_000)) {
+            return false;
+        }
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] air vault capacity: overworld=80k nether=128k end=32k GU");
+        return true;
+    }
+
+    private static boolean checkGasCapacityAt(ServerLevel level, BlockPos pos,
+                                              VaultVariant air, long expected) {
+        clearRegion(level, pos.offset(-2, -2, -2), pos.offset(2, 2, 2));
+        level.setBlockAndUpdate(pos, AllVaults.block(air).defaultBlockState());
+        if (!(level.getBlockEntity(pos) instanceof VaultBlockEntity be)) {
+            return fail("no air vault block entity in " + level.dimension().location());
+        }
+        long actual = be.storage().capacityUnits();
+        clearRegion(level, pos.offset(-2, -2, -2), pos.offset(2, 2, 2));
+        if (actual != expected) {
+            return fail("air vault capacity in " + level.dimension().location()
+                + " is " + actual + ", expected " + expected);
+        }
         return true;
     }
 
