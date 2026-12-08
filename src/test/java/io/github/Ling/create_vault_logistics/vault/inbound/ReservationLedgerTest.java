@@ -44,4 +44,34 @@ class ReservationLedgerTest {
         assertEquals(100, ledger.adjust("B", CapacitySnapshots.sturdy(100))
             .insert(new ItemStack(Items.STONE, 100)));
     }
+
+    @Test
+    void arrivedItemsStopReducingCapacity() {
+        ReservationLedger ledger = new ReservationLedger();
+        ledger.reserve("A", List.of(new ItemStack(Items.STONE, 60)), 100, 50,
+            stack -> 100);
+
+        // Target still has the 100 stone it had before forwarding: all 60 are in flight.
+        assertEquals(40, ledger.adjust("A", List.of(new ItemStack(Items.STONE, 100)),
+            CapacitySnapshots.sturdy(100)).insert(new ItemStack(Items.STONE, 100)));
+        // Target now has 160: the package arrived, so the reservation stops subtracting.
+        assertEquals(100, ledger.adjust("A", List.of(new ItemStack(Items.STONE, 160)),
+            CapacitySnapshots.sturdy(100)).insert(new ItemStack(Items.STONE, 100)));
+    }
+
+    @Test
+    void severalPackagesShareOneBaselineAndReleaseTogether() {
+        ReservationLedger ledger = new ReservationLedger();
+        ledger.reserve("A", List.of(new ItemStack(Items.STONE, 60)), 100, 50,
+            stack -> 100);
+        ledger.reserve("A", List.of(new ItemStack(Items.STONE, 40)), 101, 50,
+            stack -> 100);
+
+        // 100 in flight on top of the existing 100; capacity is reduced by 100.
+        assertEquals(0, ledger.adjust("A", List.of(new ItemStack(Items.STONE, 100)),
+            CapacitySnapshots.sturdy(100)).insert(new ItemStack(Items.STONE, 100)));
+        // 160 means 60 arrived; only the remaining 40 still occupy capacity.
+        assertEquals(60, ledger.adjust("A", List.of(new ItemStack(Items.STONE, 160)),
+            CapacitySnapshots.sturdy(100)).insert(new ItemStack(Items.STONE, 100)));
+    }
 }

@@ -188,14 +188,31 @@ public final class GasCompatLoader {
     public static boolean canAccept(
         io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity station,
         ItemStack balloon) {
+        return canAccept(station, balloon, 0L);
+    }
+
+    public static boolean canAccept(
+        io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity station,
+        ItemStack balloon, long inFlight) {
         if (!available()) {
             return false;
         }
         try {
             Method method = Class.forName(BRIDGE).getMethod("canAccept",
                 io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity.class,
-                ItemStack.class);
-            return (boolean) method.invoke(null, station, balloon);
+                ItemStack.class, long.class);
+            return (boolean) method.invoke(null, station, balloon, inFlight);
+        } catch (NoSuchMethodException olderBridge) {
+            // Older CCB bridges only expose the two-argument check; fall back to it
+            // rather than disabling gas dispatch entirely.
+            try {
+                Method method = Class.forName(BRIDGE).getMethod("canAccept",
+                    io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity.class,
+                    ItemStack.class);
+                return (boolean) method.invoke(null, station, balloon);
+            } catch (ReflectiveOperationException failure) {
+                return false;
+            }
         } catch (ReflectiveOperationException failure) {
             return false;
         }
@@ -228,6 +245,19 @@ public final class GasCompatLoader {
             return (net.minecraft.world.item.ItemStack) method.invoke(null, balloon);
         } catch (ReflectiveOperationException failure) {
             return net.minecraft.world.item.ItemStack.EMPTY;
+        }
+    }
+
+    public static long gasAmount(net.minecraft.world.item.ItemStack balloon) {
+        if (!available()) {
+            return 0L;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("gasAmount",
+                net.minecraft.world.item.ItemStack.class);
+            return (long) method.invoke(null, balloon);
+        } catch (ReflectiveOperationException failure) {
+            return 0L;
         }
     }
 

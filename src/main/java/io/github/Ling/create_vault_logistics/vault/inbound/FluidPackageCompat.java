@@ -7,6 +7,7 @@ import com.yision.fluidlogistics.api.packager.PackageInspection;
 import com.yision.fluidlogistics.api.packager.PackageResource;
 import com.yision.fluidlogistics.api.packager.PackageResources;
 import com.yision.fluidlogistics.api.packager.ResourcePackagers;
+import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 import com.simibubi.create.content.logistics.packager.PackagingRequest;
 import com.yision.fluidlogistics.content.logistics.fluidPackage.FluidPackageResourceType;
@@ -126,5 +127,50 @@ public final class FluidPackageCompat {
 
     public static boolean isFluidPackage(ItemStack packageStack) {
         return !contents(packageStack).isEmpty();
+    }
+
+    /**
+     * True for any package carrying a Fluid Logistics resource, including a package that
+     * also carries ordinary items. The item path must never consume one of these: the
+     * ordinary contents would be repackaged while the fluid resource disappeared.
+     */
+    public static boolean hasResources(ItemStack packageStack) {
+        if (!available() || packageStack.isEmpty() || !PackageItem.isPackage(packageStack)) {
+            return false;
+        }
+        try {
+            return PackageResources.inspectPackage(packageStack).hasResources();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    /** A package that carries both fluid resources and ordinary item stacks. */
+    public static boolean isMixed(ItemStack packageStack) {
+        if (!available() || packageStack.isEmpty() || !PackageItem.isPackage(packageStack)) {
+            return false;
+        }
+        try {
+            return PackageResources.inspectPackage(packageStack).isMixed();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Split a mixed package into pure fluid packages and ordinary item packages, keeping
+     * the address/order metadata. Returns an empty list when it cannot be split safely.
+     */
+    public static List<ItemStack> splitMixed(ItemStack packageStack) {
+        if (!available() || packageStack.isEmpty() || packageStack.getCount() != 1
+            || !isMixed(packageStack)) {
+            return List.of();
+        }
+        try {
+            List<ItemStack> parts = PackageResources.splitPackage(packageStack);
+            return parts == null ? List.of() : List.copyOf(parts);
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
     }
 }

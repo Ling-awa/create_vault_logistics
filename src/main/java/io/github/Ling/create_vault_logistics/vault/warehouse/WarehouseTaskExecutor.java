@@ -56,6 +56,8 @@ public final class WarehouseTaskExecutor {
     private static final Map<UUID, Long> LAST_SEND = new HashMap<>();
     /** Tasks that sent a cycle and wait for those packages to reach staging before sending more. */
     private static final Map<UUID, Long> WAITING_FOR_STAGING = new HashMap<>();
+    /** First tick a task saw only rebalance staging work that would not drain. */
+    private static final Map<UUID, Long> STAGING_STUCK_SINCE = new HashMap<>();
     private static final Set<UUID> FLUID_REPLAN = new HashSet<>();
 
     private WarehouseTaskExecutor() {
@@ -78,6 +80,7 @@ public final class WarehouseTaskExecutor {
         GAS_PLANS.keySet().retainAll(live);
         LAST_SEND.keySet().retainAll(live);
         WAITING_FOR_STAGING.keySet().retainAll(live);
+        STAGING_STUCK_SINCE.keySet().retainAll(live);
         FLUID_REPLAN.retainAll(live);
         for (ServerLevel level : server.getAllLevels()) {
             WarehouseTaskSavedData data = WarehouseTaskSavedData.get(level);
@@ -110,8 +113,7 @@ public final class WarehouseTaskExecutor {
         Long waitingSince = WAITING_FOR_STAGING.get(task.id());
         if (waitingSince != null) {
             if (checkpoint.hasStagingWork()) {
-                checkpoint.dispatch(null);
-                WAITING_FOR_STAGING.remove(task.id());
+                drainStaging(level, checkpoint, data, task);
                 return;
             }
             if (level.getGameTime() - waitingSince < IN_FLIGHT_TIMEOUT_TICKS) {
@@ -123,9 +125,10 @@ public final class WarehouseTaskExecutor {
                 task.id(), IN_FLIGHT_TIMEOUT_TICKS);
         }
 
-        // Drain what has arrived before sending the next batch.
-        if (checkpoint.hasStagingWork()) {
-            checkpoint.dispatch(null);
+        // Drain what has arrived before sending the next batch. A package type that
+        // cannot be routed is retried; if it still cannot drain after the timeout the
+        // task pauses rather than sending more on top of an undeliverable staging.
+        if (!drainStaging(level, checkpoint, data, task)) {
             return;
         }
 
@@ -252,10 +255,51 @@ public final class WarehouseTaskExecutor {
             data.updateState(task.id(), WarehouseTaskState.RUNNING);
             LAST_SEND.put(task.id(), level.getGameTime());
             WAITING_FOR_STAGING.put(task.id(), level.getGameTime());
+            STAGING_STUCK_SINCE.remove(task.id());
             CreateVaultLogistics.LOGGER.info(
                 "[tasks] {} sent {} package(s), {} item + {} fluid + {} gas remaining",
                 task.id(), sent, remaining.size(), remainingFluids.size(), remainingGases.size());
         }
+    }
+
+    /**
+     * Try to empty staging before sending the next cycle.
+     *
+     * @return true when staging is empty and the task may continue planning/sending
+     */
+    private static boolean drainStaging(ServerLevel level,
+                                        InboundCheckpointBlockEntity checkpoint,
+                                        WarehouseTaskSavedData data,
+                                        WarehouseTask task) {
+        if (!checkpoint.hasStagingWork()) {
+            STAGING_STUCK_SINCE.remove(task.id());
+            WAITING_FOR_STAGING.remove(task.id());
+            return true;
+        }
+        checkpoint.dispatch(null);
+        if (!checkpoint.hasStagingWork()) {
+            STAGING_STUCK_SINCE.remove(task.id());
+            WAITING_FOR_STAGING.remove(task.id());
+            return true;
+        }
+        // Normal inbound has priority: while it occupies staging, the task must wait
+        // rather than pause itself. Progress in any type also resets the stuck timer.
+        if (checkpoint.hasNormalStagingWork() || checkpoint.lastDispatchSent() > 0) {
+            STAGING_STUCK_SINCE.remove(task.id());
+            return false;
+        }
+        long now = level.getGameTime();
+        long since = STAGING_STUCK_SINCE.computeIfAbsent(task.id(), ignored -> now);
+        if (now - since < IN_FLIGHT_TIMEOUT_TICKS) {
+            return false;
+        }
+        STAGING_STUCK_SINCE.remove(task.id());
+        WAITING_FOR_STAGING.remove(task.id());
+        CreateVaultLogistics.LOGGER.warn(
+            "[tasks] {} staging still has rebalance work after {} ticks; pausing until it drains",
+            task.id(), IN_FLIGHT_TIMEOUT_TICKS);
+        data.updateState(task.id(), WarehouseTaskState.PAUSED);
+        return false;
     }
 
     private static boolean sendBatch(ServerLevel level, InboundCheckpointBlockEntity checkpoint,

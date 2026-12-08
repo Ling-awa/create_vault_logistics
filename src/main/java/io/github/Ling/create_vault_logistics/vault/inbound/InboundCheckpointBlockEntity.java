@@ -70,11 +70,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private long arrivalStart;
     private long sortRetryAt;
 
-    /** Gas type slots promised by a dispatch whose packages may still be in transit. */
-    private final Map<String, GasTypeReservation> gasTypeReservations = new HashMap<>();
-
-    private record GasTypeReservation(Set<ItemStack> types, long expires) {
-    }
+    /** Fluid packages queued to a target but not unpacked yet. */
+    private final FluidReservations fluidReservations = new FluidReservations();
+    /** Gas balloons forwarded to a target but not unpacked yet. */
+    private final GasReservations gasReservations = new GasReservations();
+    /** Packages moved by the last dispatch call; lets the task executor detect progress. */
+    private int lastDispatchSent;
     /** 整理任务的中转仓库地址；空表示未配置。 */
     private String stagingAddress = "";
 
@@ -264,92 +265,107 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return false;
     }
 
-    private boolean hasFluidPackages() {
-        return hasIncludedFluidPackages(true);
-    }
-
-    private boolean hasGasPackages() {
-        IItemHandler handler = inputHandler();
-        if (handler == null || !GasCompatLoader.available()) {
-            return false;
-        }
-        for (int slot = 0; slot < handler.getSlots(); slot++) {
-            if (GasCompatLoader.isGasBalloon(handler.getStackInSlot(slot))) {
-                return true;
-            }
-        }
-        return false;
+    /** Packages moved by the last {@link #dispatch(Player)}; 0 means no progress. */
+    public int lastDispatchSent() {
+        return lastDispatchSent;
     }
 
     /**
-     * CCB gas balloons are packages, but their contents are a GasStack component instead of
-     * item slots. Drain them into the addressed air vault here; anything not fully drained
-     * stays in staging for the next pass.
+     * Forward gas balloons in normal-first order. Rebalance balloons are only allowed
+     * when no normal inbound work is waiting, matching the item/fluid gate.
      */
-    private boolean dispatchGasPackages() {
+    private TypeDispatch dispatchGasPackages(boolean includeRebalance) {
         if (level == null || level.isClientSide || !GasCompatLoader.available()) {
-            return false;
+            return TypeDispatch.NONE;
         }
         IItemHandler transit = inputHandler();
         if (transit == null) {
-            return false;
+            return TypeDispatch.NONE;
         }
-        int total = 0;
-        int done = 0;
-        int slot = 0;
-        long now = level.getGameTime();
         List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
         if (ports.isEmpty()) {
-            return false;
+            return TypeDispatch.NONE;
         }
-        while (slot < transit.getSlots()) {
+        long now = level.getGameTime();
+        List<ItemStack> candidates = new ArrayList<>();
+        for (int slot = 0; slot < transit.getSlots(); slot++) {
             ItemStack box = transit.getStackInSlot(slot);
             if (!GasCompatLoader.isGasBalloon(box)) {
-                slot++;
                 continue;
             }
-            total++;
-            WarehouseStationBlockEntity target = gasTargetFor(box);
+            if (!includeRebalance && packageHasRebalanceTarget(box)) {
+                continue;
+            }
+            candidates.add(box.copy());
+        }
+        if (candidates.isEmpty()) {
+            return TypeDispatch.NONE;
+        }
+        // Stable sort: normal inbound is always attempted before rebalance work.
+        candidates.sort(Comparator.comparingInt(
+            candidate -> packageHasRebalanceTarget(candidate) ? 1 : 0));
+
+        int sent = 0;
+        for (ItemStack candidate : candidates) {
+            int slot = findGasSlot(transit, candidate);
+            if (slot < 0) {
+                continue;
+            }
+            ItemStack balloon = transit.getStackInSlot(slot).copy();
+            WarehouseStationBlockEntity target = gasTargetFor(balloon);
             if (target == null) {
-                slot++;
                 continue;
             }
             SendPortBlockEntity port = ports.stream()
-                .filter(candidate -> candidate.canAccept(target.address(), now))
+                .filter(candidatePort -> candidatePort.canAccept(target.address(), now))
                 .findFirst().orElse(null);
-            if (port == null || !port.enqueueGasPackage(target.address(), box.copy())) {
-                slot++;
+            if (port == null || !port.enqueueGasPackage(target.address(), balloon)) {
                 continue;
             }
             // Enqueue first, then consume the staging balloon; if extraction fails,
             // rollback the queued copy so a retry cannot duplicate the gas.
             if (transit.extractItem(slot, 1, false).isEmpty()) {
                 port.rollbackEnqueued(1);
-                slot++;
-            } else {
-                done++;
-                reserveGasType(target.address(), GasCompatLoader.gasVirtual(box), now);
-                CreateVaultLogistics.LOGGER.info(
-                    "[gas] checkpoint {} forwarded a balloon to {}", worldPosition,
-                    target.address());
+                continue;
             }
+            sent++;
+            // Reserve from the copied balloon: extracting the live slot may shrink it.
+            reserveGas(target, balloon, now);
+            CreateVaultLogistics.LOGGER.info(
+                "[gas] checkpoint {} forwarded a balloon to {}", worldPosition,
+                target.address());
         }
-        return total > 0 && done == total;
+        return new TypeDispatch(sent);
     }
 
-    private void reserveGasType(String address, ItemStack gas, long now) {
-        GasTypeReservation existing = gasTypeReservations.get(address);
-        Set<ItemStack> types = existing != null && existing.expires() > now
-            ? new HashSet<>(existing.types()) : new HashSet<>();
-        types.add(gas.copy());
-        gasTypeReservations.put(address,
-            new GasTypeReservation(types, now + 200));
+    /** Slots shift after an extraction, so match by value instead of a stale index. */
+    private int findGasSlot(IItemHandler transit, ItemStack wanted) {
+        for (int slot = 0; slot < transit.getSlots(); slot++) {
+            ItemStack live = transit.getStackInSlot(slot);
+            if (GasCompatLoader.isGasBalloon(live)
+                && ItemStack.isSameItemSameComponents(live, wanted)) {
+                return slot;
+            }
+        }
+        return -1;
+    }
+
+    private void reserveGas(WarehouseStationBlockEntity target, ItemStack balloon, long now) {
+        ItemStack gas = GasCompatLoader.gasVirtual(balloon);
+        long amount = GasCompatLoader.gasAmount(balloon);
+        if (gas.isEmpty() || amount <= 0) {
+            return;
+        }
+        gasReservations.reserve(target.address(), gas, amount, gasCurrent(target, gas), now);
     }
 
     private WarehouseStationBlockEntity gasTargetFor(ItemStack balloon) {
         ItemStack virtualGas = GasCompatLoader.gasVirtual(balloon);
         String hint = balloon.get(AllVaults.REBALANCE_TARGET.get());
         if (hint != null && !hint.isBlank()) {
+            if (hint.equals(stagingAddress)) {
+                return null;
+            }
             WarehouseStationBlockEntity hinted =
                 InboundNetwork.station(level, frequency, hint);
             if (hinted != null && GasCompatLoader.isGasStation(hinted)
@@ -361,7 +377,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return null;
         }
         String address = PackageItem.getAddress(balloon);
-        if (!address.isBlank()) {
+        if (!address.isBlank() && !address.equals(stagingAddress)) {
             WarehouseStationBlockEntity addressed =
                 InboundNetwork.station(level, frequency, address);
             if (addressed != null && GasCompatLoader.isGasStation(addressed)
@@ -371,6 +387,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
         }
         for (String candidate : addresses()) {
+            if (candidate.equals(stagingAddress)) {
+                continue;
+            }
             WarehouseStationBlockEntity station =
                 InboundNetwork.station(level, frequency, candidate);
             if (station != null && GasCompatLoader.isGasStation(station)
@@ -383,55 +402,49 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     /**
-     * A gas vault with N blocks has N type slots. Per-balloon capacity checks alone
-     * let six different gases reserve the same three empty tanks before any package
-     * arrives; keep a per-target reserved-type set for this dispatch.
+     * A gas vault with N blocks has N type slots. Per-balloon capacity checks alone let
+     * six different gases claim the same three empty tanks before any package arrives;
+     * reserve both the type and the in-flight amount until the target actually changes.
      */
     private boolean gasTargetAccepts(WarehouseStationBlockEntity station, ItemStack balloon) {
-        if (!GasCompatLoader.canAccept(station, balloon)) {
+        ItemStack gas = GasCompatLoader.gasVirtual(balloon);
+        if (gas.isEmpty()) {
+            return false;
+        }
+        long now = level.getGameTime();
+        long current = gasCurrent(station, gas);
+        long inFlight = gasReservations.outstanding(station.address(), gas, current, now);
+        if (!GasCompatLoader.canAccept(station, balloon, inFlight)) {
             return false;
         }
         int tankCount = GasCompatLoader.gasTankCount(station);
         if (tankCount <= 0) {
             return true;
         }
-        long now = level.getGameTime();
-        ItemStack gas = GasCompatLoader.gasVirtual(balloon);
-        Set<ItemStack> types = new HashSet<>();
+        List<ItemStack> installed = new ArrayList<>();
         for (var content : GasCompatLoader.gasVirtualContents(station)) {
-            types.add(content.stack());
+            installed.add(content.stack());
         }
-        GasTypeReservation reserved = gasTypeReservations.get(station.address());
-        if (reserved != null && reserved.expires() > now) {
-            types.addAll(reserved.types());
-        }
-        for (ItemStack existing : types) {
-            if (ItemStack.isSameItemSameComponents(existing, gas)) {
-                return true;
-            }
-        }
-        return types.size() < tankCount;
+        List<ItemStack> reserved = gasReservations.types(
+            station.address(), key -> gasCurrent(station, key), now);
+        return GasReservations.acceptsType(tankCount, installed, reserved, gas);
     }
 
-    private boolean hasIncludedFluidPackages(boolean includeRebalance) {
-        IItemHandler handler = inputHandler();
-        if (handler == null) {
-            return false;
-        }
-        for (int slot = 0; slot < handler.getSlots(); slot++) {
-            ItemStack box = handler.getStackInSlot(slot);
-            if (!PackageItem.isPackage(box) || FluidPackageCompat.contents(box).isEmpty()) {
-                continue;
+    private long gasCurrent(WarehouseStationBlockEntity station, ItemStack gas) {
+        long total = 0;
+        for (var content : GasCompatLoader.gasVirtualContents(station)) {
+            if (ItemStack.isSameItemSameComponents(content.stack(), gas)) {
+                total += content.amount();
             }
-            if (!includeRebalance && packageHasRebalanceTarget(box)) {
-                continue;
-            }
-            return true;
         }
-        return false;
+        return total;
     }
 
-    private boolean hasNormalStagingWork() {
+    private record TypeDispatch(int sentCount) {
+        private static final TypeDispatch NONE = new TypeDispatch(0);
+    }
+
+    public boolean hasNormalStagingWork() {
         IItemHandler handler = inputHandler();
         if (handler == null) {
             return false;
@@ -452,7 +465,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return false;
     }
 
-    private boolean hasRebalanceStagingWork() {
+    public boolean hasRebalanceStagingWork() {
         IItemHandler handler = inputHandler();
         if (handler == null) {
             return false;
@@ -513,7 +526,16 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     continue;
                 }
                 packages.add(stack);
-                if (!FluidPackageCompat.contents(stack).isEmpty()) {
+                if (GasCompatLoader.isGasBalloon(stack)) {
+                    // The gas path forwards the whole balloon; its item contents (if any)
+                    // must not also be planned as ordinary items or they would duplicate.
+                    continue;
+                }
+                if (FluidPackageCompat.hasResources(stack)) {
+                    // Pure fluid packages have no ordinary contents. A mixed package is
+                    // normalized before dispatch; if one still gets here, never feed its
+                    // ordinary contents to the item planner or the fluid resource would
+                    // be dropped when the item path repacks it.
                     fluidPackages.add(stack);
                     continue;
                 }
@@ -559,6 +581,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         int groups = input.loose().size() + input.fluidPackages().size();
         List<ItemStack> totals = new ArrayList<>();
         for (ItemStack box : input.packages()) {
+            // Fluid packages already count as one group; gas balloons are forwarded
+            // whole. Neither contributes item groups to the checkpoint threshold.
+            if (FluidPackageCompat.hasResources(box) || GasCompatLoader.isGasBalloon(box)) {
+                continue;
+            }
             ItemStackHandler contents = PackageItem.getContents(box);
             for (int slot = 0; slot < contents.getSlots(); slot++) {
                 ItemStack stack = contents.getStackInSlot(slot);
@@ -686,14 +713,15 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
     }
 
-    private boolean dispatchFluidPackages(boolean includeRebalance) {
+    private TypeDispatch dispatchFluidPackages(boolean includeRebalance) {
         if (level == null || level.isClientSide || frequency == null) {
-            return false;
+            return TypeDispatch.NONE;
         }
         IItemHandler transit = inputHandler();
         if (transit == null) {
-            return false;
+            return TypeDispatch.NONE;
         }
+        long now = level.getGameTime();
 
         List<FluidTotal> normalTotals = new ArrayList<>();
         List<FluidChunk> hintedChunks = new ArrayList<>();
@@ -701,14 +729,19 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         int fluidPackages = 0;
         for (int slot = 0; slot < transit.getSlots(); slot++) {
             ItemStack box = transit.getStackInSlot(slot);
-            if (!PackageItem.isPackage(box)) {
+            if (!PackageItem.isPackage(box) || !FluidPackageCompat.hasResources(box)) {
+                continue;
+            }
+            if (!includeRebalance && packageHasRebalanceTarget(box)) {
+                continue;
+            }
+            // A mixed package is split before dispatch. If splitting failed, leave it
+            // alone: consuming it here would drop its ordinary item contents.
+            if (FluidPackageCompat.isMixed(box)) {
                 continue;
             }
             List<FluidStack> fluids = FluidPackageCompat.contents(box);
             if (fluids.isEmpty()) {
-                continue;
-            }
-            if (!includeRebalance && packageHasRebalanceTarget(box)) {
                 continue;
             }
             fluidPackages++;
@@ -729,11 +762,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
         }
         if (fluidPackages == 0) {
-            return false;
+            return TypeDispatch.NONE;
         }
 
         // Normal fluid packages allocate by address order. Use one mutable simulation
-        // per target so two fluid types cannot both claim the same empty tank.
+        // per target so two fluid types cannot both claim the same empty tank, and
+        // overlay packages still in flight from earlier dispatches.
         Map<String, FluidTargetCapacity> targets = new LinkedHashMap<>();
         for (FluidTotal total : normalTotals) {
             int remaining = total.amount;
@@ -745,6 +779,14 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 if (address.equals(stagingAddress)) {
                     continue;
                 }
+                CheckpointAddressSettings settings = addressSettings(address);
+                if (!settings.enabled()) {
+                    continue;
+                }
+                ItemStack key = FluidPackageCompat.key(total.fluid());
+                if (!key.isEmpty() && !settings.accepts(level, key)) {
+                    continue;
+                }
                 WarehouseStationBlockEntity station = InboundNetwork.station(level, frequency, address);
                 if (station == null) {
                     continue;
@@ -753,8 +795,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 if (handler == null) {
                     continue;
                 }
-                FluidTargetCapacity capacity = targets.computeIfAbsent(
-                    address, ignored -> FluidTargetCapacity.of(station));
+                FluidTargetCapacity capacity = fluidCapacity(targets, address, station, now);
                 int accepted = capacity.reserve(total.fluid(), remaining);
                 int left = accepted;
                 while (left > 0) {
@@ -765,24 +806,34 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 remaining -= accepted;
             }
             if (remaining > 0) {
-                return false;
+                return TypeDispatch.NONE;
             }
         }
         // Rebalance fluid only gets what normal fluid inbound did not claim.
         for (FluidChunk chunk : hintedChunks) {
+            if (chunk.address().equals(stagingAddress)) {
+                return TypeDispatch.NONE;
+            }
             WarehouseStationBlockEntity station =
                 InboundNetwork.station(level, frequency, chunk.address());
             if (station == null) {
-                return false;
+                return TypeDispatch.NONE;
+            }
+            CheckpointAddressSettings settings = addressSettings(chunk.address());
+            if (!settings.enabled()) {
+                return TypeDispatch.NONE;
+            }
+            ItemStack key = FluidPackageCompat.key(chunk.fluid());
+            if (!key.isEmpty() && !settings.accepts(level, key)) {
+                return TypeDispatch.NONE;
             }
             IFluidHandler handler = station.targetFluidHandler();
             if (handler == null) {
-                return false;
+                return TypeDispatch.NONE;
             }
-            FluidTargetCapacity capacity = targets.computeIfAbsent(
-                chunk.address(), ignored -> FluidTargetCapacity.of(station));
+            FluidTargetCapacity capacity = fluidCapacity(targets, chunk.address(), station, now);
             if (capacity.reserve(chunk.fluid(), chunk.amount()) < chunk.amount()) {
-                return false;
+                return TypeDispatch.NONE;
             }
             chunks.add(chunk);
         }
@@ -798,17 +849,20 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 .findFirst().orElse(null);
             if (port == null) {
                 enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
-                return false;
+                return TypeDispatch.NONE;
             }
             ItemStack box = FluidPackageCompat.createPackage(chunk.fluid());
             if (box.isEmpty() || !port.enqueueFluidPackage(chunk.address(), box)) {
                 enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
-                return false;
+                return TypeDispatch.NONE;
             }
             enqueued.merge(port, 1, Integer::sum);
         }
 
-        // Only consume source packages after every destination package queued.
+        // Only consume source packages after every destination package queued. If an
+        // extraction fails halfway, restore the consumed packages and roll the queue
+        // back; returning success here would duplicate those fluids.
+        List<ItemStack> consumed = new ArrayList<>();
         int slot = 0;
         while (slot < transit.getSlots()) {
             ItemStack box = transit.getStackInSlot(slot);
@@ -817,11 +871,56 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 slot++;
                 continue;
             }
-            if (transit.extractItem(slot, 1, false).isEmpty()) {
-                slot++;
+            ItemStack extracted = transit.extractItem(slot, 1, false);
+            if (extracted.isEmpty()) {
+                for (ItemStack restore : consumed) {
+                    ItemStack leftover = net.neoforged.neoforge.items.ItemHandlerHelper
+                        .insertItemStacked(transit, restore, false);
+                    if (!leftover.isEmpty()) {
+                        net.minecraft.world.Containers.dropItemStack(level,
+                            worldPosition.getX() + 0.5, worldPosition.getY() + 0.5,
+                            worldPosition.getZ() + 0.5, leftover);
+                    }
+                }
+                enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
+                return TypeDispatch.NONE;
+            }
+            consumed.add(extracted);
+        }
+
+        // Remember what is still travelling so the next dispatch cannot sell the same
+        // empty tank to another fluid.
+        for (FluidChunk chunk : chunks) {
+            WarehouseStationBlockEntity station =
+                InboundNetwork.station(level, frequency, chunk.address());
+            if (station == null) {
+                continue;
+            }
+            fluidReservations.reserve(chunk.address(), chunk.fluid(), chunk.amount(),
+                fluidAmount(station, chunk.fluid()), now);
+        }
+        return new TypeDispatch(chunks.size());
+    }
+
+    private FluidTargetCapacity fluidCapacity(Map<String, FluidTargetCapacity> targets,
+                                              String address,
+                                              WarehouseStationBlockEntity station, long now) {
+        return targets.computeIfAbsent(address, ignored -> {
+            FluidTargetCapacity capacity = FluidTargetCapacity.of(station);
+            fluidReservations.applyTo(address, capacity,
+                fluid -> fluidAmount(station, fluid), now);
+            return capacity;
+        });
+    }
+
+    private static int fluidAmount(WarehouseStationBlockEntity station, FluidStack fluid) {
+        long total = 0;
+        for (FluidStack content : station.fluidContents()) {
+            if (FluidStack.isSameFluidSameComponents(content, fluid)) {
+                total += content.getAmount();
             }
         }
-        return true;
+        return (int) Math.min(Integer.MAX_VALUE, total);
     }
 
     private static int maxFluidPerPackage(FluidStack fluid) {
@@ -869,33 +968,64 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (level == null || level.isClientSide) {
             return false;
         }
+        lastDispatchSent = 0;
+        normalizeMixedPackages();
+
         boolean normalWork = hasNormalStagingWork();
         boolean rebalanceWork = hasRebalanceStagingWork();
-        boolean normalOnly = normalWork && rebalanceWork;
-        dispatchGasPackages();
-        // Gas balloons are forwarded as their own packages. If none can be routed this
-        // pass (no send port / no target), leave them in staging and let item/fluid work
-        // continue; extractTransit explicitly skips gas balloons.
-        boolean fluidSent = dispatchFluidPackages(!normalOnly);
-        if (!fluidSent && hasIncludedFluidPackages(!normalOnly)) {
-            // Do not let the item path extract and discard fluid packages that could not
-            // be routed this pass.
-            return false;
+        // Rebalance may only use the remaining bandwidth when normal inbound exists.
+        boolean includeRebalance = !(normalWork && rebalanceWork);
+
+        TypeDispatch gas = dispatchGasPackages(includeRebalance);
+        TypeDispatch fluid = dispatchFluidPackages(includeRebalance);
+        int sent = gas.sentCount() + fluid.sentCount();
+
+        // One unroutable fluid/gas package must not stop item sorting. Each type is
+        // extracted only by its own path, so the others can still make progress.
+        List<ItemStack> incoming = readInput(includeRebalance).incoming();
+        if (!incoming.isEmpty()) {
+            sent += dispatchItemPackages(player, includeRebalance);
         }
-        ShipmentPlan plan = buildPlan(player, !normalOnly);
+
+        lastDispatchSent = sent;
+        boolean workLeft = includeRebalance ? hasStagingWork() : hasNormalStagingWork();
+        return !workLeft;
+    }
+
+    /**
+     * Target's current amount of one item, used as the baseline for an item reservation.
+     * Without it a delivered package and its reservation are both counted, making the
+     * warehouse look full for the whole reservation TTL.
+     */
+    private int itemCount(String address, ItemStack stack) {
+        WarehouseStationBlockEntity station = InboundNetwork.station(level, frequency, address);
+        if (station == null) {
+            return 0;
+        }
+        long total = 0;
+        for (ItemStack content : station.stockContents()) {
+            if (ItemStack.isSameItemSameComponents(content, stack)) {
+                total += content.getCount();
+            }
+        }
+        return (int) Math.min(Integer.MAX_VALUE, total);
+    }
+
+    private int dispatchItemPackages(Player player, boolean includeRebalance) {
+        ShipmentPlan plan = buildPlan(player, includeRebalance);
         if (plan == null) {
-            return fluidSent;
+            return 0;
         }
         if (!plan.unassigned().isEmpty()) {
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_capacity"), true);
-            return false;
+            return 0;
         }
         List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
         if (ports.isEmpty()) {
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_send_ports"), true);
-            return false;
+            return 0;
         }
         int packages = plan.packageCount();
         int freeSlots = 0;
@@ -906,7 +1036,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (freeSlots < packages) {
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_send_space"), true);
-            return false;
+            return 0;
         }
 
         // P4: 鍏堜负鎵€鏈夊寘瑁归鐣欏閲忥紝鍐嶅厑璁告娊婧愬寘瑁?鍏ラ槦銆
@@ -915,8 +1045,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         List<Long> reservationIds = new ArrayList<>();
         for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
             for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
-                reservationIds.add(reservations.reserve(
-                    entry.getKey(), pkg.contents(), now, ReservationLedger.DEFAULT_TTL_TICKS));
+                reservationIds.add(reservations.reserve(entry.getKey(), pkg.contents(), now,
+                    ReservationLedger.DEFAULT_TTL_TICKS,
+                    stack -> itemCount(entry.getKey(), stack)));
             }
         }
 
@@ -954,7 +1085,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 releaseReservations(reservationIds);
                 message(player, Component.translatable(
                     "create_vault_logistics.checkpoint.no_send_space"), true);
-                return false;
+                return 0;
             }
             portsByAddress.put(address, chosen);
         }
@@ -963,12 +1094,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (transit == null) {
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_packages"), true);
-            return false;
+            return 0;
         }
         // Mixed input: both package items and loose stacks in the intermediate vault
         // are consumed by this dispatch. Keep every extracted stack for rollback.
         List<ItemStack> sourceStacks = new ArrayList<>();
-        extractTransit(transit, !normalOnly, sourceStacks);
+        extractTransit(transit, includeRebalance, sourceStacks);
 
         int sent = 0;
         boolean failed = false;
@@ -996,15 +1127,84 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             // boxes; otherwise a failed dispatch duplicates those contents.
             enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
             for (ItemStack stack : sourceStacks) {
-                net.neoforged.neoforge.items.ItemHandlerHelper.insertItemStacked(transit, stack, false);
+                ItemStack leftover = net.neoforged.neoforge.items.ItemHandlerHelper
+                    .insertItemStacked(transit, stack, false);
+                if (!leftover.isEmpty()) {
+                    net.minecraft.world.Containers.dropItemStack(level,
+                        worldPosition.getX() + 0.5, worldPosition.getY() + 0.5,
+                        worldPosition.getZ() + 0.5, leftover);
+                }
             }
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.send_failed"), true);
-            return false;
+            return 0;
         }
         message(player, Component.translatable(
             "create_vault_logistics.checkpoint.sent", sent), true);
-        return true;
+        return sent;
+    }
+
+    /**
+     * A mixed package carries both fluid resources and ordinary items. The two paths
+     * cannot consume it independently without losing one half, so split it into pure
+     * packages in staging before planning. The split preserves address/order metadata.
+     */
+    private void normalizeMixedPackages() {
+        if (level == null || level.isClientSide || !FluidPackageCompat.available()) {
+            return;
+        }
+        IItemHandler transit = inputHandler();
+        if (transit == null) {
+            return;
+        }
+        int slot = 0;
+        int guard = 0;
+        while (slot < transit.getSlots() && guard++ < 256) {
+            ItemStack box = transit.getStackInSlot(slot);
+            if (box.isEmpty() || box.getCount() != 1 || !FluidPackageCompat.isMixed(box)) {
+                slot++;
+                continue;
+            }
+            List<ItemStack> parts = FluidPackageCompat.splitMixed(box);
+            if (parts.isEmpty() || (parts.size() == 1
+                && ItemStack.isSameItemSameComponents(parts.get(0), box))) {
+                slot++;
+                continue;
+            }
+            ItemStack extracted = transit.extractItem(slot, 1, false);
+            if (extracted.isEmpty()) {
+                slot++;
+                continue;
+            }
+            boolean fits = true;
+            for (ItemStack part : parts) {
+                if (!net.neoforged.neoforge.items.ItemHandlerHelper
+                    .insertItemStacked(transit, part.copy(), true).isEmpty()) {
+                    fits = false;
+                    break;
+                }
+            }
+            if (!fits) {
+                // Put the untouched package back; a later pass may have room.
+                net.neoforged.neoforge.items.ItemHandlerHelper
+                    .insertItemStacked(transit, extracted, false);
+                slot++;
+                continue;
+            }
+            for (ItemStack part : parts) {
+                ItemStack leftover = net.neoforged.neoforge.items.ItemHandlerHelper
+                    .insertItemStacked(transit, part.copy(), false);
+                if (!leftover.isEmpty()) {
+                    CreateVaultLogistics.LOGGER.warn(
+                        "[inbound] mixed package split at {} could not insert {}; dropping to avoid loss",
+                        worldPosition, leftover);
+                    net.minecraft.world.Containers.dropItemStack(level,
+                        worldPosition.getX() + 0.5, worldPosition.getY() + 0.5,
+                        worldPosition.getZ() + 0.5, leftover);
+                }
+            }
+            // Do not advance: the slot now contains one of the pure parts.
+        }
     }
 
     /**
@@ -1023,6 +1223,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             if (GasCompatLoader.isGasBalloon(stack)) {
                 // Gas balloons are forwarded by dispatchGasPackages, never unpacked by
                 // the item path or discarded by extractTransit.
+                slot++;
+                continue;
+            }
+            if (FluidPackageCompat.hasResources(stack)) {
+                // Fluid packages are consumed by dispatchFluidPackages only after their
+                // destination packages were queued. Never let the item path drop one.
                 slot++;
                 continue;
             }
@@ -1151,7 +1357,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 effectiveOrder,
                 filter,
                 station.contents(),
-                reservations.adjust(address, station.capacitySnapshot())
+                reservations.adjust(address, station.stockContents(),
+                    station.capacitySnapshot())
             ));
         }
         if (candidates.isEmpty()) {

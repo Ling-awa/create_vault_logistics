@@ -86,10 +86,25 @@ public final class CCBGasCompat {
 
     /** Whether a station's gas tanks can accept this entire balloon (one or more tanks). */
     public static boolean canAccept(WarehouseStationBlockEntity station, ItemStack balloon) {
+        return canAccept(station, balloon, 0L);
+    }
+
+    /**
+     * @param inFlight gas amount already on its way to this target; the new balloon must
+     *                 still fit after that amount has arrived
+     */
+    public static boolean canAccept(WarehouseStationBlockEntity station, ItemStack balloon,
+                                    long inFlight) {
         GasHandler handler = gasHandler(station);
         GasStack requested = gasOf(balloon);
         if (handler == null || requested.isEmpty()) {
             return false;
+        }
+        if (inFlight > 0) {
+            long amount = requested.getAmount();
+            long combined = amount > Long.MAX_VALUE - inFlight
+                ? Long.MAX_VALUE : amount + inFlight;
+            requested = requested.copyWithAmount(combined);
         }
         // Use the same FULL_ONLY pressure plan as CCB's gas packager. A plain
         // amount/capacity check misses tank pressure and per-tank type constraints.
@@ -419,6 +434,11 @@ public final class CCBGasCompat {
 
     public static GasStack gasOf(ItemStack balloon) {
         return isGasBalloon(balloon) ? BalloonItem.getGas(balloon) : GasStack.EMPTY;
+    }
+
+    public static long gasAmount(ItemStack balloon) {
+        GasStack gas = gasOf(balloon);
+        return gas.isEmpty() ? 0L : gas.getAmount();
     }
 
     public static ItemStack gasVirtual(ItemStack balloon) {
