@@ -130,6 +130,19 @@ public final class GasCompatLoader {
         }
     }
 
+    public static int gasTankCount(WarehouseStationBlockEntity station) {
+        if (!available()) {
+            return 0;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("gasTankCount",
+                WarehouseStationBlockEntity.class);
+            return (int) method.invoke(null, station);
+        } catch (ReflectiveOperationException failure) {
+            return 0;
+        }
+    }
+
     @SuppressWarnings("unchecked")
     public static List<GasContent> gasVirtualContentsAt(Level level, BlockPos pos) {
         if (!available()) {

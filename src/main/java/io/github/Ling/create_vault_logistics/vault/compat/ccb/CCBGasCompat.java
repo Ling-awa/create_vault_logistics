@@ -147,8 +147,13 @@ public final class CCBGasCompat {
     }
 
     /** Core-safe view: virtual gas item + amount, for ledger/UI/stock ticker. */
-    public static List<GasContent> gasVirtualContents(WarehouseStationBlockEntity station) {
-        List<GasContent> result = new ArrayList<>();
+    /** Number of real gas tanks/slots exposed by a station's target. */
+    public static int gasTankCount(WarehouseStationBlockEntity station) {
+        GasHandler handler = gasHandler(station);
+        return handler == null ? 0 : Math.max(0, handler.getTanks());
+    }
+
+    public static List<GasContent> gasVirtualContents(WarehouseStationBlockEntity station) {        List<GasContent> result = new ArrayList<>();
         GasHandler handler = gasHandler(station);
         if (handler == null) {
             return result;

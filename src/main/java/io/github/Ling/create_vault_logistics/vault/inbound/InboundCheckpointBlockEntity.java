@@ -69,6 +69,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private int sortGroupsUpper;
     private long arrivalStart;
     private long sortRetryAt;
+
+    /** Gas type slots promised by a dispatch whose packages may still be in transit. */
+    private final Map<String, GasTypeReservation> gasTypeReservations = new HashMap<>();
+
+    private record GasTypeReservation(Set<ItemStack> types, long expires) {
+    }
     /** 整理任务的中转仓库地址；空表示未配置。 */
     private String stagingAddress = "";
 
@@ -322,12 +328,22 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 slot++;
             } else {
                 done++;
+                reserveGasType(target.address(), GasCompatLoader.gasVirtual(box), now);
                 CreateVaultLogistics.LOGGER.info(
                     "[gas] checkpoint {} forwarded a balloon to {}", worldPosition,
                     target.address());
             }
         }
         return total > 0 && done == total;
+    }
+
+    private void reserveGasType(String address, ItemStack gas, long now) {
+        GasTypeReservation existing = gasTypeReservations.get(address);
+        Set<ItemStack> types = existing != null && existing.expires() > now
+            ? new HashSet<>(existing.types()) : new HashSet<>();
+        types.add(gas.copy());
+        gasTypeReservations.put(address,
+            new GasTypeReservation(types, now + 200));
     }
 
     private WarehouseStationBlockEntity gasTargetFor(ItemStack balloon) {
@@ -338,7 +354,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 InboundNetwork.station(level, frequency, hint);
             if (hinted != null && GasCompatLoader.isGasStation(hinted)
                 && addressSettings(hint).acceptsGas(virtualGas)
-                && GasCompatLoader.canAccept(hinted, balloon)) {
+                && gasTargetAccepts(hinted, balloon)) {
                 return hinted;
             }
             // A task's target hint is authoritative; never silently reroute it.
@@ -350,7 +366,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 InboundNetwork.station(level, frequency, address);
             if (addressed != null && GasCompatLoader.isGasStation(addressed)
                 && addressSettings(address).acceptsGas(virtualGas)
-                && GasCompatLoader.canAccept(addressed, balloon)) {
+                && gasTargetAccepts(addressed, balloon)) {
                 return addressed;
             }
         }
@@ -359,11 +375,42 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 InboundNetwork.station(level, frequency, candidate);
             if (station != null && GasCompatLoader.isGasStation(station)
                 && addressSettings(candidate).acceptsGas(virtualGas)
-                && GasCompatLoader.canAccept(station, balloon)) {
+                && gasTargetAccepts(station, balloon)) {
                 return station;
             }
         }
         return null;
+    }
+
+    /**
+     * A gas vault with N blocks has N type slots. Per-balloon capacity checks alone
+     * let six different gases reserve the same three empty tanks before any package
+     * arrives; keep a per-target reserved-type set for this dispatch.
+     */
+    private boolean gasTargetAccepts(WarehouseStationBlockEntity station, ItemStack balloon) {
+        if (!GasCompatLoader.canAccept(station, balloon)) {
+            return false;
+        }
+        int tankCount = GasCompatLoader.gasTankCount(station);
+        if (tankCount <= 0) {
+            return true;
+        }
+        long now = level.getGameTime();
+        ItemStack gas = GasCompatLoader.gasVirtual(balloon);
+        Set<ItemStack> types = new HashSet<>();
+        for (var content : GasCompatLoader.gasVirtualContents(station)) {
+            types.add(content.stack());
+        }
+        GasTypeReservation reserved = gasTypeReservations.get(station.address());
+        if (reserved != null && reserved.expires() > now) {
+            types.addAll(reserved.types());
+        }
+        for (ItemStack existing : types) {
+            if (ItemStack.isSameItemSameComponents(existing, gas)) {
+                return true;
+            }
+        }
+        return types.size() < tankCount;
     }
 
     private boolean hasIncludedFluidPackages(boolean includeRebalance) {
