@@ -610,6 +610,11 @@ public final class VaultSelfTest {
                 && !GasCompatLoader.selfTest(level, pos)) {
                 return fail(variant.id() + " gas capability rejected a real gas");
             }
+            if (variant.function() == VaultFunction.AIR
+                && be.storage().capacityUnits() != 20_000 * variant.tier().multiplier()) {
+                return fail(variant.id() + " gas capacity is "
+                    + be.storage().capacityUnits());
+            }
             if (be.getType() != AllVaults.blockEntityType(variant)) {
                 return fail(variant.id() + " uses the wrong block entity type");
             }

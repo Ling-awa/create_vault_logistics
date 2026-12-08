@@ -324,6 +324,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 && addressSettings(hint).acceptsGas(virtualGas)) {
                 return hinted;
             }
+            // A task's target hint is authoritative; never silently reroute it.
+            return null;
         }
         String address = PackageItem.getAddress(balloon);
         if (!address.isBlank()) {
