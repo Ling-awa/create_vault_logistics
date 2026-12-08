@@ -845,8 +845,12 @@ public final class VaultSelfTest {
         VaultVariant air = VaultVariants.byId("iron_air_vault").orElseThrow();
         BlockPos pos = findAir(level, origin.offset(12, 8, -60));
         clearRegion(level, pos.offset(-2, -2, -2), pos.offset(2, 4, 2));
-        level.setBlockAndUpdate(pos, AllVaults.block(air).defaultBlockState());
-        level.setBlockAndUpdate(pos.above(), AllVaults.block(air).defaultBlockState());
+        BlockState airState = AllVaults.block(air).defaultBlockState()
+            .setValue(com.simibubi.create.content.logistics.vault.ItemVaultBlock.HORIZONTAL_AXIS,
+                Direction.Axis.Z);
+        level.setBlockAndUpdate(pos, airState);
+        level.setBlockAndUpdate(pos.offset(0, 0, 1), airState);
+        VaultMultiblockPartitioner.reform(level, pos);
         boolean ok;
         try {
             ok = GasCompatLoader.selfTestMultiblock(level, pos, 10_000);
@@ -866,9 +870,13 @@ public final class VaultSelfTest {
         VaultVariant air = VaultVariants.byId("iron_air_vault").orElseThrow();
         BlockPos pos = findAir(level, origin.offset(16, 8, -60));
         clearRegion(level, pos.offset(-2, -2, -2), pos.offset(2, 5, 2));
-        level.setBlockAndUpdate(pos, AllVaults.block(air).defaultBlockState());
-        level.setBlockAndUpdate(pos.above(), AllVaults.block(air).defaultBlockState());
-        level.setBlockAndUpdate(pos.above(2), AllVaults.block(air).defaultBlockState());
+        BlockState airState = AllVaults.block(air).defaultBlockState()
+            .setValue(com.simibubi.create.content.logistics.vault.ItemVaultBlock.HORIZONTAL_AXIS,
+                Direction.Axis.Z);
+        level.setBlockAndUpdate(pos, airState);
+        level.setBlockAndUpdate(pos.offset(0, 0, 1), airState);
+        level.setBlockAndUpdate(pos.offset(0, 0, 2), airState);
+        VaultMultiblockPartitioner.reform(level, pos);
         boolean ok;
         try {
             ok = GasCompatLoader.selfTestSplit(level, pos, 10_000);
@@ -1141,9 +1149,10 @@ public final class VaultSelfTest {
             return fail("copper 1x1x3 did not merge into a controller");
         }
         IFluidHandler handler = controller.getFluidHandlerForSide();
-        if (handler == null || handler.getTanks() != 1 || !handler.getFluidInTank(0).isEmpty()
-            || handler.getTankCapacity(0) != 60_000) {
-            return fail("empty copper vault should show one empty 60,000 mB tank, got tanks="
+        if (handler == null || handler.getTanks() != 3
+            || !handler.getFluidInTank(0).isEmpty()
+            || handler.getTankCapacity(0) != 20_000) {
+            return fail("empty copper vault should expose three real 20,000 mB tanks, got tanks="
                 + (handler == null ? -1 : handler.getTanks()));
         }
         if (level.getCapability(Capabilities.FluidHandler.BLOCK, base, null) == null) {
@@ -1157,12 +1166,14 @@ public final class VaultSelfTest {
         if (filledWater != 25_000) {
             return fail("copper accepted " + filledWater + " mB of water, expected 25000");
         }
-        // 合并显示：一条水，25,000 / 60,000（2 个水槽 + 1 个空槽）
-        if (handler.getTanks() != 1 || handler.getFluidInTank(0).getAmount() != 25_000
-            || handler.getTankCapacity(0) != 60_000) {
-            return fail("merged water view is wrong: tanks=" + handler.getTanks()
-                + " amount=" + handler.getFluidInTank(0).getAmount()
-                + " capacity=" + handler.getTankCapacity(0));
+        // 物理视图：两个水槽 + 一个空槽
+        if (handler.getTanks() != 3
+            || handler.getFluidInTank(0).getAmount() != 20_000
+            || handler.getFluidInTank(1).getAmount() != 5_000
+            || !handler.getFluidInTank(2).isEmpty()) {
+            return fail("physical water view is wrong: tanks=" + handler.getTanks()
+                + " amounts=" + handler.getFluidInTank(0).getAmount() + "/"
+                + handler.getFluidInTank(1).getAmount());
         }
 
         // 内部仍然是两块各一份：20,000 + 5,000
@@ -1186,33 +1197,35 @@ public final class VaultSelfTest {
                 + first.fluid().getAmount() + " / " + second.fluid().getAmount());
         }
 
-        // 岩浆只能去空槽（第 2、3 块都是空的），合并视图变成两条
+        // 岩浆进入两个真空槽：20k + 10k
         int filledLava = handler.fill(new FluidStack(Fluids.LAVA, 30_000), FluidAction.EXECUTE);
-        if (filledLava != 30_000 || handler.getTanks() != 2) {
+        if (filledLava != 30_000 || handler.getTanks() != 3) {
             return fail("copper lava fill: accepted=" + filledLava + " tanks=" + handler.getTanks());
         }
         if (!FluidStack.isSameFluid(handler.getFluidInTank(0), new FluidStack(Fluids.WATER, 1))
-            || handler.getFluidInTank(0).getAmount() != 20_000
-            || handler.getTankCapacity(0) != 20_000) {
-            return fail("merged water entry is wrong after lava: " + handler.getFluidInTank(0).getAmount()
-                + " / " + handler.getTankCapacity(0));
+            || handler.getFluidInTank(0).getAmount() != 20_000) {
+            return fail("physical water entry is wrong after lava: "
+                + handler.getFluidInTank(0).getAmount());
         }
         if (!FluidStack.isSameFluid(handler.getFluidInTank(1), new FluidStack(Fluids.LAVA, 1))
-            || handler.getFluidInTank(1).getAmount() != 30_000
-            || handler.getTankCapacity(1) != 40_000) {
-            return fail("merged lava entry is wrong: " + handler.getFluidInTank(1).getAmount()
-                + " / " + handler.getTankCapacity(1));
+            || handler.getFluidInTank(1).getAmount() != 20_000
+            || !FluidStack.isSameFluid(handler.getFluidInTank(2), new FluidStack(Fluids.LAVA, 1))
+            || handler.getFluidInTank(2).getAmount() != 10_000) {
+            return fail("physical lava entries are wrong: "
+                + handler.getFluidInTank(1).getAmount() + "/"
+                + handler.getFluidInTank(2).getAmount());
         }
 
         FluidStack drainedLava = handler.drain(new FluidStack(Fluids.LAVA, 100_000), FluidAction.EXECUTE);
         if (drainedLava.getAmount() != 30_000) {
             return fail("draining lava gave " + drainedLava.getAmount() + " mB, expected 30000");
         }
-        if (handler.getTanks() != 1 || handler.getFluidInTank(0).getAmount() != 20_000
-            || handler.getTankCapacity(0) != 60_000) {
-            return fail("merged view after draining lava is wrong: tanks=" + handler.getTanks()
-                + " amount=" + handler.getFluidInTank(0).getAmount()
-                + " capacity=" + handler.getTankCapacity(0));
+        if (handler.getTanks() != 3 || handler.getFluidInTank(0).getAmount() != 20_000
+            || !handler.getFluidInTank(1).isEmpty() || !handler.getFluidInTank(2).isEmpty()) {
+            return fail("physical view after draining lava is wrong: tanks=" + handler.getTanks()
+                + " amounts=" + handler.getFluidInTank(0).getAmount() + "/"
+                + handler.getFluidInTank(1).getAmount() + "/"
+                + handler.getFluidInTank(2).getAmount());
         }
 
         // 现在只剩 20,000 水 / 60,000 总容量 = 5

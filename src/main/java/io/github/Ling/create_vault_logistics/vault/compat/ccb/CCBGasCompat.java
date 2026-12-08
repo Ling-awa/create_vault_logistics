@@ -157,10 +157,41 @@ public final class CCBGasCompat {
     /** Core-safe view: virtual gas item + amount, for ledger/UI/stock ticker. */
     public static List<GasContent> gasVirtualContents(WarehouseStationBlockEntity station) {
         List<GasContent> result = new ArrayList<>();
-        for (GasStack gas : gasContents(station)) {
+        GasHandler handler = gasHandler(station);
+        if (handler == null) {
+            return result;
+        }
+        List<GasStack> gases = new ArrayList<>();
+        List<Long> capacities = new ArrayList<>();
+        for (int tank = 0; tank < handler.getTanks(); tank++) {
+            GasStack gas = handler.getGasInTank(tank);
+            if (gas.isEmpty()) {
+                continue;
+            }
+            long capacity = handler instanceof GasStorageHandler storage
+                ? storage.getTankMaxAmount(tank) : 0;
+            GasStack found = null;
+            int index = -1;
+            for (int i = 0; i < gases.size(); i++) {
+                if (GasStack.isSameGasSameComponents(gases.get(i), gas)) {
+                    found = gases.get(i);
+                    index = i;
+                    break;
+                }
+            }
+            if (found == null) {
+                gases.add(gas.copy());
+                capacities.add(capacity);
+            } else {
+                found.grow(gas.getAmount());
+                capacities.set(index, capacities.get(index) + capacity);
+            }
+        }
+        for (int i = 0; i < gases.size(); i++) {
+            GasStack gas = gases.get(i);
             ItemStack virtual = VirtualGasItems.createVirtualItem(gas.copyWithAmount(1));
             if (!virtual.isEmpty()) {
-                result.add(new GasContent(virtual, gas.getAmount()));
+                result.add(new GasContent(virtual, gas.getAmount(), capacities.get(i)));
             }
         }
         return result;
@@ -177,28 +208,34 @@ public final class CCBGasCompat {
             return result;
         }
         List<GasStack> gases = new ArrayList<>();
+        List<Long> capacities = new ArrayList<>();
         for (int tank = 0; tank < handler.getTanks(); tank++) {
             GasStack gas = handler.getGasInTank(tank);
             if (gas.isEmpty()) {
                 continue;
             }
-            GasStack found = null;
-            for (GasStack existing : gases) {
-                if (GasStack.isSameGasSameComponents(existing, gas)) {
-                    found = existing;
+            long capacity = handler instanceof GasStorageHandler storage
+                ? storage.getTankMaxAmount(tank) : 0;
+            int index = -1;
+            for (int i = 0; i < gases.size(); i++) {
+                if (GasStack.isSameGasSameComponents(gases.get(i), gas)) {
+                    index = i;
                     break;
                 }
             }
-            if (found == null) {
+            if (index < 0) {
                 gases.add(gas.copy());
+                capacities.add(capacity);
             } else {
-                found.grow(gas.getAmount());
+                gases.get(index).grow(gas.getAmount());
+                capacities.set(index, capacities.get(index) + capacity);
             }
         }
-        for (GasStack gas : gases) {
+        for (int i = 0; i < gases.size(); i++) {
+            GasStack gas = gases.get(i);
             ItemStack virtual = VirtualGasItems.createVirtualItem(gas.copyWithAmount(1));
             if (!virtual.isEmpty()) {
-                result.add(new GasContent(virtual, gas.getAmount()));
+                result.add(new GasContent(virtual, gas.getAmount(), capacities.get(i)));
             }
         }
         return result;

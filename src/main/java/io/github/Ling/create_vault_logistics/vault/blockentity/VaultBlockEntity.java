@@ -29,7 +29,7 @@ import io.github.Ling.create_vault_logistics.vault.data.VaultRecord;
 import io.github.Ling.create_vault_logistics.vault.data.VaultTemplateStores;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
-import io.github.Ling.create_vault_logistics.vault.storage.CombinedFluidVaultHandler;
+import io.github.Ling.create_vault_logistics.vault.storage.PhysicalFluidVaultHandler;
 import io.github.Ling.create_vault_logistics.vault.storage.VaultStorage;
 import io.github.Ling.create_vault_logistics.vault.storage.VaultStorages;
 
@@ -700,7 +700,7 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
 
     /**
      * 与 {@link #ensureItemCapability()} 同构，但拼的是每方块 1 个流体槽（PLAN §4.4）。
-     * "同种续槽、异种分槽"由 {@link CombinedFluidVaultHandler} 负责，这里只负责收集。
+     * 能力层暴露真实 tank；Jade/摘要层再聚合。
      */
     private void ensureFluidCapability() {
         if (variant.kind() != VaultKind.COPPER) {
@@ -742,7 +742,7 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
             }
         }
 
-        fluidCapability = ICapabilityProvider.of(new CombinedFluidVaultHandler(tanks));
+        fluidCapability = ICapabilityProvider.of(new PhysicalFluidVaultHandler(tanks));
     }
 
     /**

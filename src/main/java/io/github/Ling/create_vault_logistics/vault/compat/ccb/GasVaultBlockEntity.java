@@ -35,11 +35,12 @@ public class GasVaultBlockEntity extends VaultBlockEntity implements GasInventor
         if (getControllerBE() instanceof GasVaultBlockEntity controller && controller != this) {
             return controller.getGasHandlerForSide();
         }
-        if (gasCapability != null) {
+        if (gasCapability != null && gasCapability.getTanks() == Math.max(1, parts().size())) {
             return gasCapability;
         }
         List<GasStorageHandler> handlers = new ArrayList<>();
-        for (VaultBlockEntity part : parts()) {
+        List<VaultBlockEntity> allParts = parts();
+        for (VaultBlockEntity part : allParts) {
             if (part.storage() instanceof GasVaultStorage gas) {
                 handlers.add(gas.gasHandler());
             }
