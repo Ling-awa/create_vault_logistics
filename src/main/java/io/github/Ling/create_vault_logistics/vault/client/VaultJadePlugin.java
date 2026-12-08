@@ -69,7 +69,7 @@ public final class VaultJadePlugin implements IWailaPlugin {
         }
     }
 
-    /** Merge same-fluid copper tanks into one Jade fluid bar per fluid type. */
+    /** Merge same-fluid copper tanks using only the capacity of the tanks holding that fluid. */
     private static final class FluidStorageProvider
         implements IServerExtensionProvider<CompoundTag> {
 
@@ -82,41 +82,27 @@ public final class VaultJadePlugin implements IWailaPlugin {
             }
             VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
                 ? resolved : vault;
-            List<FluidStack> fluids = new ArrayList<>();
-            long totalCapacity = 0;
+            List<CopperStorage> tanks = new ArrayList<>();
             for (VaultBlockEntity part : controller.parts()) {
-                if (!(part.storage() instanceof CopperStorage copper)) {
-                    continue;
-                }
-                totalCapacity += copper.capacityMb();
-                if (copper.fluid().isEmpty()) {
-                    continue;
-                }
-                FluidStack fluid = copper.fluid();
-                int index = -1;
-                for (int i = 0; i < fluids.size(); i++) {
-                    if (FluidStack.isSameFluidSameComponents(fluids.get(i), fluid)) {
-                        index = i;
-                        break;
-                    }
-                }
-                if (index < 0) {
-                    fluids.add(fluid.copy());
-                } else {
-                    fluids.get(index).grow(fluid.getAmount());
+                if (part.storage() instanceof CopperStorage copper) {
+                    tanks.add(copper);
                 }
             }
-            if (fluids.isEmpty()) {
-                return List.of();
-            }
+            FluidBarSummary.Summary summary = FluidBarSummary.summarize(tanks);
             List<CompoundTag> views = new ArrayList<>();
-            for (FluidStack fluid : fluids) {
+            for (FluidBarSummary.Bar bar : summary.bars()) {
+                FluidStack fluid = bar.fluid();
                 Fluid type = fluid.getFluid();
                 JadeFluidObject object = JadeFluidObject.of(
                     type, fluid.getAmount(), fluid.getComponentsPatch());
-                views.add(FluidView.writeDefault(object, totalCapacity));
+                views.add(FluidView.writeDefault(object, bar.capacity()));
             }
-            return List.of(new ViewGroup<>(views));
+            if (summary.emptyCapacity() > 0) {
+                // Jade renders this as the gray "Empty 40B" line.
+                views.add(FluidView.writeDefault(
+                    JadeFluidObject.empty(), summary.emptyCapacity()));
+            }
+            return views.isEmpty() ? List.of() : List.of(new ViewGroup<>(views));
         }
 
         @Override
@@ -135,9 +121,14 @@ public final class VaultJadePlugin implements IWailaPlugin {
             for (ViewGroup<CompoundTag> group : groups) {
                 List<FluidView> views = new ArrayList<>();
                 for (CompoundTag view : group.views) {
-                    views.add(FluidView.readDefault(view));
+                    FluidView parsed = FluidView.readDefault(view);
+                    if (parsed != null) {
+                        views.add(parsed);
+                    }
                 }
-                result.add(new ClientViewGroup<>(views));
+                if (!views.isEmpty()) {
+                    result.add(new ClientViewGroup<>(views));
+                }
             }
             return result;
         }
