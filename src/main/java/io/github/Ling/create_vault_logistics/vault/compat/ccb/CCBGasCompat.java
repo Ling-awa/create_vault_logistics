@@ -244,16 +244,16 @@ public final class CCBGasCompat {
             return false;
         }
 
-        // Also exercise the pressure-based path used by CCB's gas unpackager.
+        // Also exercise the exact FULL_ONLY atomic path used by CCB's gas packager.
         long pressureFirst = net.ty.createcraftedbeginning.content.airtights.balloon
             .BalloonGasTransferPlan.plan(handler, sample.copyWithAmount(each), 100_000L,
                 net.ty.createcraftedbeginning.content.airtights.balloon
-                    .BalloonGasTransferPlan.TransferPolicy.BEST_EFFORT)
+                    .BalloonGasTransferPlan.TransferPolicy.FULL_ONLY)
             .execute().transferredAmount();
         long pressureSecond = net.ty.createcraftedbeginning.content.airtights.balloon
             .BalloonGasTransferPlan.plan(handler, sample.copyWithAmount(each), 100_000L,
                 net.ty.createcraftedbeginning.content.airtights.balloon
-                    .BalloonGasTransferPlan.TransferPolicy.BEST_EFFORT)
+                    .BalloonGasTransferPlan.TransferPolicy.FULL_ONLY)
             .execute().transferredAmount();
         io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.info(
             "[gas] multiblock pressure selftest at {}: first={}, second={}",
