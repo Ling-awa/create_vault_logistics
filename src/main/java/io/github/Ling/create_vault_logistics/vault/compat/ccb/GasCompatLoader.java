@@ -188,6 +188,22 @@ public final class GasCompatLoader {
         }
     }
 
+    /** Jade-only: write merged CCB gas view data into the accessor's server tag. */
+    public static void jadeGasData(ServerLevel level, BlockPos pos, net.minecraft.nbt.CompoundTag tag) {
+        if (!available()) {
+            return;
+        }
+        try {
+            Class<?> bridge = Class.forName(
+                "io.github.Ling.create_vault_logistics.vault.compat.ccb.CCBGasJadeCompat");
+            Method method = bridge.getMethod("appendData",
+                ServerLevel.class, BlockPos.class, net.minecraft.nbt.CompoundTag.class);
+            method.invoke(null, level, pos, tag);
+        } catch (ReflectiveOperationException ignored) {
+            // Jade or CCB Jade integration is absent; the text summary still works.
+        }
+    }
+
     public static net.minecraft.world.item.ItemStack gasVirtual(
         net.minecraft.world.item.ItemStack balloon) {
         if (!available()) {

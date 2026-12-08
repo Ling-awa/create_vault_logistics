@@ -31,9 +31,7 @@ import snownee.jade.api.config.IPluginConfig;
 public final class VaultJadePlugin implements IWailaPlugin {
 
     private static final String TAG = "VaultSummary";
-    private static final net.minecraft.resources.ResourceLocation CCB_GAS_STORAGE =
-        net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
-            "createcraftedbeginning", "gas_storage_block_tooltip");
+
 
     @Override
     public void register(IWailaCommonRegistration registration) {
@@ -62,6 +60,10 @@ public final class VaultJadePlugin implements IWailaPlugin {
                     entry.putLong("Amount", gas.amount());
                     entry.putLong("Capacity", gas.capacity());
                     entries.add(entry);
+                }
+                // Let CCB render its normal gas bars, but from merged one-bar-per-gas data.
+                if (accessor.getLevel() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+                    GasCompatLoader.jadeGasData(serverLevel, accessor.getPosition(), tag);
                 }
             }
             if (!entries.isEmpty()) {
@@ -115,6 +117,12 @@ public final class VaultJadePlugin implements IWailaPlugin {
         public net.minecraft.resources.ResourceLocation getUid() {
             return CreateVaultLogistics.asResource("vault_summary_data");
         }
+
+        @Override
+        public int getDefaultPriority() {
+            // Run after CCB/vanilla data providers so merged gas data wins.
+            return 100;
+        }
     }
 
     private static final class ComponentProvider implements IBlockComponentProvider {
@@ -125,7 +133,6 @@ public final class VaultJadePlugin implements IWailaPlugin {
             tooltip.remove(JadeIds.UNIVERSAL_FLUID_STORAGE);
             tooltip.remove(JadeIds.UNIVERSAL_FLUID_STORAGE_DEFAULT);
             tooltip.remove(JadeIds.UNIVERSAL_FLUID_STORAGE_DETAILED);
-            tooltip.remove(CCB_GAS_STORAGE);
 
             CompoundTag data = accessor.getServerData();
             if (!data.contains(TAG, net.minecraft.nbt.Tag.TAG_LIST)) {
