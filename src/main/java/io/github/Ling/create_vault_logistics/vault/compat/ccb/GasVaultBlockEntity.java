@@ -49,8 +49,15 @@ public class GasVaultBlockEntity extends VaultBlockEntity implements GasInventor
         } else if (handlers.size() == 1) {
             gasCapability = handlers.get(0);
         } else {
-            gasCapability = new CombinedGasStorageHandler(
+            CombinedGasStorageHandler combined = new VarietyGasVaultHandler(
                 handlers.toArray(GasStorageHandler[]::new));
+            gasCapability = combined;
+            if (level != null && !level.isClientSide) {
+                io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.info(
+                    "[gas] {} combined {} part(s), {} tank(s), first maxAmount={}",
+                    worldPosition, handlers.size(), combined.getTanks(),
+                    combined.getTankMaxAmount(0));
+            }
         }
         return gasCapability;
     }
