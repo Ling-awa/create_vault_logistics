@@ -91,24 +91,16 @@ public final class CCBGasCompat {
         if (handler == null || requested.isEmpty()) {
             return false;
         }
-        if (!(handler instanceof GasStorageHandler storage)) {
-            return handler.fill(requested.copy(), GasAction.SIMULATE) >= requested.getAmount();
-        }
-        long free = 0;
-        for (int tank = 0; tank < storage.getTanks(); tank++) {
-            GasStack existing = storage.getGasInTank(tank);
-            long tankFree = storage.getTankMaxAmount(tank);
-            if (!existing.isEmpty()) {
-                if (!GasStack.isSameGasSameComponents(existing, requested)) {
-                    continue;
-                }
-                tankFree -= existing.getAmount();
-            }
-            if (tankFree > 0) {
-                free += tankFree;
-            }
-        }
-        return free >= requested.getAmount();
+        // Use the same FULL_ONLY pressure plan as CCB's gas packager. A plain
+        // amount/capacity check misses tank pressure and per-tank type constraints.
+        long pressure = net.ty.createcraftedbeginning.content.airtights.balloon
+            .BalloonPressureSemantics.ambientPressurePa(
+                station.getLevel(), station.getBlockPos());
+        return net.ty.createcraftedbeginning.content.airtights.balloon
+            .BalloonGasTransferPlan.plan(handler, requested.copy(), pressure,
+                net.ty.createcraftedbeginning.content.airtights.balloon
+                    .BalloonGasTransferPlan.TransferPolicy.FULL_ONLY)
+            .acceptsEntireBalloon();
     }
 
     /**
