@@ -139,6 +139,44 @@ public final class CCBGasCompat {
         return result;
     }
 
+    /** Gas contents for a network packager's target container, even without a station. */
+    public static List<GasContent> gasVirtualContentsAt(Level level, BlockPos pos) {
+        List<GasContent> result = new ArrayList<>();
+        if (level == null || pos == null) {
+            return result;
+        }
+        GasHandler handler = level.getCapability(GasCapabilities.BLOCK, pos, null);
+        if (handler == null) {
+            return result;
+        }
+        List<GasStack> gases = new ArrayList<>();
+        for (int tank = 0; tank < handler.getTanks(); tank++) {
+            GasStack gas = handler.getGasInTank(tank);
+            if (gas.isEmpty()) {
+                continue;
+            }
+            GasStack found = null;
+            for (GasStack existing : gases) {
+                if (GasStack.isSameGasSameComponents(existing, gas)) {
+                    found = existing;
+                    break;
+                }
+            }
+            if (found == null) {
+                gases.add(gas.copy());
+            } else {
+                found.grow(gas.getAmount());
+            }
+        }
+        for (GasStack gas : gases) {
+            ItemStack virtual = VirtualGasItems.createVirtualItem(gas.copyWithAmount(1));
+            if (!virtual.isEmpty()) {
+                result.add(new GasContent(virtual, gas.getAmount()));
+            }
+        }
+        return result;
+    }
+
     /** Build the pure planner's per-block gas tank view for every addressed air vault. */
     public static List<WarehouseGasPlanner.Station> snapshotGasStations(
         ServerLevel level, InboundCheckpointBlockEntity checkpoint, String stagingAddress) {

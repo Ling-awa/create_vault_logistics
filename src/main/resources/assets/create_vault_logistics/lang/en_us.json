@@ -40,6 +40,7 @@
   "create_vault_logistics.checkpoint.send_failed": "Sending failed; source packages were kept",
   "create_vault_logistics.checkpoint.sent": "Sent %s packages to the logistics network",
   "create_vault_logistics.checkpoint.unassigned": "Unassigned stacks: %s",
+  "create_vault_logistics.gui.empty_station": "Empty warehouse station",
   "create_vault_logistics.gui.checkpoint_editor": "Edit Warehouse Filter",
   "create_vault_logistics.gui.checkpoint_filter": "Filter for this warehouse",
   "create_vault_logistics.gui.filter": "Filter",
@@ -106,5 +107,6 @@
   "item.create_vault_logistics.gold_vault_upgrade_kit": "Gold Vault Upgrade Kit",
   "item.create_vault_logistics.missing_item": "Missing Item",
   "item.create_vault_logistics.netherite_vault_upgrade_kit": "Netherite Vault Upgrade Kit",
-  "itemGroup.create_vault_logistics.vault_logistics": "Create: Vault Logistics"
+  "itemGroup.create_vault_logistics.vault_logistics": "Create: Vault Logistics",
+  "create.gui.stock_keeper.unsorted_category": "Not Connected to Warehouse Station"
 }

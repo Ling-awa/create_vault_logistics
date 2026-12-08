@@ -40,6 +40,7 @@
   "create_vault_logistics.checkpoint.send_failed": "发送失败，源包裹已保留",
   "create_vault_logistics.checkpoint.sent": "已向物流网络发送 %s 个包裹",
   "create_vault_logistics.checkpoint.unassigned": "未分配堆叠：%s",
+  "create_vault_logistics.gui.empty_station": "空仓库站点",
   "create_vault_logistics.gui.checkpoint_editor": "编辑仓库过滤",
   "create_vault_logistics.gui.checkpoint_filter": "该仓库的过滤",
   "create_vault_logistics.gui.filter": "过滤",
@@ -106,5 +107,6 @@
   "item.create_vault_logistics.gold_vault_upgrade_kit": "金升级工具",
   "item.create_vault_logistics.missing_item": "缺失物品",
   "item.create_vault_logistics.netherite_vault_upgrade_kit": "下界合金升级工具",
-  "itemGroup.create_vault_logistics.vault_logistics": "机械动力：库储物流"
+  "itemGroup.create_vault_logistics.vault_logistics": "机械动力：库储物流",
+  "create.gui.stock_keeper.unsorted_category": "未连接仓库站点"
 }

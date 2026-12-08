@@ -130,6 +130,20 @@ public final class GasCompatLoader {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    public static List<GasContent> gasVirtualContentsAt(Level level, BlockPos pos) {
+        if (!available()) {
+            return List.of();
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("gasVirtualContentsAt",
+                Level.class, BlockPos.class);
+            return (List<GasContent>) method.invoke(null, level, pos);
+        } catch (ReflectiveOperationException failure) {
+            return List.of();
+        }
+    }
+
     public static boolean isGasStation(
         io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity station) {
         if (!available()) {

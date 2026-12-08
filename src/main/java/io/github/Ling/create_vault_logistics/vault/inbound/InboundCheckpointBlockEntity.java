@@ -1174,6 +1174,17 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         int links = 0;
         for (WarehouseBinding binding : bindings()) {
             if (binding.address().isBlank()) {
+                // A packager can monitor a gas container without a warehouse station.
+                // Keep that gas visible under the stock ticker's unsorted category.
+                if (binding.packagers().isEmpty()) {
+                    continue;
+                }
+                links++;
+                for (io.github.Ling.create_vault_logistics.vault.warehouse.GasContent gas
+                    : GasCompatLoader.gasVirtualContentsAt(level, binding.containerPos())) {
+                    ItemStack display = WarehouseRef.markUnsellable(gas.stack());
+                    summary.add(display, (int) Math.min(Integer.MAX_VALUE, gas.amount()));
+                }
                 continue;
             }
             WarehouseStationBlockEntity station = InboundNetwork.station(level, frequency, binding.address());
@@ -1182,7 +1193,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
             links++;
             boolean sellable = binding.status() == WarehouseBindingStatus.READY;
+            boolean hasContent = false;
             for (ItemStack stack : station.stockContents()) {
+                hasContent = true;
                 ItemStack display = WarehouseRef.mark(stack, binding.address());
                 if (!sellable) {
                     display = WarehouseRef.markUnsellable(display);
@@ -1194,6 +1207,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 if (key.isEmpty()) {
                     continue;
                 }
+                hasContent = true;
                 ItemStack display = WarehouseRef.mark(key, binding.address());
                 boolean fluidSellable = sellable && binding.packagers().stream()
                     .anyMatch(packager -> FluidPackageCompat.supports(packager, key));
@@ -1204,6 +1218,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
             for (io.github.Ling.create_vault_logistics.vault.warehouse.GasContent gas
                 : GasCompatLoader.gasVirtualContents(station)) {
+                hasContent = true;
                 ItemStack display = WarehouseRef.mark(gas.stack(), binding.address());
                 boolean gasSellable = sellable && binding.packagers().stream()
                     .anyMatch(GasCompatLoader::supportsPackager);
@@ -1211,6 +1226,16 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     display = WarehouseRef.markUnsellable(display);
                 }
                 summary.add(display, (int) Math.min(Integer.MAX_VALUE, gas.amount()));
+            }
+            if (!hasContent) {
+                // Keep an otherwise-empty station visible in the stock ticker. It is a
+                // placeholder only and can never be ordered.
+                ItemStack placeholder = new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get());
+                placeholder.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                    Component.translatable("create_vault_logistics.gui.empty_station"));
+                placeholder = WarehouseRef.mark(placeholder, binding.address());
+                placeholder = WarehouseRef.markUnsellable(placeholder);
+                summary.add(placeholder, 1);
             }
         }
         summary.contributingLinks = links;
