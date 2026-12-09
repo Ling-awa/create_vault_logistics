@@ -110,12 +110,18 @@ class WarehouseRebalancePlannerTest {
     }
 
     @Test
-    void weakMergeOnlyMovesWhenAFullStackCanForm() {
-        WarehouseRebalancePlanner.Plan noFullStack = plan(
+    void weakMergeMergesPartialsWheneverItFreesASlot() {
+        WarehouseRebalancePlanner.Plan partial = plan(
             WarehouseMergeMode.WEAK, 0, 0,
             List.of(general("a", 1, stack(Items.OAK_PLANKS, 10)),
                 general("b", 1, stack(Items.OAK_PLANKS, 20))));
-        assertTrue(noFullStack.isEmpty());
+        assertEquals(10, moved(partial, "a", "b"));
+
+        WarehouseRebalancePlanner.Plan sameContainer = plan(
+            WarehouseMergeMode.WEAK, 0, 0,
+            List.of(general("a", 2,
+                stack(Items.OAK_PLANKS, 10), stack(Items.OAK_PLANKS, 20))));
+        assertEquals(10, moved(sameContainer, "a", "a"));
 
         WarehouseRebalancePlanner.Plan fullStack = plan(
             WarehouseMergeMode.WEAK, 0, 0,
@@ -126,14 +132,14 @@ class WarehouseRebalancePlannerTest {
     }
 
     @Test
-    void weakMergeLeavesGeneralItemsAloneWhenPreferredVaultIsFull() {
+    void weakMergeStillMergesGeneralPartialsWhenPreferredVaultIsFull() {
         WarehouseRebalancePlanner.Plan plan = plan(
             WarehouseMergeMode.WEAK, 64, 1024,
             List.of(general("a", 1, stack(Items.OAK_PLANKS, 10)),
                 general("b", 1, stack(Items.OAK_PLANKS, 10)),
                 sturdy("sturdy", 0)));
 
-        assertTrue(plan.isEmpty());
+        assertEquals(10, moved(plan, "a", "b"));
     }
 
     @Test

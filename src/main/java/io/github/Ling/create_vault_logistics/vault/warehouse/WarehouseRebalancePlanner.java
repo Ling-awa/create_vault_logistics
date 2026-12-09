@@ -505,9 +505,13 @@ public final class WarehouseRebalancePlanner {
     }
 
     /**
-     * Weak merge for ordinary slot inventories: only move partial stacks when the move
-     * actually completes at least one full stack. A 10 + 20 merge that leaves both stacks
-     * partial is not worth moving back and forth.
+     * Weak merge for ordinary slot inventories: merge same-item partial stacks whenever
+     * the move empties the source slot. 10 + 20 -> 30 is worthwhile because it removes
+     * one occupied slot, even though the result is not a full stack.
+     *
+     * <p>Only the source's first matching slot is used. The executor extracts matching
+     * slots in index order, so requesting a later partial would actually take items from
+     * the earlier slot and leave the source fragmented.
      */
     private static void weakMergeGeneral(Info info, List<Container> containers, List<Move> moves) {
         record Partial(Container container, int slot) {
@@ -515,7 +519,7 @@ public final class WarehouseRebalancePlanner {
         boolean movedAny = true;
         while (movedAny) {
             movedAny = false;
-            List<Partial> partials = new ArrayList<>();
+            List<Partial> sources = new ArrayList<>();
             for (Container container : containers) {
                 if (container.kind != Kind.GENERAL || container.storage.slots().isEmpty()) {
                     continue;
@@ -526,48 +530,64 @@ public final class WarehouseRebalancePlanner {
                     if (!info.key.matches(stack)) {
                         continue;
                     }
-                    int max = Math.max(1, stack.getMaxStackSize());
-                    if (stack.getCount() < max) {
-                        partials.add(new Partial(container, slot));
+                    // Only the first matching slot can be emptied safely; extraction
+                    // always consumes that slot first.
+                    if (stack.getCount() < Math.max(1, stack.getMaxStackSize())) {
+                        sources.add(new Partial(container, slot));
                     }
+                    break;
                 }
             }
             outer:
-            for (Partial source : partials) {
+            for (Partial source : sources) {
                 ItemStack sourceStack = source.container.storage.slots().get(source.slot);
                 if (sourceStack.isEmpty() || !info.key.matches(sourceStack)) {
                     continue;
                 }
-                int sourceMax = Math.max(1, sourceStack.getMaxStackSize());
                 int sourceCount = sourceStack.getCount();
-                if (sourceCount >= sourceMax) {
+                if (sourceCount <= 0) {
                     continue;
                 }
-                for (Partial target : partials) {
-                    if (target.container == source.container) {
+                for (Container targetContainer : containers) {
+                    if (targetContainer.kind != Kind.GENERAL || targetContainer.storage.slots().isEmpty()) {
                         continue;
                     }
-                    ItemStack targetStack = target.container.storage.slots().get(target.slot);
-                    if (!info.key.matches(targetStack)) {
+                    long targetPartialFree = 0;
+                    int targetSlot = -1;
+                    List<ItemStack> targetSlots = targetContainer.storage.slots();
+                    for (int slot = 0; slot < targetSlots.size(); slot++) {
+                        if (targetContainer == source.container && slot == source.slot) {
+                            continue;
+                        }
+                        ItemStack targetStack = targetSlots.get(slot);
+                        if (!info.key.matches(targetStack)) {
+                            continue;
+                        }
+                        int max = Math.max(1, targetStack.getMaxStackSize());
+                        int free = Math.max(0, max - targetStack.getCount());
+                        targetPartialFree += free;
+                        if (targetSlot < 0 && free > 0) {
+                            targetSlot = slot;
+                        }
+                    }
+                    if (targetSlot < 0 || targetPartialFree < sourceCount) {
                         continue;
                     }
-                    int targetMax = Math.max(1, targetStack.getMaxStackSize());
-                    int targetCount = targetStack.getCount();
-                    int free = targetMax - targetCount;
-                    if (free <= 0 || sourceCount + targetCount < targetMax) {
+                    // Extract first, then insert: for a same-container merge this makes
+                    // the source slot empty and lets insertion fill the other partial.
+                    source.container.storage.slots().set(source.slot, ItemStack.EMPTY);
+                    long inserted = targetContainer.storage.insert(
+                        info.key.prototype().copyWithCount(sourceCount));
+                    if (inserted != sourceCount) {
+                        // Should not happen after the partial-free check; roll back.
+                        source.container.storage.slots().set(source.slot, sourceStack);
+                        if (inserted > 0) {
+                            targetContainer.storage.extract(info.key, inserted);
+                        }
                         continue;
                     }
-                    int moved = Math.min(sourceCount, free);
-                    if (moved <= 0) {
-                        continue;
-                    }
-                    targetStack.grow(moved);
-                    sourceStack.shrink(moved);
-                    if (sourceStack.isEmpty()) {
-                        source.container.storage.slots().set(source.slot, ItemStack.EMPTY);
-                    }
-                    moves.add(new Move(source.container.address, target.container.address,
-                        info.key.prototype().copyWithCount(moved)));
+                    moves.add(new Move(source.container.address, targetContainer.address,
+                        info.key.prototype().copyWithCount(sourceCount)));
                     movedAny = true;
                     break outer;
                 }
