@@ -75,6 +75,26 @@ class WarehouseGasPlannerTest {
     }
 
     @Test
+    void filteredAirVaultKeepsExistingGasTypesWithoutPausing() {
+        // H: 3 gases and a filter that only accepts STONE. I: one STONE tank.
+        // DIRT/GRAVEL cannot enter H through the filter, but they already live there;
+        // they must not be reported as unresolved and pause the task.
+        WarehouseGasPlanner.Station h = new WarehouseGasPlanner.Station("H", true,
+            List.of(
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10),
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.DIRT), 10),
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.GRAVEL), 10)),
+            key -> key.is(Items.STONE));
+        WarehouseGasPlanner.Station i = new WarehouseGasPlanner.Station("I", true,
+            List.of(new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 5)));
+
+        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
+            List.of(h, i), WarehouseMergeMode.WEAK);
+
+        assertTrue(plan.unresolved().isEmpty());
+    }
+
+    @Test
     void gasFilterRejectedTargetIsNotUsed() {
         WarehouseGasPlanner.Station source = new WarehouseGasPlanner.Station("D", false, List.of(
             new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 50)));

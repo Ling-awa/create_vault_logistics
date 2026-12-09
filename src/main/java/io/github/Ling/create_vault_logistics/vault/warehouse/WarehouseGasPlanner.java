@@ -85,7 +85,7 @@ public final class WarehouseGasPlanner {
                 assigned.put(tank, key);
                 remaining -= desired;
             }
-            if (remaining > 0) {
+            if (remaining > 0 && !hasAirHome(stations, key)) {
                 merge(unresolved, key, remaining);
             }
         }
@@ -227,6 +227,25 @@ public final class WarehouseGasPlanner {
             }
             return total;
         }
+    }
+
+    /**
+     * A gas that already sits in an air vault has a valid home even if that vault's
+     * filter would reject new gas of this type. Filters choose destinations for moves;
+     * they must not make existing contents "unresolved" and pause the whole task.
+     */
+    private static boolean hasAirHome(List<Station> stations, ItemStack key) {
+        for (Station station : stations) {
+            if (!station.air) {
+                continue;
+            }
+            for (Tank tank : station.tanks) {
+                if (tank.amount > 0 && tank.matches(key)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static final class Surplus {
