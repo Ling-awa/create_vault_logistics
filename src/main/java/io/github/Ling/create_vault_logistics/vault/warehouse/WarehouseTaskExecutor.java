@@ -58,6 +58,8 @@ public final class WarehouseTaskExecutor {
     private static final Map<UUID, Long> WAITING_FOR_STAGING = new HashMap<>();
     /** First tick a task saw only rebalance staging work that would not drain. */
     private static final Map<UUID, Long> STAGING_STUCK_SINCE = new HashMap<>();
+    /** Paused tasks rebuild their cached plans periodically so fixed targets can resume them. */
+    private static final Map<UUID, Long> PAUSED_REPLAN_AT = new HashMap<>();
     private static final Set<UUID> FLUID_REPLAN = new HashSet<>();
 
     private WarehouseTaskExecutor() {
@@ -81,6 +83,7 @@ public final class WarehouseTaskExecutor {
         LAST_SEND.keySet().retainAll(live);
         WAITING_FOR_STAGING.keySet().retainAll(live);
         STAGING_STUCK_SINCE.keySet().retainAll(live);
+        PAUSED_REPLAN_AT.keySet().retainAll(live);
         FLUID_REPLAN.retainAll(live);
         for (ServerLevel level : server.getAllLevels()) {
             WarehouseTaskSavedData data = WarehouseTaskSavedData.get(level);
@@ -109,6 +112,22 @@ public final class WarehouseTaskExecutor {
             return;
         }
         boolean wasPaused = task.state() == WarehouseTaskState.PAUSED;
+        if (wasPaused) {
+            // A paused task keeps its old plan. If the player fixes the destination
+            // (frees capacity, changes a filter, adds a station), that cached plan
+            // would keep reporting the same unresolved entries forever. Rebuild it
+            // on a slow cadence so the task can recover by itself.
+            long now = level.getGameTime();
+            long next = PAUSED_REPLAN_AT.getOrDefault(task.id(), 0L);
+            if (now >= next) {
+                PLANS.remove(task.id());
+                FLUID_PLANS.remove(task.id());
+                GAS_PLANS.remove(task.id());
+                PAUSED_REPLAN_AT.put(task.id(), now + 200);
+            }
+        } else {
+            PAUSED_REPLAN_AT.remove(task.id());
+        }
 
         Long waitingSince = WAITING_FOR_STAGING.get(task.id());
         if (waitingSince != null) {
@@ -200,6 +219,7 @@ public final class WarehouseTaskExecutor {
             GAS_PLANS.remove(task.id());
             LAST_SEND.remove(task.id());
             WAITING_FOR_STAGING.remove(task.id());
+            PAUSED_REPLAN_AT.remove(task.id());
             CreateVaultLogistics.LOGGER.info("[tasks] {} completed at {}", task.id(), task.checkpointPos());
             return;
         }
