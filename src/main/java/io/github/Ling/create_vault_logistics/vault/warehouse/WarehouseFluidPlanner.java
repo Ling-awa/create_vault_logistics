@@ -3,9 +3,11 @@ package io.github.Ling.create_vault_logistics.vault.warehouse;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
@@ -70,6 +72,7 @@ public final class WarehouseFluidPlanner {
         List<Move> moves = new ArrayList<>();
         if (!strong) {
             weakMerge(stations, moves);
+            weakRelocateForced(stations, moves);
         }
 
         // Weak merge only top-ups existing same-fluid tanks. Strong merge also claims
@@ -262,6 +265,140 @@ public final class WarehouseFluidPlanner {
                 }
             }
         }
+    }
+
+    /**
+     * Relocate forced filter mismatches into a slot that is currently occupied by another
+     * forced mismatch. This permits swaps/chains: the package network's staging acts as
+     * the temporary buffer while the two source slots are drained.
+     */
+    private static void weakRelocateForced(List<Station> stations, List<Move> moves) {
+        Map<Tank, Tank> placed = new HashMap<>();
+        Set<Tank> visiting = new HashSet<>();
+        for (Station station : stations) {
+            for (Tank tank : station.tanks) {
+                if (tank.fluid.isEmpty() || placed.containsKey(tank)) {
+                    continue;
+                }
+                FluidKey key = FluidKey.of(tank.fluid);
+                if (!station.filtered || station.accepts(key)) {
+                    continue;
+                }
+                placeForced(station, tank, stations, placed, visiting);
+            }
+        }
+        if (placed.isEmpty()) {
+            return;
+        }
+        record Relocation(Tank source, Station sourceStation, Tank target,
+                          Station targetStation, FluidKey key, int amount) {
+        }
+        List<Relocation> relocations = new ArrayList<>();
+        for (Map.Entry<Tank, Tank> entry : placed.entrySet()) {
+            Tank source = entry.getKey();
+            Tank target = entry.getValue();
+            if (source.fluid.isEmpty()) {
+                continue;
+            }
+            Station sourceStation = stationOf(stations, source);
+            Station targetStation = stationOf(stations, target);
+            if (sourceStation == null || targetStation == null) {
+                continue;
+            }
+            relocations.add(new Relocation(source, sourceStation, target, targetStation,
+                FluidKey.of(source.fluid), source.fluid.getAmount()));
+        }
+        // Clear all sources first, then fill targets. This makes cycles work: a target
+        // can be a source in the same relocation set.
+        for (Relocation relocation : relocations) {
+            relocation.source.setFluid(FluidStack.EMPTY);
+        }
+        for (Relocation relocation : relocations) {
+            if (relocation.target.matches(relocation.key)) {
+                relocation.target.setFluid(relocation.target.fluid.copyWithAmount(
+                    relocation.target.fluid.getAmount() + relocation.amount));
+            } else {
+                relocation.target.setFluid(
+                    relocation.key.prototype().copyWithAmount(relocation.amount));
+            }
+            moves.add(new Move(relocation.sourceStation.address,
+                relocation.targetStation.address,
+                relocation.key.prototype().copyWithAmount(relocation.amount),
+                relocation.source.slot(), relocation.target.slot()));
+        }
+    }
+
+    private static boolean placeForced(Station sourceStation, Tank source,
+                                       List<Station> stations, Map<Tank, Tank> placed,
+                                       Set<Tank> visiting) {
+        if (placed.containsKey(source)) {
+            return true;
+        }
+        if (!visiting.add(source)) {
+            return false;
+        }
+        FluidKey key = FluidKey.of(source.fluid);
+        int amount = source.fluid.getAmount();
+        try {
+            for (boolean filteredTarget : new boolean[] {true, false}) {
+                for (Station targetStation : stations) {
+                    if (!targetStation.targetable
+                        || targetStation.filtered != filteredTarget
+                        || !targetStation.accepts(key)) {
+                        continue;
+                    }
+                    for (Tank target : targetStation.tanks) {
+                        if (target == source || placed.containsValue(target)) {
+                            continue;
+                        }
+                        if (target.matches(key)) {
+                            if (target.capacity - target.fluid.getAmount() >= amount) {
+                                placed.put(source, target);
+                                return true;
+                            }
+                            continue;
+                        }
+                        if (target.fluid.isEmpty()) {
+                            if (target.capacity >= amount) {
+                                placed.put(source, target);
+                                return true;
+                            }
+                            continue;
+                        }
+                        FluidKey occupied = FluidKey.of(target.fluid);
+                        if (!targetStation.filtered || targetStation.accepts(occupied)) {
+                            continue;
+                        }
+                        if (target.capacity < amount
+                            || source.capacity < target.fluid.getAmount()) {
+                            continue;
+                        }
+                        if (visiting.contains(target)) {
+                            placed.put(source, target);
+                            return true;
+                        }
+                        if (placeForced(targetStation, target, stations, placed, visiting)) {
+                            placed.put(source, target);
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        } finally {
+            visiting.remove(source);
+        }
+    }
+
+    private static Station stationOf(List<Station> stations, Tank tank) {
+        for (Station station : stations) {
+            for (Tank candidate : station.tanks) {
+                if (candidate == tank) {
+                    return station;
+                }
+            }
+        }
+        return null;
     }
 
     private static List<Station> readStations(ServerLevel level,
