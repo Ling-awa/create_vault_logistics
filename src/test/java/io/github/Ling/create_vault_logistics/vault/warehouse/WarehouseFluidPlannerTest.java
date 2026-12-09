@@ -66,6 +66,61 @@ class WarehouseFluidPlannerTest {
     }
 
     @Test
+    void filteredFluidTargetIsPreferredOverUnfiltered() {
+        WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station(
+            "D", false, List.of(
+                new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))));
+        WarehouseFluidPlanner.Station filtered = new WarehouseFluidPlanner.Station(
+            "F", true, List.of(
+                new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)),
+            true, false, true, fluid -> fluid.getFluid() == Fluids.WATER);
+        WarehouseFluidPlanner.Station unfiltered = new WarehouseFluidPlanner.Station(
+            "G", true, List.of(
+                new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(source, filtered, unfiltered), WarehouseMergeMode.STRONG);
+
+        assertFalse(plan.batches().isEmpty());
+        assertEquals("F", plan.batches().get(0).targetAddress());
+        assertTrue(plan.unresolved().isEmpty());
+    }
+
+    @Test
+    void fluidRejectedByItsCurrentFilterMovesToAnAcceptedTarget() {
+        WarehouseFluidPlanner.Station current = new WarehouseFluidPlanner.Station(
+            "H", true, List.of(
+                new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))),
+            true, false, true, fluid -> false);
+        WarehouseFluidPlanner.Station target = new WarehouseFluidPlanner.Station(
+            "I", true, List.of(
+                new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(current, target), WarehouseMergeMode.STRONG);
+
+        assertTrue(plan.unresolved().isEmpty());
+        assertEquals(10_000, plan.batches().stream()
+            .filter(batch -> batch.sourceAddress().equals("H"))
+            .filter(batch -> batch.targetAddress().equals("I"))
+            .mapToInt(batch -> batch.fluid().getAmount()).sum());
+    }
+
+    @Test
+    void fluidRejectedByItsCurrentFilterWithoutTargetIsUnresolved() {
+        WarehouseFluidPlanner.Station current = new WarehouseFluidPlanner.Station(
+            "H", true, List.of(
+                new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))),
+            true, false, true, fluid -> false);
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(current), WarehouseMergeMode.WEAK);
+
+        assertTrue(plan.batches().isEmpty());
+        assertFalse(plan.unresolved().isEmpty());
+    }
+
+    @Test
     void threeFluidTypeVaultDoesNotAcceptAFourthType() {
         WarehouseFluidPlanner.Station full = new WarehouseFluidPlanner.Station("F", true, List.of(
             new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER)),

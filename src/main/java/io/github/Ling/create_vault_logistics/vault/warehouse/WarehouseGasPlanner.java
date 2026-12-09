@@ -58,7 +58,7 @@ public final class WarehouseGasPlanner {
             // Best-fit by slot size: choose the largest eligible tanks first, then
             // progressively smaller ones. This minimises the number of occupied slots
             // and consolidates gas out of small tanks when a larger tank can hold it.
-            List<Tank> candidates = new ArrayList<>();
+            List<Candidate> candidates = new ArrayList<>();
             for (Station station : stations) {
                 if (!station.air || !station.accepts(key)) {
                     continue;
@@ -66,14 +66,19 @@ public final class WarehouseGasPlanner {
                 for (Tank tank : station.tanks) {
                     if (tank.matches(key)
                         || (strong && tank.isEmpty() && !assigned.containsKey(tank))) {
-                        candidates.add(tank);
+                        candidates.add(new Candidate(station, tank));
                     }
                 }
             }
+            // An explicitly filtered station is a better home than an unfiltered
+            // fallback: prefer it, then use capacity/free space as the tie-breaker.
             candidates.sort(Comparator
-                .comparingLong((Tank tank) -> tank.capacity).reversed()
-                .thenComparingLong(tank -> tank.free()));
-            for (Tank tank : candidates) {
+                .comparing((Candidate candidate) -> !candidate.station.filtered)
+                .thenComparing(Comparator.comparingLong(
+                    (Candidate candidate) -> candidate.tank.capacity).reversed())
+                .thenComparingLong(candidate -> candidate.tank.free()));
+            for (Candidate candidate : candidates) {
+                Tank tank = candidate.tank;
                 if (remaining <= 0) {
                     break;
                 }
@@ -85,7 +90,7 @@ public final class WarehouseGasPlanner {
                 assigned.put(tank, key);
                 remaining -= desired;
             }
-            if (remaining > 0 && !hasAirHome(stations, key)) {
+            if (remaining > 0) {
                 merge(unresolved, key, remaining);
             }
         }
@@ -204,14 +209,19 @@ public final class WarehouseGasPlanner {
     }
 
     public record Station(String address, boolean air, List<Tank> tanks,
-                          Predicate<ItemStack> accepts) {
+                          Predicate<ItemStack> accepts, boolean filtered) {
         public Station {
             tanks = List.copyOf(tanks);
             accepts = accepts == null ? key -> true : accepts;
         }
 
+        public Station(String address, boolean air, List<Tank> tanks,
+                       Predicate<ItemStack> accepts) {
+            this(address, air, tanks, accepts, false);
+        }
+
         public Station(String address, boolean air, List<Tank> tanks) {
-            this(address, air, tanks, key -> true);
+            this(address, air, tanks, key -> true, false);
         }
 
         public boolean accepts(ItemStack key) {
@@ -229,23 +239,7 @@ public final class WarehouseGasPlanner {
         }
     }
 
-    /**
-     * A gas that already sits in an air vault has a valid home even if that vault's
-     * filter would reject new gas of this type. Filters choose destinations for moves;
-     * they must not make existing contents "unresolved" and pause the whole task.
-     */
-    private static boolean hasAirHome(List<Station> stations, ItemStack key) {
-        for (Station station : stations) {
-            if (!station.air) {
-                continue;
-            }
-            for (Tank tank : station.tanks) {
-                if (tank.amount > 0 && tank.matches(key)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+    private record Candidate(Station station, Tank tank) {
     }
 
     private static final class Surplus {

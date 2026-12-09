@@ -281,7 +281,8 @@ public final class CCBGasCompat {
             }
             if (!tanks.isEmpty()) {
                 result.add(new WarehouseGasPlanner.Station(
-                    address, true, tanks, settings::acceptsGas));
+                    address, true, tanks, settings::acceptsGas,
+                    !settings.filter().isEmpty()));
             }
         }
         return result;

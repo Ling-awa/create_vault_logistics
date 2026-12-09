@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.data.VaultKind;
@@ -76,22 +77,27 @@ public final class WarehouseFluidPlanner {
 
         for (FluidKey key : fluids) {
             long remaining = totals.getOrDefault(key, 0L);
-            List<Tank> candidates = new ArrayList<>();
+            List<Candidate> candidates = new ArrayList<>();
             for (Station station : stations) {
-                if (!station.targetable) {
+                if (!station.targetable || !station.accepts(key)) {
                     continue;
                 }
                 for (Tank tank : station.tanks) {
                     if (tank.matches(key)
                         || (strong && tank.fluid.isEmpty() && !assigned.containsKey(tank))) {
-                        candidates.add(tank);
+                        candidates.add(new Candidate(station, tank));
                     }
                 }
             }
+            // A filter that explicitly accepts this fluid is a better home than an
+            // unfiltered tank; only then fall back to capacity/free-space ordering.
             candidates.sort(Comparator
-                .comparingLong((Tank tank) -> tank.capacity).reversed()
-                .thenComparingLong(tank -> tank.free()));
-            for (Tank tank : candidates) {
+                .comparing((Candidate candidate) -> !candidate.station.filtered)
+                .thenComparing(Comparator.comparingLong(
+                    (Candidate candidate) -> candidate.tank.capacity).reversed())
+                .thenComparingLong(candidate -> candidate.tank.free()));
+            for (Candidate candidate : candidates) {
+                Tank tank = candidate.tank;
                 if (remaining <= 0) {
                     break;
                 }
@@ -180,6 +186,9 @@ public final class WarehouseFluidPlanner {
             if (!settings.enabled()) {
                 continue;
             }
+            boolean filtered = !settings.filter().isEmpty();
+            Predicate<FluidStack> accepts = fluid -> !filtered
+                || settings.accepts(level, FluidPackageCompat.key(fluid));
             boolean copper = station.target() instanceof VaultBlockEntity vault
                 && vault.variant().kind() == VaultKind.COPPER;
             boolean gas = station.target() instanceof VaultBlockEntity vault
@@ -220,7 +229,8 @@ public final class WarehouseFluidPlanner {
                 }
             }
             if (!tanks.isEmpty()) {
-                result.add(new Station(address, copper, tanks, !shared, shared));
+                result.add(new Station(address, copper, tanks, !shared, shared,
+                    filtered, accepts));
             }
         }
         return result;
@@ -279,13 +289,21 @@ public final class WarehouseFluidPlanner {
         private final List<Tank> tanks;
         private final boolean targetable;
         private final boolean shared;
+        private final boolean filtered;
+        private final Predicate<FluidStack> accepts;
 
         Station(String address, boolean copper, List<Tank> tanks) {
-            this(address, copper, tanks, copper, false);
+            this(address, copper, tanks, copper, false, false, fluid -> true);
         }
 
         Station(String address, boolean copper, List<Tank> tanks,
                 boolean targetable, boolean shared) {
+            this(address, copper, tanks, targetable, shared, false, fluid -> true);
+        }
+
+        Station(String address, boolean copper, List<Tank> tanks,
+                boolean targetable, boolean shared, boolean filtered,
+                Predicate<FluidStack> accepts) {
             this.address = address;
             this.copper = copper;
             this.tanks = tanks;
@@ -293,6 +311,12 @@ public final class WarehouseFluidPlanner {
             // accidentally put them in the target candidate list.
             this.targetable = targetable && !shared;
             this.shared = shared;
+            this.filtered = filtered;
+            this.accepts = accepts == null ? fluid -> true : accepts;
+        }
+
+        private boolean accepts(FluidKey key) {
+            return accepts.test(key.prototype());
         }
 
         private long amount(FluidKey key) {
@@ -304,6 +328,9 @@ public final class WarehouseFluidPlanner {
             }
             return total;
         }
+    }
+
+    private record Candidate(Station station, Tank tank) {
     }
 
     private static final class Surplus {

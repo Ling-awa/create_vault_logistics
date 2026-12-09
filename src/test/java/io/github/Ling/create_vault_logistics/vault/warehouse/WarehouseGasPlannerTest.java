@@ -75,22 +75,60 @@ class WarehouseGasPlannerTest {
     }
 
     @Test
-    void filteredAirVaultKeepsExistingGasTypesWithoutPausing() {
-        // H: 3 gases and a filter that only accepts STONE. I: one STONE tank.
-        // DIRT/GRAVEL cannot enter H through the filter, but they already live there;
-        // they must not be reported as unresolved and pause the task.
+    void filteredAirVaultMovesRejectedGasToAnotherAirVault() {
+        // H only accepts STONE. DIRT/GRAVEL are already in H but no longer match its
+        // filter, so they must move out; I can accept both.
         WarehouseGasPlanner.Station h = new WarehouseGasPlanner.Station("H", true,
             List.of(
                 new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10),
                 new WarehouseGasPlanner.Tank(100, new ItemStack(Items.DIRT), 10),
                 new WarehouseGasPlanner.Tank(100, new ItemStack(Items.GRAVEL), 10)),
-            key -> key.is(Items.STONE));
+            key -> key.is(Items.STONE), true);
         WarehouseGasPlanner.Station i = new WarehouseGasPlanner.Station("I", true,
-            List.of(new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 5)));
+            List.of(
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.DIRT), 5),
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.GRAVEL), 5)));
 
         WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
             List.of(h, i), WarehouseMergeMode.WEAK);
 
+        assertTrue(plan.unresolved().isEmpty());
+        assertEquals(20, plan.batches().stream()
+            .filter(batch -> batch.sourceAddress().equals("H"))
+            .filter(batch -> batch.targetAddress().equals("I"))
+            .mapToLong(WarehouseGasPlanner.Batch::amount).sum());
+    }
+
+    @Test
+    void filteredAirVaultWithoutDestinationLeavesGasUnresolved() {
+        WarehouseGasPlanner.Station h = new WarehouseGasPlanner.Station("H", true,
+            List.of(
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10),
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.DIRT), 10)),
+            key -> key.is(Items.STONE), true);
+
+        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
+            List.of(h), WarehouseMergeMode.WEAK);
+
+        assertTrue(plan.batches().isEmpty());
+        assertFalse(plan.unresolved().isEmpty());
+    }
+
+    @Test
+    void filteredGasTargetIsPreferredOverUnfiltered() {
+        WarehouseGasPlanner.Station source = new WarehouseGasPlanner.Station("I", true,
+            List.of(new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10)));
+        WarehouseGasPlanner.Station filtered = new WarehouseGasPlanner.Station("H", true,
+            List.of(new WarehouseGasPlanner.Tank(100, ItemStack.EMPTY, 0)),
+            key -> key.is(Items.STONE), true);
+        WarehouseGasPlanner.Station unfiltered = new WarehouseGasPlanner.Station("F", true,
+            List.of(new WarehouseGasPlanner.Tank(100, ItemStack.EMPTY, 0)));
+
+        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
+            List.of(source, filtered, unfiltered), WarehouseMergeMode.STRONG);
+
+        assertEquals(1, plan.batches().size());
+        assertEquals("H", plan.batches().get(0).targetAddress());
         assertTrue(plan.unresolved().isEmpty());
     }
 
