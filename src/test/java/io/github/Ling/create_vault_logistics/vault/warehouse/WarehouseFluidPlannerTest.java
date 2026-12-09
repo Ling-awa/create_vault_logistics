@@ -97,7 +97,7 @@ class WarehouseFluidPlannerTest {
                 new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)));
 
         WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
-            List.of(current, target), WarehouseMergeMode.STRONG);
+            List.of(current, target), WarehouseMergeMode.WEAK);
 
         assertTrue(plan.unresolved().isEmpty());
         assertEquals(10_000, plan.batches().stream()

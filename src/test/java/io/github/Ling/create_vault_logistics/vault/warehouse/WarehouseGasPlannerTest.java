@@ -86,8 +86,8 @@ class WarehouseGasPlannerTest {
             key -> key.is(Items.STONE), true);
         WarehouseGasPlanner.Station i = new WarehouseGasPlanner.Station("I", true,
             List.of(
-                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.DIRT), 5),
-                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.GRAVEL), 5)));
+                new WarehouseGasPlanner.Tank(100, ItemStack.EMPTY, 0),
+                new WarehouseGasPlanner.Tank(100, ItemStack.EMPTY, 0)));
 
         WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
             List.of(h, i), WarehouseMergeMode.WEAK);

@@ -77,6 +77,24 @@ public final class WarehouseFluidPlanner {
 
         for (FluidKey key : fluids) {
             long remaining = totals.getOrDefault(key, 0L);
+            // Filter mismatches are forced evictions. Even in WEAK mode they may
+            // claim an empty tank; otherwise the resource could never leave a
+            // filtered container when the only alternatives are empty.
+            boolean forced = false;
+            for (Station station : stations) {
+                if (!station.filtered || station.accepts(key)) {
+                    continue;
+                }
+                for (Tank tank : station.tanks) {
+                    if (tank.matches(key) && tank.fluid.getAmount() > 0) {
+                        forced = true;
+                        break;
+                    }
+                }
+                if (forced) {
+                    break;
+                }
+            }
             List<Candidate> candidates = new ArrayList<>();
             for (Station station : stations) {
                 if (!station.targetable || !station.accepts(key)) {
@@ -84,7 +102,8 @@ public final class WarehouseFluidPlanner {
                 }
                 for (Tank tank : station.tanks) {
                     if (tank.matches(key)
-                        || (strong && tank.fluid.isEmpty() && !assigned.containsKey(tank))) {
+                        || ((strong || forced) && tank.fluid.isEmpty()
+                            && !assigned.containsKey(tank))) {
                         candidates.add(new Candidate(station, tank));
                     }
                 }
