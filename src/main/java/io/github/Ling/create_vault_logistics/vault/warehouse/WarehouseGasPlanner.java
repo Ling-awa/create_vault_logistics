@@ -30,6 +30,13 @@ public final class WarehouseGasPlanner {
             return Plan.EMPTY;
         }
         boolean strong = mergeMode == WarehouseMergeMode.STRONG;
+        // Gas handlers drain in tank order. Weak merge first empties the first matching
+        // tank into another existing tank of the same gas; this is what actually frees a
+        // type slot, instead of relying on a later aggregate allocation.
+        List<Move> moves = new ArrayList<>();
+        if (!strong) {
+            weakMerge(stations, moves);
+        }
         Map<ItemStack, Long> totals = new LinkedHashMap<>();
         for (Station station : stations) {
             for (Tank tank : station.tanks) {
@@ -112,7 +119,6 @@ public final class WarehouseGasPlanner {
             }
         }
 
-        List<Move> moves = new ArrayList<>();
         for (ItemStack key : keys) {
             List<Surplus> surplus = new ArrayList<>();
             List<Demand> demand = new ArrayList<>();
@@ -165,6 +171,77 @@ public final class WarehouseGasPlanner {
         return batches(moves, unresolved);
     }
 
+    /**
+     * Weak gas merge: handlers drain gas in tank order, so only the first matching tank
+     * can be emptied safely. Move its whole amount into an existing same-gas tank (or an
+     * empty tank when the source is a forced filter eviction).
+     */
+    private static void weakMerge(List<Station> stations, List<Move> moves) {
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            outer:
+            for (Station sourceStation : stations) {
+                List<Tank> firstPerGas = new ArrayList<>();
+                for (Tank tank : sourceStation.tanks) {
+                    if (tank.isEmpty()) {
+                        continue;
+                    }
+                    boolean seen = false;
+                    for (Tank first : firstPerGas) {
+                        if (sameGas(first.gas, tank.gas)) {
+                            seen = true;
+                            break;
+                        }
+                    }
+                    if (!seen) {
+                        firstPerGas.add(tank);
+                    }
+                }
+                for (Tank sourceTank : firstPerGas) {
+                    ItemStack key = sourceTank.gas.copyWithCount(1);
+                    long amount = sourceTank.amount;
+                    if (amount <= 0) {
+                        continue;
+                    }
+                    boolean forced = !sourceStation.air
+                        || (sourceStation.filtered && !sourceStation.accepts(key));
+                    for (boolean filteredTarget : new boolean[] {true, false}) {
+                        for (Station targetStation : stations) {
+                            if (!targetStation.air
+                                || targetStation.filtered != filteredTarget
+                                || !targetStation.accepts(key)) {
+                                continue;
+                            }
+                            for (Tank targetTank : targetStation.tanks) {
+                                if (targetTank == sourceTank) {
+                                    continue;
+                                }
+                                long free;
+                                if (targetTank.matches(key)) {
+                                    free = targetTank.capacity - targetTank.amount;
+                                } else if (forced && targetTank.isEmpty()) {
+                                    free = targetTank.capacity;
+                                } else {
+                                    continue;
+                                }
+                                if (free < amount) {
+                                    continue;
+                                }
+                                sourceTank.set(ItemStack.EMPTY, 0);
+                                targetTank.set(key, targetTank.amount + amount);
+                                moves.add(new Move(sourceStation.address,
+                                    targetStation.address, key, amount));
+                                changed = true;
+                                break outer;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private static Plan batches(List<Move> moves, Map<ItemStack, Long> unresolved) {
         List<Batch> batches = new ArrayList<>();
         for (Move move : moves) {
@@ -201,12 +278,18 @@ public final class WarehouseGasPlanner {
 
     public static final class Tank {
         private final long capacity;
-        private final ItemStack gas;
-        private final long amount;
+        private ItemStack gas;
+        private long amount;
         private long desired;
 
         public Tank(long capacity, ItemStack gas, long amount) {
             this.capacity = Math.max(0, capacity);
+            this.gas = gas == null ? ItemStack.EMPTY : gas.copyWithCount(1);
+            this.amount = Math.max(0, Math.min(amount, capacity));
+            this.desired = this.amount;
+        }
+
+        private void set(ItemStack gas, long amount) {
             this.gas = gas == null ? ItemStack.EMPTY : gas.copyWithCount(1);
             this.amount = Math.max(0, Math.min(amount, capacity));
             this.desired = this.amount;

@@ -75,6 +75,37 @@ class WarehouseGasPlannerTest {
     }
 
     @Test
+    void weakMergeEmptiesTheFirstMatchingTankIntoSameStation() {
+        WarehouseGasPlanner.Station station = new WarehouseGasPlanner.Station("A", true,
+            List.of(
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 20),
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10)));
+
+        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
+            List.of(station), WarehouseMergeMode.WEAK);
+
+        assertFalse(plan.batches().isEmpty());
+        assertEquals("A", plan.batches().get(0).sourceAddress());
+        assertEquals("A", plan.batches().get(0).targetAddress());
+        assertEquals(20, plan.batches().stream()
+            .mapToLong(WarehouseGasPlanner.Batch::amount).sum());
+        assertTrue(plan.unresolved().isEmpty());
+    }
+
+    @Test
+    void weakMergeDoesNotUseAnEmptyAirTankForANormalSource() {
+        WarehouseGasPlanner.Station source = new WarehouseGasPlanner.Station("A", true,
+            List.of(new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10)));
+        WarehouseGasPlanner.Station empty = new WarehouseGasPlanner.Station("B", true,
+            List.of(new WarehouseGasPlanner.Tank(100, ItemStack.EMPTY, 0)));
+
+        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
+            List.of(source, empty), WarehouseMergeMode.WEAK);
+
+        assertTrue(plan.batches().isEmpty());
+    }
+
+    @Test
     void filteredAirVaultMovesRejectedGasToAnotherAirVault() {
         // H only accepts STONE. DIRT/GRAVEL are already in H but no longer match its
         // filter, so they must move out; I can accept both.
