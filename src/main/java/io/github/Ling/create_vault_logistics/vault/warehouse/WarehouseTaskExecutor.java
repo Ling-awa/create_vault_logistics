@@ -60,9 +60,16 @@ public final class WarehouseTaskExecutor {
     private static final Map<UUID, Long> STAGING_STUCK_SINCE = new HashMap<>();
     /** Paused tasks rebuild their cached plans periodically so fixed targets can resume them. */
     private static final Map<UUID, Long> PAUSED_REPLAN_AT = new HashMap<>();
+    /** Human-readable reason for the current PAUSED state (diagnostics command). */
+    private static final Map<UUID, String> PAUSE_REASONS = new HashMap<>();
     private static final Set<UUID> FLUID_REPLAN = new HashSet<>();
 
     private WarehouseTaskExecutor() {
+    }
+
+    /** Why the task is currently PAUSED, or an empty string if it is not. */
+    public static String pauseReason(UUID taskId) {
+        return PAUSE_REASONS.getOrDefault(taskId, "");
     }
 
     @SubscribeEvent
@@ -84,6 +91,7 @@ public final class WarehouseTaskExecutor {
         WAITING_FOR_STAGING.keySet().retainAll(live);
         STAGING_STUCK_SINCE.keySet().retainAll(live);
         PAUSED_REPLAN_AT.keySet().retainAll(live);
+        PAUSE_REASONS.keySet().retainAll(live);
         FLUID_REPLAN.retainAll(live);
         for (ServerLevel level : server.getAllLevels()) {
             WarehouseTaskSavedData data = WarehouseTaskSavedData.get(level);
@@ -117,6 +125,7 @@ public final class WarehouseTaskExecutor {
             // (frees capacity, changes a filter, adds a station), that cached plan
             // would keep reporting the same unresolved entries forever. Rebuild it
             // on a slow cadence so the task can recover by itself.
+            PAUSE_REASONS.remove(task.id());
             long now = level.getGameTime();
             long next = PAUSED_REPLAN_AT.getOrDefault(task.id(), 0L);
             if (now >= next) {
@@ -199,11 +208,13 @@ public final class WarehouseTaskExecutor {
         if (plan.isEmpty() && fluidPlan.isEmpty() && gasPlan.isEmpty()) {
             if (!plan.unresolved().isEmpty() || !fluidPlan.unresolved().isEmpty()
                 || !gasPlan.unresolved().isEmpty()) {
+                String reason = "no destination: " + unresolvedSummary(plan, fluidPlan, gasPlan);
+                PAUSE_REASONS.put(task.id(), reason);
                 if (!wasPaused) {
                     CreateVaultLogistics.LOGGER.warn(
-                        "[tasks] {} blocked: {} item, {} fluid, {} gas type(s) have no legal destination",
+                        "[tasks] {} blocked: {} item, {} fluid, {} gas type(s) have no legal destination ({})",
                         task.id(), plan.unresolved().size(), fluidPlan.unresolved().size(),
-                        gasPlan.unresolved().size());
+                        gasPlan.unresolved().size(), reason);
                 }
                 data.updateState(task.id(), WarehouseTaskState.PAUSED);
                 return;
@@ -220,6 +231,7 @@ public final class WarehouseTaskExecutor {
             LAST_SEND.remove(task.id());
             WAITING_FOR_STAGING.remove(task.id());
             PAUSED_REPLAN_AT.remove(task.id());
+            PAUSE_REASONS.remove(task.id());
             CreateVaultLogistics.LOGGER.info("[tasks] {} completed at {}", task.id(), task.checkpointPos());
             return;
         }
@@ -273,6 +285,7 @@ public final class WarehouseTaskExecutor {
             remainingGases, gasPlan.unresolved()));
         if (sent > 0) {
             data.updateState(task.id(), WarehouseTaskState.RUNNING);
+            PAUSE_REASONS.remove(task.id());
             LAST_SEND.put(task.id(), level.getGameTime());
             WAITING_FOR_STAGING.put(task.id(), level.getGameTime());
             STAGING_STUCK_SINCE.remove(task.id());
@@ -287,6 +300,81 @@ public final class WarehouseTaskExecutor {
      *
      * @return true when staging is empty and the task may continue planning/sending
      */
+    private static String unresolvedSummary(WarehouseRebalancePlanner.Plan itemPlan,
+                                            WarehouseFluidPlanner.Plan fluidPlan,
+                                            WarehouseGasPlanner.Plan gasPlan) {
+        List<String> parts = new ArrayList<>();
+        if (!itemPlan.unresolved().isEmpty()) {
+            parts.add("item " + summarizeItems(itemPlan.unresolved()));
+        }
+        if (!fluidPlan.unresolved().isEmpty()) {
+            parts.add("fluid " + summarizeFluids(fluidPlan.unresolved()));
+        }
+        if (!gasPlan.unresolved().isEmpty()) {
+            parts.add("gas " + summarizeGases(gasPlan.unresolved()));
+        }
+        return String.join("; ", parts);
+    }
+
+    private static String summarizeItems(List<ItemStack> stacks) {
+        StringBuilder text = new StringBuilder(stacks.size() + " type(s)");
+        if (!stacks.isEmpty()) {
+            text.append(" [");
+            for (int i = 0; i < Math.min(3, stacks.size()); i++) {
+                if (i > 0) {
+                    text.append(", ");
+                }
+                ItemStack stack = stacks.get(i);
+                text.append(stack.getHoverName().getString()).append(" x").append(stack.getCount());
+            }
+            if (stacks.size() > 3) {
+                text.append(", +").append(stacks.size() - 3).append(" more");
+            }
+            text.append(']');
+        }
+        return text.toString();
+    }
+
+    private static String summarizeFluids(List<FluidStack> fluids) {
+        StringBuilder text = new StringBuilder(fluids.size() + " type(s)");
+        if (!fluids.isEmpty()) {
+            text.append(" [");
+            for (int i = 0; i < Math.min(3, fluids.size()); i++) {
+                if (i > 0) {
+                    text.append(", ");
+                }
+                FluidStack fluid = fluids.get(i);
+                text.append(fluid.getHoverName().getString())
+                    .append(" ").append(fluid.getAmount()).append("mB");
+            }
+            if (fluids.size() > 3) {
+                text.append(", +").append(fluids.size() - 3).append(" more");
+            }
+            text.append(']');
+        }
+        return text.toString();
+    }
+
+    private static String summarizeGases(List<GasContent> gases) {
+        StringBuilder text = new StringBuilder(gases.size() + " type(s)");
+        if (!gases.isEmpty()) {
+            text.append(" [");
+            for (int i = 0; i < Math.min(3, gases.size()); i++) {
+                if (i > 0) {
+                    text.append(", ");
+                }
+                GasContent gas = gases.get(i);
+                text.append(gas.stack().getHoverName().getString())
+                    .append(" ").append(gas.amount()).append(" GU");
+            }
+            if (gases.size() > 3) {
+                text.append(", +").append(gases.size() - 3).append(" more");
+            }
+            text.append(']');
+        }
+        return text.toString();
+    }
+
     private static boolean drainStaging(ServerLevel level,
                                         InboundCheckpointBlockEntity checkpoint,
                                         WarehouseTaskSavedData data,
@@ -315,9 +403,13 @@ public final class WarehouseTaskExecutor {
         }
         STAGING_STUCK_SINCE.remove(task.id());
         WAITING_FOR_STAGING.remove(task.id());
+        String failure = checkpoint.lastFailure();
+        String reason = "staging stuck after " + IN_FLIGHT_TIMEOUT_TICKS + " ticks"
+            + (failure.isBlank() ? "" : ": " + failure);
+        PAUSE_REASONS.put(task.id(), reason);
         CreateVaultLogistics.LOGGER.warn(
-            "[tasks] {} staging still has rebalance work after {} ticks; pausing until it drains",
-            task.id(), IN_FLIGHT_TIMEOUT_TICKS);
+            "[tasks] {} staging still has rebalance work after {} ticks; pausing until it drains ({})",
+            task.id(), IN_FLIGHT_TIMEOUT_TICKS, reason);
         data.updateState(task.id(), WarehouseTaskState.PAUSED);
         return false;
     }
