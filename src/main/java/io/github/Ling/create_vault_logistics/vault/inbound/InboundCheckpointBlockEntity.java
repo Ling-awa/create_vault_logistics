@@ -233,6 +233,27 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
     }
 
+    /**
+     * Like Create's Stock Ticker categories, address filters are stored as real
+     * ItemStacks in the block entity (one per address), not in a container. Drop them
+     * when the checkpoint is broken so they behave like physical filter slots.
+     */
+    @Override
+    public void destroy() {
+        if (level != null && !level.isClientSide) {
+            for (CheckpointAddressSettings settings : addressConfigs.values()) {
+                ItemStack filter = settings.filter();
+                if (filter.isEmpty()) {
+                    continue;
+                }
+                net.minecraft.world.Containers.dropItemStack(level,
+                    worldPosition.getX() + 0.5, worldPosition.getY() + 0.5,
+                    worldPosition.getZ() + 0.5, filter.copy());
+            }
+        }
+        super.destroy();
+    }
+
     private Direction inputDirection() {
         // The open/button side is FACING; the flat back is opposite.
         return getBlockState().getValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING)
