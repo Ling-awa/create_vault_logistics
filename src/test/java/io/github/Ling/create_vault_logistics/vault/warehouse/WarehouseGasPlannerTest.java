@@ -87,6 +87,8 @@ class WarehouseGasPlannerTest {
         assertFalse(plan.batches().isEmpty());
         assertEquals("A", plan.batches().get(0).sourceAddress());
         assertEquals("A", plan.batches().get(0).targetAddress());
+        assertEquals(0, plan.batches().get(0).sourceTank());
+        assertEquals(1, plan.batches().get(0).targetTank());
         assertEquals(20, plan.batches().stream()
             .mapToLong(WarehouseGasPlanner.Batch::amount).sum());
         assertTrue(plan.unresolved().isEmpty());

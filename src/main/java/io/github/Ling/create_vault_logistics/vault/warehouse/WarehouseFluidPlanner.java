@@ -145,9 +145,9 @@ public final class WarehouseFluidPlanner {
                     long desired = assigned.get(tank) == key ? tank.desiredAmount : 0;
                     long delta = tank.fluid.getAmount() - desired;
                     if (delta > 0) {
-                        surplus.add(new Surplus(station, delta));
+                        surplus.add(new Surplus(station, tank, delta));
                     } else if (delta < 0) {
-                        demand.add(new Demand(station, -delta));
+                        demand.add(new Demand(station, tank, -delta));
                     }
                 }
                 for (Tank tank : station.tanks) {
@@ -155,7 +155,7 @@ public final class WarehouseFluidPlanner {
                         continue;
                     }
                     if (tank.desiredAmount > 0) {
-                        demand.add(new Demand(station, tank.desiredAmount));
+                        demand.add(new Demand(station, tank, tank.desiredAmount));
                     }
                 }
             }
@@ -167,7 +167,8 @@ public final class WarehouseFluidPlanner {
                 long moved = Math.min(source.remaining, target.remaining);
                 if (moved > 0) {
                     moves.add(new Move(source.station.address, target.station.address,
-                        key.prototype().copyWithAmount((int) Math.min(moved, Integer.MAX_VALUE))));
+                        key.prototype().copyWithAmount((int) Math.min(moved, Integer.MAX_VALUE)),
+                        source.tank.slot(), target.tank.slot()));
                     source.remaining -= moved;
                     target.remaining -= moved;
                 }
@@ -251,7 +252,8 @@ public final class WarehouseFluidPlanner {
                                     targetTank.setFluid(moved.copy());
                                 }
                                 moves.add(new Move(sourceStation.address,
-                                    targetStation.address, moved));
+                                    targetStation.address, moved,
+                                    sourceTank.slot(), targetTank.slot()));
                                 changed = true;
                                 break outer;
                             }
@@ -330,7 +332,9 @@ public final class WarehouseFluidPlanner {
     }
 
     private static Plan batches(List<Move> moves, List<FluidStack> unresolved) {
-        Map<String, List<FluidStack>> grouped = new LinkedHashMap<>();
+        record Key(String source, int sourceTank, String target, int targetTank) {
+        }
+        Map<Key, List<FluidStack>> grouped = new LinkedHashMap<>();
         for (Move move : moves) {
             if (move.fluid.isEmpty()) {
                 continue;
@@ -338,19 +342,20 @@ public final class WarehouseFluidPlanner {
             int max = Math.max(1, Math.min(10_000,
                 FluidPackageCompat.maxPerPackage(FluidPackageCompat.key(move.fluid))));
             int remaining = move.fluid.getAmount();
+            Key key = new Key(move.source, move.sourceTank, move.target, move.targetTank);
             while (remaining > 0) {
                 int amount = Math.min(remaining, max);
-                grouped.computeIfAbsent(move.source + "\u0000" + move.target,
-                        ignored -> new ArrayList<>())
+                grouped.computeIfAbsent(key, ignored -> new ArrayList<>())
                     .add(move.fluid.copyWithAmount(amount));
                 remaining -= amount;
             }
         }
         List<FluidBatch> batches = new ArrayList<>();
-        for (Map.Entry<String, List<FluidStack>> entry : grouped.entrySet()) {
-            String[] parts = entry.getKey().split("\u0000", 2);
+        for (Map.Entry<Key, List<FluidStack>> entry : grouped.entrySet()) {
+            Key key = entry.getKey();
             for (FluidStack fluid : entry.getValue()) {
-                batches.add(new FluidBatch(parts[0], parts[1], fluid));
+                batches.add(new FluidBatch(key.source, key.sourceTank,
+                    key.target, key.targetTank, fluid));
             }
         }
         return new Plan(List.copyOf(batches), List.copyOf(unresolved));
@@ -360,11 +365,16 @@ public final class WarehouseFluidPlanner {
         private final int capacity;
         private FluidStack fluid;
         private long desiredAmount;
+        private int slot = -1;
 
         Tank(int capacity, FluidStack fluid) {
             this.capacity = Math.max(0, capacity);
             this.fluid = fluid == null ? FluidStack.EMPTY : fluid;
             this.desiredAmount = this.fluid.getAmount();
+        }
+
+        private int slot() {
+            return slot;
         }
 
         private void setFluid(FluidStack fluid) {
@@ -404,6 +414,11 @@ public final class WarehouseFluidPlanner {
             this.address = address;
             this.copper = copper;
             this.tanks = tanks;
+            for (int i = 0; i < tanks.size(); i++) {
+                if (tanks.get(i).slot < 0) {
+                    tanks.get(i).slot = i;
+                }
+            }
             // Shared-capacity tanks are source-only by design; never let a caller
             // accidentally put them in the target candidate list.
             this.targetable = targetable && !shared;
@@ -432,28 +447,35 @@ public final class WarehouseFluidPlanner {
 
     private static final class Surplus {
         private final Station station;
+        private final Tank tank;
         private long remaining;
 
-        private Surplus(Station station, long remaining) {
+        private Surplus(Station station, Tank tank, long remaining) {
             this.station = station;
+            this.tank = tank;
             this.remaining = remaining;
         }
     }
 
     private static final class Demand {
         private final Station station;
+        private final Tank tank;
         private long remaining;
 
-        private Demand(Station station, long remaining) {
+        private Demand(Station station, Tank tank, long remaining) {
             this.station = station;
+            this.tank = tank;
             this.remaining = remaining;
         }
     }
 
-    private record Move(String source, String target, FluidStack fluid) {
+    private record Move(String source, String target, FluidStack fluid,
+                        int sourceTank, int targetTank) {
     }
 
-    public record FluidBatch(String sourceAddress, String targetAddress, FluidStack fluid) {
+    public record FluidBatch(String sourceAddress, int sourceTank,
+                             String targetAddress, int targetTank,
+                             FluidStack fluid) {
         public FluidBatch {
             fluid = fluid.copy();
         }

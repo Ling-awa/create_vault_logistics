@@ -78,6 +78,8 @@ class WarehouseFluidPlannerTest {
         assertFalse(plan.batches().isEmpty());
         assertEquals("A", plan.batches().get(0).sourceAddress());
         assertEquals("A", plan.batches().get(0).targetAddress());
+        assertEquals(1, plan.batches().get(0).sourceTank());
+        assertEquals(0, plan.batches().get(0).targetTank());
         assertEquals(10_000, plan.batches().stream()
             .mapToInt(batch -> batch.fluid().getAmount()).sum());
         assertTrue(plan.unresolved().isEmpty());

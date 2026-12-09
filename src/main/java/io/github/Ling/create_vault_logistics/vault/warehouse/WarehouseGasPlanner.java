@@ -131,9 +131,9 @@ public final class WarehouseGasPlanner {
                         && sameGas(assigned.get(tank), key) ? tank.desired : 0;
                     long delta = tank.amount - desired;
                     if (delta > 0) {
-                        surplus.add(new Surplus(station, delta));
+                        surplus.add(new Surplus(station, tank, delta));
                     } else if (delta < 0) {
-                        demand.add(new Demand(station, -delta));
+                        demand.add(new Demand(station, tank, -delta));
                     }
                 }
                 // Empty tanks assigned to this gas create demand even though they
@@ -144,7 +144,7 @@ public final class WarehouseGasPlanner {
                         continue;
                     }
                     if (tank.desired > 0) {
-                        demand.add(new Demand(station, tank.desired));
+                        demand.add(new Demand(station, tank, tank.desired));
                     }
                 }
             }
@@ -156,7 +156,8 @@ public final class WarehouseGasPlanner {
                 long moved = Math.min(source.remaining, target.remaining);
                 if (moved > 0) {
                     moves.add(new Move(source.station.address, target.station.address,
-                        key.copyWithCount(1), moved));
+                        key.copyWithCount(1), moved,
+                        source.tank.slot, target.tank.slot));
                     source.remaining -= moved;
                     target.remaining -= moved;
                 }
@@ -231,7 +232,8 @@ public final class WarehouseGasPlanner {
                                 sourceTank.set(ItemStack.EMPTY, 0);
                                 targetTank.set(key, targetTank.amount + amount);
                                 moves.add(new Move(sourceStation.address,
-                                    targetStation.address, key, amount));
+                                    targetStation.address, key, amount,
+                                    sourceTank.slot, targetTank.slot));
                                 changed = true;
                                 break outer;
                             }
@@ -245,7 +247,8 @@ public final class WarehouseGasPlanner {
     private static Plan batches(List<Move> moves, Map<ItemStack, Long> unresolved) {
         List<Batch> batches = new ArrayList<>();
         for (Move move : moves) {
-            batches.add(new Batch(move.source, move.target, move.gas, move.amount));
+            batches.add(new Batch(move.source, move.sourceTank,
+                move.target, move.targetTank, move.gas, move.amount));
         }
         List<GasContent> unresolvedContent = new ArrayList<>();
         for (Map.Entry<ItemStack, Long> entry : unresolved.entrySet()) {
@@ -281,6 +284,7 @@ public final class WarehouseGasPlanner {
         private ItemStack gas;
         private long amount;
         private long desired;
+        private int slot = -1;
 
         public Tank(long capacity, ItemStack gas, long amount) {
             this.capacity = Math.max(0, capacity);
@@ -312,6 +316,11 @@ public final class WarehouseGasPlanner {
                           Predicate<ItemStack> accepts, boolean filtered) {
         public Station {
             tanks = List.copyOf(tanks);
+            for (int i = 0; i < tanks.size(); i++) {
+                if (tanks.get(i).slot < 0) {
+                    tanks.get(i).slot = i;
+                }
+            }
             accepts = accepts == null ? key -> true : accepts;
         }
 
@@ -344,28 +353,34 @@ public final class WarehouseGasPlanner {
 
     private static final class Surplus {
         private final Station station;
+        private final Tank tank;
         private long remaining;
 
-        private Surplus(Station station, long remaining) {
+        private Surplus(Station station, Tank tank, long remaining) {
             this.station = station;
+            this.tank = tank;
             this.remaining = remaining;
         }
     }
 
     private static final class Demand {
         private final Station station;
+        private final Tank tank;
         private long remaining;
 
-        private Demand(Station station, long remaining) {
+        private Demand(Station station, Tank tank, long remaining) {
             this.station = station;
+            this.tank = tank;
             this.remaining = remaining;
         }
     }
 
-    private record Move(String source, String target, ItemStack gas, long amount) {
+    private record Move(String source, String target, ItemStack gas, long amount,
+                        int sourceTank, int targetTank) {
     }
 
-    public record Batch(String sourceAddress, String targetAddress,
+    public record Batch(String sourceAddress, int sourceTank,
+                        String targetAddress, int targetTank,
                         ItemStack gas, long amount) {
         public Batch {
             gas = gas.copyWithCount(1);

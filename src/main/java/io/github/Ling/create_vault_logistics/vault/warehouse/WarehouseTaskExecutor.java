@@ -530,9 +530,22 @@ public final class WarehouseTaskExecutor {
         if (source == null) {
             return false;
         }
+        int sourceTank = batch.sourceTank();
+        FluidStack before = sourceTank >= 0 && sourceTank < source.getTanks()
+            ? source.getFluidInTank(sourceTank).copy() : FluidStack.EMPTY;
         FluidStack drained = source.drain(batch.fluid().copy(), IFluidHandler.FluidAction.EXECUTE);
         if (drained.isEmpty()) {
             return false;
+        }
+        // The planner selected a specific tank so that it would become empty. If the
+        // handler drained a different tank instead, put the fluid back and replan.
+        if (!before.isEmpty() && before.getAmount() == batch.fluid().getAmount()) {
+            FluidStack after = source.getFluidInTank(sourceTank);
+            if (!after.isEmpty()) {
+                source.fill(drained, IFluidHandler.FluidAction.EXECUTE);
+                FLUID_REPLAN.add(task.id());
+                return false;
+            }
         }
         if (drained.getAmount() < batch.fluid().getAmount()) {
             // The source changed since planning; force a fresh fluid plan next cycle.
