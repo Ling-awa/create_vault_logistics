@@ -154,6 +154,31 @@ class VaultDataStoreTest {
         assertTrue(store.get(record.uuid()).isEmpty());
     }
 
+    @Test
+    @DisplayName("删除记录后空的两字符目录也会被清掉")
+    void deleteRemovesEmptyHashDirectory() {
+        VaultRecord record = storeRecord(VaultKind.ITEM, VaultTier.IRON, 20, owner(0), payload("a"));
+        store.flush();
+        Path parent = io.pathFor(record.uuid()).getParent();
+        assertTrue(Files.isDirectory(parent));
+
+        store.delete(record.uuid());
+
+        assertFalse(io.exists(record.uuid()));
+        assertFalse(Files.exists(parent), "empty hash directory should be removed");
+    }
+
+    @Test
+    @DisplayName("启动时清掉历史遗留的空哈希目录")
+    void constructorCleansLeftoverEmptyHashDirectories() throws IOException {
+        Path empty = tempDir.resolve("ab");
+        Files.createDirectories(empty);
+
+        new FileVaultRecordIo(tempDir);
+
+        assertFalse(Files.exists(empty), "pre-existing empty hash directory should be removed");
+    }
+
     // ---------------------------------------------------------------- 归属
 
     @Test

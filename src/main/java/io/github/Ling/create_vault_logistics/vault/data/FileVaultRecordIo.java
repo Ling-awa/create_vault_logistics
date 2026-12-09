@@ -33,6 +33,7 @@ public final class FileVaultRecordIo implements VaultRecordIo {
 
     public FileVaultRecordIo(Path root) {
         this.root = root;
+        cleanupEmptyDirectories();
     }
 
     public Path root() {
@@ -82,8 +83,49 @@ public final class FileVaultRecordIo implements VaultRecordIo {
         Path path = pathFor(uuid);
         try {
             Files.deleteIfExists(path);
+            // Records live in a two-character hash directory. Once its last file is
+            // gone, remove the empty directory too; otherwise data/ fills up with
+            // hundreds of empty hashed folders.
+            removeEmptyDirectory(path.getParent());
         } catch (IOException failure) {
             throw new UncheckedIOException("Failed to delete vault record " + uuid, failure);
+        }
+    }
+
+    private static void removeEmptyDirectory(Path directory) {
+        if (directory == null) {
+            return;
+        }
+        try {
+            if (!Files.isDirectory(directory)) {
+                return;
+            }
+            try (var entries = Files.newDirectoryStream(directory)) {
+                if (entries.iterator().hasNext()) {
+                    return;
+                }
+            }
+            Files.deleteIfExists(directory);
+        } catch (java.nio.file.DirectoryNotEmptyException ignored) {
+            // Another writer added a file between the check and the delete.
+        } catch (IOException ignored) {
+            // A directory cleanup failure must not make the record delete fail.
+        }
+    }
+
+    /** Remove hash folders left empty by older versions (records deleted without cleanup). */
+    private void cleanupEmptyDirectories() {
+        if (!Files.isDirectory(root)) {
+            return;
+        }
+        try (var dirs = Files.newDirectoryStream(root)) {
+            for (Path dir : dirs) {
+                if (Files.isDirectory(dir)) {
+                    removeEmptyDirectory(dir);
+                }
+            }
+        } catch (IOException ignored) {
+            // Best-effort housekeeping only.
         }
     }
 
