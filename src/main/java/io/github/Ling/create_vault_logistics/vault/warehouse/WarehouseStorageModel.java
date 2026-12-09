@@ -60,9 +60,14 @@ abstract class WarehouseStorageModel {
             for (int i = 0; i < slotCount; i++) {
                 slots.add(ItemStack.EMPTY);
             }
-            for (ItemStack stack : contents) {
+            // Preserve the real slot layout. Linking two vaults does not merge
+            // existing partial stacks, so constructing the model must not call
+            // insert() here: doing so would compact 10+20 into one 30 stack and
+            // overestimate the number of free slots.
+            for (int i = 0; i < Math.min(slotCount, contents.size()); i++) {
+                ItemStack stack = contents.get(i);
                 if (!stack.isEmpty()) {
-                    insert(stack.copy());
+                    slots.set(i, stack.copy());
                 }
             }
         }
