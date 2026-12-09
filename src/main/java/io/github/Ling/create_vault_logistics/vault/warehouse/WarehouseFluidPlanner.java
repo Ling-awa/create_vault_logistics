@@ -65,6 +65,13 @@ public final class WarehouseFluidPlanner {
             }
         }
 
+        // Weak merge first: it only moves a whole first-matching tank into an existing
+        // same-fluid partial, so the source tank becomes empty and a slot is released.
+        List<Move> moves = new ArrayList<>();
+        if (!strong) {
+            weakMerge(stations, moves);
+        }
+
         // Weak merge only top-ups existing same-fluid tanks. Strong merge also claims
         // empty tanks and sorts all eligible slots by capacity so it can free small
         // slots for future fluid types.
@@ -127,7 +134,6 @@ public final class WarehouseFluidPlanner {
 
         // For every tank and fluid, compare current amount with desired final amount.
         // Everything above desired is a source; everything below is demand.
-        List<Move> moves = new ArrayList<>();
         for (FluidKey key : fluids) {
             List<Surplus> surplus = new ArrayList<>();
             List<Demand> demand = new ArrayList<>();
@@ -179,6 +185,81 @@ public final class WarehouseFluidPlanner {
                 (int) Math.min(entry.getValue(), Integer.MAX_VALUE)));
         }
         return batches(moves, unresolvedStacks);
+    }
+
+    /**
+     * Weak fluid merge: only the first matching tank of a station can be emptied safely,
+     * because the executor drains a combined handler in slot order. Move its whole volume
+     * into an existing same-fluid tank; the source slot then becomes empty.
+     */
+    private static void weakMerge(List<Station> stations, List<Move> moves) {
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            outer:
+            for (Station sourceStation : stations) {
+                // Combined copper handlers drain the smallest matching tank first, so
+                // that is the only tank this planner can reliably empty.
+                Map<FluidKey, Tank> smallest = new LinkedHashMap<>();
+                for (Tank tank : sourceStation.tanks) {
+                    if (tank.fluid.isEmpty()) {
+                        continue;
+                    }
+                    FluidKey key = FluidKey.of(tank.fluid);
+                    Tank current = smallest.get(key);
+                    if (current == null || tank.fluid.getAmount() < current.fluid.getAmount()) {
+                        smallest.put(key, tank);
+                    }
+                }
+                for (Map.Entry<FluidKey, Tank> entry : smallest.entrySet()) {
+                    Tank sourceTank = entry.getValue();
+                    FluidKey key = entry.getKey();
+                    int sourceAmount = sourceTank.fluid.getAmount();
+                    if (sourceAmount <= 0) {
+                        continue;
+                    }
+                    boolean forced = sourceStation.filtered && !sourceStation.accepts(key);
+                    // Filtered acceptors first; then unfiltered fallback.
+                    for (boolean filteredTarget : new boolean[] {true, false}) {
+                        for (Station targetStation : stations) {
+                            if (!targetStation.targetable
+                                || targetStation.filtered != filteredTarget
+                                || !targetStation.accepts(key)) {
+                                continue;
+                            }
+                            for (Tank targetTank : targetStation.tanks) {
+                                if (targetTank == sourceTank) {
+                                    continue;
+                                }
+                                int free;
+                                if (targetTank.matches(key)) {
+                                    free = targetTank.capacity - targetTank.fluid.getAmount();
+                                } else if (forced && targetTank.fluid.isEmpty()) {
+                                    free = targetTank.capacity;
+                                } else {
+                                    continue;
+                                }
+                                if (free < sourceAmount) {
+                                    continue;
+                                }
+                                FluidStack moved = key.prototype().copyWithAmount(sourceAmount);
+                                sourceTank.setFluid(FluidStack.EMPTY);
+                                if (targetTank.matches(key)) {
+                                    targetTank.setFluid(targetTank.fluid.copyWithAmount(
+                                        targetTank.fluid.getAmount() + sourceAmount));
+                                } else {
+                                    targetTank.setFluid(moved.copy());
+                                }
+                                moves.add(new Move(sourceStation.address,
+                                    targetStation.address, moved));
+                                changed = true;
+                                break outer;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private static List<Station> readStations(ServerLevel level,
@@ -277,13 +358,17 @@ public final class WarehouseFluidPlanner {
 
     static final class Tank {
         private final int capacity;
-        private final FluidStack fluid;
+        private FluidStack fluid;
         private long desiredAmount;
 
         Tank(int capacity, FluidStack fluid) {
             this.capacity = Math.max(0, capacity);
             this.fluid = fluid == null ? FluidStack.EMPTY : fluid;
             this.desiredAmount = this.fluid.getAmount();
+        }
+
+        private void setFluid(FluidStack fluid) {
+            this.fluid = fluid == null ? FluidStack.EMPTY : fluid;
         }
 
         private long free() {

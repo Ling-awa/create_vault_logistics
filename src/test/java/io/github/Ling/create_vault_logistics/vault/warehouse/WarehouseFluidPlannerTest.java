@@ -66,7 +66,41 @@ class WarehouseFluidPlannerTest {
     }
 
     @Test
+    void weakMergeEmptiesTheSmallestMatchingTankIntoSameStation() {
+        WarehouseFluidPlanner.Station station = new WarehouseFluidPlanner.Station(
+            "A", true, List.of(
+                new WarehouseFluidPlanner.Tank(100_000, fluid(Fluids.WATER, 20_000)),
+                new WarehouseFluidPlanner.Tank(100_000, fluid(Fluids.WATER, 10_000))));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(station), WarehouseMergeMode.WEAK);
+
+        assertFalse(plan.batches().isEmpty());
+        assertEquals("A", plan.batches().get(0).sourceAddress());
+        assertEquals("A", plan.batches().get(0).targetAddress());
+        assertEquals(10_000, plan.batches().stream()
+            .mapToInt(batch -> batch.fluid().getAmount()).sum());
+        assertTrue(plan.unresolved().isEmpty());
+    }
+
+    @Test
+    void weakMergeDoesNotUseAnEmptyFluidTankForANormalSource() {
+        WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station(
+            "A", true, List.of(
+                new WarehouseFluidPlanner.Tank(100_000, fluid(Fluids.WATER, 10_000))));
+        WarehouseFluidPlanner.Station empty = new WarehouseFluidPlanner.Station(
+            "B", true, List.of(
+                new WarehouseFluidPlanner.Tank(100_000, FluidStack.EMPTY)));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(source, empty), WarehouseMergeMode.WEAK);
+
+        assertTrue(plan.batches().isEmpty());
+    }
+
+    @Test
     void filteredFluidTargetIsPreferredOverUnfiltered() {
+
         WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station(
             "D", false, List.of(
                 new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))));
