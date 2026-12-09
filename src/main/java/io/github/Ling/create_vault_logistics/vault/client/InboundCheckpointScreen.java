@@ -79,6 +79,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         editing = index;
         menu.slotsActive = true;
         menu.proxyInventory.setStackInSlot(0, entries.get(index).filter().copy());
+        requestFilterSync(entries.get(index).address());
         confirmButton.visible = false;
         editorConfirm = new IconButton(leftPos + 36 + 131, topPos + 59, AllIcons.I_CONFIRM);
         editorConfirm.withCallback(this::stopEditing);
@@ -110,7 +111,18 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         menu.slotsActive = false;
         maxWorkersInput = null;
         maxWorkersLabel = null;
+        // Drop the server-side ghost copy; the saved config is authoritative again.
+        requestFilterSync("");
         init();
+    }
+
+    /** Keep the server-side ghost slot aligned with the address being edited. */
+    private void requestFilterSync(String address) {
+        if (menu.contentHolder == null || minecraft == null || minecraft.level == null) {
+            return;
+        }
+        PacketDistributor.sendToServer(new InboundConfigNetwork.FilterEditPayload(
+            menu.contentHolder.getBlockPos(), address));
     }
 
     @Override
@@ -299,6 +311,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
             int workers = maxWorkersInput == null ? old.maxWorkers() : maxWorkersInput.getState();
             entries.set(editing, new Entry(old.address(), menu.proxyInventory.getStackInSlot(0).copy(),
                 workers, old.icon()));
+            requestFilterSync("");
         }
         if (menu.contentHolder != null && minecraft != null && minecraft.level != null) {
             CompoundTag config = new CompoundTag();

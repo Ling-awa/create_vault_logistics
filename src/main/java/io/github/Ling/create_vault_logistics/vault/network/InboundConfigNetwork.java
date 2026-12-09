@@ -2,6 +2,7 @@ package io.github.Ling.create_vault_logistics.vault.network;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointMenu;
 import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointAddressSettings;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode;
@@ -41,6 +42,8 @@ public final class InboundConfigNetwork {
         PayloadRegistrar registrar = event.registrar("1");
         registrar.playToServer(CheckpointConfigPayload.TYPE, CheckpointConfigPayload.STREAM_CODEC,
             InboundConfigNetwork::handleCheckpoint);
+        registrar.playToServer(FilterEditPayload.TYPE, FilterEditPayload.STREAM_CODEC,
+            InboundConfigNetwork::handleFilterEdit);
         registrar.playToServer(StationAddressPayload.TYPE, StationAddressPayload.STREAM_CODEC,
             InboundConfigNetwork::handleStation);
         registrar.playToServer(SortingConfigPayload.TYPE, SortingConfigPayload.STREAM_CODEC,
@@ -87,6 +90,34 @@ public final class InboundConfigNetwork {
                     0, Math.max(1, maxWorkers), filter, old.enabled(), entry.getInt("Order")));
             }
             checkpoint.sync();
+        });
+    }
+
+    private static void handleFilterEdit(FilterEditPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            ServerLevel level = player.serverLevel();
+            if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(payload.pos())) > MAX_DISTANCE_SQR) {
+                return;
+            }
+            if (!(level.getBlockEntity(payload.pos()) instanceof InboundCheckpointBlockEntity checkpoint)) {
+                return;
+            }
+            if (!(player.containerMenu instanceof InboundCheckpointMenu menu)
+                || menu.contentHolder != checkpoint || menu.proxyInventory == null) {
+                return;
+            }
+            // The filter slot is a ghost slot; keep the server-side proxy in sync with
+            // the address being edited. Without this, taking a previously saved filter
+            // only removes the client-side copy and the item vanishes.
+            ItemStack filter = payload.address() == null || payload.address().isBlank()
+                ? ItemStack.EMPTY
+                : checkpoint.addressSettings(payload.address()).filter().copy();
+            menu.proxyInventory.setStackInSlot(0, filter);
+            menu.slotsActive = true;
+            menu.broadcastChanges();
         });
     }
 
@@ -398,6 +429,22 @@ public final class InboundConfigNetwork {
                 BlockPos.STREAM_CODEC, WarehouseTaskListPayload::pos,
                 ByteBufCodecs.COMPOUND_TAG, WarehouseTaskListPayload::tasks,
                 WarehouseTaskListPayload::new
+            );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record FilterEditPayload(BlockPos pos, String address) implements CustomPacketPayload {
+        public static final Type<FilterEditPayload> TYPE =
+            new Type<>(CreateVaultLogistics.asResource("filter_edit"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, FilterEditPayload> STREAM_CODEC =
+            StreamCodec.composite(
+                BlockPos.STREAM_CODEC, FilterEditPayload::pos,
+                ByteBufCodecs.STRING_UTF8, FilterEditPayload::address,
+                FilterEditPayload::new
             );
 
         @Override
