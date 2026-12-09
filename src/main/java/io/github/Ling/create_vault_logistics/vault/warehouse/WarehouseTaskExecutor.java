@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.inbound.FluidPackageCompat;
+import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointAddressSettings;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork;
 import io.github.Ling.create_vault_logistics.vault.inbound.SendPortBlockEntity;
@@ -209,6 +210,10 @@ public final class WarehouseTaskExecutor {
             if (!plan.unresolved().isEmpty() || !fluidPlan.unresolved().isEmpty()
                 || !gasPlan.unresolved().isEmpty()) {
                 String reason = "no destination: " + unresolvedSummary(plan, fluidPlan, gasPlan);
+                String gasFilters = gasFilterDiagnostics(checkpoint, gasPlan.unresolved());
+                if (!gasFilters.isBlank()) {
+                    reason += " | " + gasFilters;
+                }
                 PAUSE_REASONS.put(task.id(), reason);
                 if (!wasPaused) {
                     CreateVaultLogistics.LOGGER.warn(
@@ -373,6 +378,42 @@ public final class WarehouseTaskExecutor {
             text.append(']');
         }
         return text.toString();
+    }
+
+    private static String gasFilterDiagnostics(InboundCheckpointBlockEntity checkpoint,
+                                               List<GasContent> unresolved) {
+        if (unresolved.isEmpty() || !(checkpoint.getLevel() instanceof ServerLevel level)
+            || checkpoint.frequency() == null) {
+            return "";
+        }
+        List<String> parts = new ArrayList<>();
+        for (GasContent gas : unresolved) {
+            if (parts.size() >= 2) {
+                parts.add("...");
+                break;
+            }
+            List<String> stations = new ArrayList<>();
+            for (String address : checkpoint.addresses()) {
+                if (stations.size() >= 4) {
+                    stations.add("...");
+                    break;
+                }
+                WarehouseStationBlockEntity station =
+                    InboundNetwork.station(level, checkpoint.frequency(), address);
+                if (station == null || !GasCompatLoader.isGasStation(station)) {
+                    continue;
+                }
+                CheckpointAddressSettings settings = checkpoint.addressSettings(address);
+                boolean accepts = settings.acceptsGas(gas.stack());
+                String filter = settings.filter().isEmpty() ? "none"
+                    : settings.filter().getHoverName().getString();
+                stations.add(address + (accepts ? " accepts" : " rejects")
+                    + " filter=" + filter);
+            }
+            parts.add(gas.stack().getHoverName().getString()
+                + (stations.isEmpty() ? " -> no gas stations" : " -> " + String.join(", ", stations)));
+        }
+        return "gas filters: " + String.join("; ", parts);
     }
 
     private static boolean drainStaging(ServerLevel level,

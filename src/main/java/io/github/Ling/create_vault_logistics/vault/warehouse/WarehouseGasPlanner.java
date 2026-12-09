@@ -57,21 +57,20 @@ public final class WarehouseGasPlanner {
             long remaining = totals.getOrDefault(key, 0L);
             // A filter mismatch is a forced eviction: even WEAK merge may use an
             // empty tank for it, otherwise the rejected gas has no way out.
-            boolean forced = false;
+            long mustMove = 0;
             for (Station station : stations) {
-                if (!station.filtered || station.accepts(key)) {
+                long amount = station.amount(key);
+                if (amount <= 0) {
                     continue;
                 }
-                for (Tank tank : station.tanks) {
-                    if (tank.amount > 0 && tank.matches(key)) {
-                        forced = true;
-                        break;
-                    }
-                }
-                if (forced) {
-                    break;
+                if (!station.air) {
+                    // A non-air source is not a valid long-term home for gas.
+                    mustMove += amount;
+                } else if (station.filtered && !station.accepts(key)) {
+                    mustMove += amount;
                 }
             }
+            boolean forced = mustMove > 0;
             // Best-fit by slot size: choose the largest eligible tanks first, then
             // progressively smaller ones. This minimises the number of occupied slots
             // and consolidates gas out of small tanks when a larger tank can hold it.
@@ -108,8 +107,8 @@ public final class WarehouseGasPlanner {
                 assigned.put(tank, key);
                 remaining -= desired;
             }
-            if (remaining > 0) {
-                merge(unresolved, key, remaining);
+            if (remaining > 0 && forced) {
+                merge(unresolved, key, Math.min(remaining, mustMove));
             }
         }
 
