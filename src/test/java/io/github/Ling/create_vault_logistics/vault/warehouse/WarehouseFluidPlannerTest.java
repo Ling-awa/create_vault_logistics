@@ -14,6 +14,40 @@ import org.junit.jupiter.api.Test;
 class WarehouseFluidPlannerTest {
 
     @Test
+    void sharedMultiFluidTankIsNeverAReorderTarget() {
+        WarehouseFluidPlanner.Station shared = new WarehouseFluidPlanner.Station(
+            "S", false, List.of(
+                new WarehouseFluidPlanner.Tank(40_000, FluidStack.EMPTY)), true, true);
+        WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station(
+            "D", false, List.of(
+                new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(source, shared));
+
+        assertTrue(plan.batches().isEmpty());
+        assertFalse(plan.unresolved().isEmpty());
+    }
+
+    @Test
+    void sharedMultiFluidTankCanStillBeAReorderSource() {
+        WarehouseFluidPlanner.Station shared = new WarehouseFluidPlanner.Station(
+            "S", false, List.of(
+                new WarehouseFluidPlanner.Tank(40_000, fluid(Fluids.WATER, 10_000))), false, true);
+        WarehouseFluidPlanner.Station target = new WarehouseFluidPlanner.Station(
+            "C", true, List.of(
+                new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(shared, target));
+
+        assertFalse(plan.batches().isEmpty());
+        assertTrue(plan.unresolved().isEmpty());
+        assertEquals(10_000, plan.batches().stream()
+            .mapToInt(batch -> batch.fluid().getAmount()).sum());
+    }
+
+    @Test
     void genericIndependentTankCanBeATarget() {
         WarehouseFluidPlanner.Station target = new WarehouseFluidPlanner.Station(
             "G", false, List.of(

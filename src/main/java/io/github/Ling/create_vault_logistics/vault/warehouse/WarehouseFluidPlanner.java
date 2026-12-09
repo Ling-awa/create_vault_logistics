@@ -209,8 +209,10 @@ public final class WarehouseFluidPlanner {
                     continue;
                 }
                 // A shared-capacity multi-fluid tank exposes N "tanks" that all report
-                // the total capacity. It is a valid source, but the tank-level planner
-                // cannot use it as a target without double-counting that capacity.
+                // the total capacity. It is a valid source, but deliberately not a
+                // rebalance target: assigning its type slots automatically makes the
+                // planner churn mixed contents (user decision 2026-12-09). Inbound
+                // sorting can still fill it through the shared-pool capacity model.
                 shared = FluidTankCompat.isSharedCapacity(handler);
                 for (int i = 0; i < handler.getTanks(); i++) {
                     tanks.add(new Tank(handler.getTankCapacity(i),
@@ -218,7 +220,7 @@ public final class WarehouseFluidPlanner {
                 }
             }
             if (!tanks.isEmpty()) {
-                result.add(new Station(address, copper, tanks, !shared && !tanks.isEmpty(), shared));
+                result.add(new Station(address, copper, tanks, !shared, shared));
             }
         }
         return result;
@@ -287,7 +289,9 @@ public final class WarehouseFluidPlanner {
             this.address = address;
             this.copper = copper;
             this.tanks = tanks;
-            this.targetable = targetable;
+            // Shared-capacity tanks are source-only by design; never let a caller
+            // accidentally put them in the target candidate list.
+            this.targetable = targetable && !shared;
             this.shared = shared;
         }
 
