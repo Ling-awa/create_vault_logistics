@@ -338,7 +338,7 @@ public final class VaultRecordsCommand {
             return 0;
         }
         var item = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseRebalancePlanner
-            .planSimple(level, checkpoint, task);
+            .planEvacuation(level, checkpoint, task);
         var fluid = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseFluidPlanner
             .plan(level, checkpoint, task);
         source.sendSuccess(() -> Component.literal(String.format(

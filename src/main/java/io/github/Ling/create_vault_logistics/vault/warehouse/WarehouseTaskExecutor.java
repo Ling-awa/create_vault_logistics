@@ -164,7 +164,7 @@ public final class WarehouseTaskExecutor {
         WarehouseRebalancePlanner.Plan plan = PLANS.get(task.id());
         if (plan == null) {
             long started = System.nanoTime();
-            plan = WarehouseRebalancePlanner.planSimple(level, checkpoint, task);
+            plan = WarehouseRebalancePlanner.planEvacuation(level, checkpoint, task);
             long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
             if (elapsedMs >= 10) {
                 CreateVaultLogistics.LOGGER.info("[tasks] {} planning took {} ms", task.id(), elapsedMs);

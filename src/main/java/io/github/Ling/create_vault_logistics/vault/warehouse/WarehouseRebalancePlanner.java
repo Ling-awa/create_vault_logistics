@@ -47,6 +47,134 @@ public final class WarehouseRebalancePlanner {
             readContainers(level, checkpoint, task.stagingAddress()), task);
     }
 
+    /**
+     * Filter-domain evacuation planner.
+     *
+     * <p>Filters are the first layer: if any filtered container accepts an item, only
+     * those containers are eligible. The global quantity thresholds then choose the
+     * preferred vault kind inside that domain. A container whose filter rejects its
+     * contents always releases them; source slots are treated as free before assigning
+     * destinations. Anything that does not fit goes to staging with no target hint.
+     */
+    public static Plan planEvacuation(ServerLevel level, InboundCheckpointBlockEntity checkpoint,
+                                      WarehouseTask task) {
+        return planEvacuationWithContainers(
+            readContainers(level, checkpoint, task.stagingAddress()), task);
+    }
+
+    static Plan planEvacuationWithContainers(List<Container> containers, WarehouseTask task) {
+        Map<StockKey, Long> totals = new LinkedHashMap<>();
+        for (Container container : containers) {
+            for (StockKey key : container.storage.keys()) {
+                totals.merge(key, container.storage.amount(key), Long::sum);
+            }
+        }
+        Map<StockKey, List<Container>> filteredAcceptors = new LinkedHashMap<>();
+        for (Container container : containers) {
+            if (!container.hasFilter) {
+                continue;
+            }
+            for (StockKey key : totals.keySet()) {
+                if (container.accepts(key)) {
+                    filteredAcceptors.computeIfAbsent(key, ignored -> new ArrayList<>())
+                        .add(container);
+                }
+            }
+        }
+
+        List<Move> moves = new ArrayList<>();
+        String staging = task.stagingAddress();
+        boolean canStaging = staging != null && !staging.isBlank();
+        for (Container container : containers) {
+            for (StockKey key : new ArrayList<>(container.storage.keys())) {
+                long total = totals.getOrDefault(key, 0L);
+                boolean filterAccepts = container.hasFilter && container.accepts(key);
+                boolean mustMove = container.hasFilter && !filterAccepts;
+                boolean shouldMove = mustMove;
+                if (!container.hasFilter) {
+                    List<Container> acceptors = filteredAcceptors.getOrDefault(key, List.of());
+                    if (!acceptors.isEmpty()) {
+                        shouldMove = true;
+                    } else {
+                        Kind preferred = evacuationKind(total, key.prototype(), task);
+                        if (container.kind != preferred
+                            && (container.kind == Kind.STURDY
+                            || container.kind == Kind.BRASS
+                            || preferred != Kind.GENERAL)) {
+                            shouldMove = true;
+                        }
+                    }
+                }
+                if (!shouldMove) {
+                    continue;
+                }
+                long amount = container.storage.amount(key);
+                List<ItemStack> stacks = container.storage.stacks(key);
+                if (amount <= 0) {
+                    continue;
+                }
+                container.storage.extract(key, amount);
+                List<Container> domain = filteredAcceptors.getOrDefault(key, List.of());
+                if (domain.isEmpty()) {
+                    domain = containers.stream()
+                        .filter(candidate -> !candidate.hasFilter)
+                        .toList();
+                }
+                Kind preferred = evacuationKind(total, key.prototype(), task);
+                for (ItemStack stack : stacks) {
+                    ItemStack remaining = stack.copy();
+                    for (Container target : orderedTargets(domain, preferred)) {
+                        if (target == container) {
+                            continue;
+                        }
+                        if (remaining.isEmpty()) {
+                            break;
+                        }
+                        long accepted = insert(target.storage, remaining, remaining.getCount());
+                        if (accepted <= 0) {
+                            continue;
+                        }
+                        int moved = (int) Math.min(accepted, remaining.getCount());
+                        moves.add(new Move(container.address, target.address,
+                            remaining.copyWithCount(moved)));
+                        remaining.shrink(moved);
+                    }
+                    if (!remaining.isEmpty()) {
+                        if (canStaging) {
+                            moves.add(new Move(container.address, "", remaining));
+                        } else {
+                            moves.add(new Move(container.address, "", remaining));
+                        }
+                    }
+                }
+            }
+        }
+        return batches(moves, new ArrayList<>());
+    }
+
+    private static Kind evacuationKind(long total, ItemStack prototype, WarehouseTask task) {
+        if (prototype.getMaxStackSize() <= 1) {
+            return Kind.STURDY;
+        }
+        if (total < task.sturdyThreshold()) {
+            return Kind.STURDY;
+        }
+        if (total > task.brassThreshold()) {
+            return Kind.BRASS;
+        }
+        return Kind.GENERAL;
+    }
+
+    private static List<Container> orderedTargets(List<Container> domain, Kind preferred) {
+        List<Container> ordered = new ArrayList<>(domain);
+        ordered.sort(Comparator
+            .comparing((Container container) -> container.kind == preferred ? 0 : 1)
+            .thenComparing(Comparator.comparingInt(
+                (Container container) -> container.settings.priority()).reversed())
+            .thenComparingInt(container -> container.settings.order()));
+        return ordered;
+    }
+
     static Plan planSimpleWithContainers(List<Container> containers, WarehouseTask task) {
         List<Move> moves = new ArrayList<>();
         List<ItemStack> unresolved = new ArrayList<>();
