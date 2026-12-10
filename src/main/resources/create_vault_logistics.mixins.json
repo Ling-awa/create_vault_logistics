@@ -8,7 +8,8 @@
     "BlazeBurnerStockKeeperMixin",
     "StockTickerInteractionHandlerMixin",
     "ChainConveyorLedgerMixin",
-    "FluidPackageResourcesMixin"
+    "FluidPackageResourcesMixin",
+    "ThresholdSwitchSlotCacheMixin"
   ],
   "client": [
     "StockKeeperRequestScreenMixin"

@@ -66,7 +66,8 @@ import net.neoforged.neoforge.items.ItemStackHandler;
  * 必须逐个覆盖（{@link #removeController}、{@link #notifyMultiUpdated}）。
  */
 public class VaultBlockEntity extends ItemVaultBlockEntity
-    implements CapacityProvider, ThresholdSwitchObservable {
+    implements CapacityProvider, ThresholdSwitchObservable,
+    io.github.Ling.create_vault_logistics.vault.compat.display.VaultSlotOccupancy {
 
     /** 侧车记录的键。方块 NBT 里只有这一个 16 字节的东西（加连接信息）。 */
     public static final String NBT_VAULT_ID = "VaultId";
@@ -857,6 +858,67 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
             default -> " 件";
         };
         return Component.literal(value + "/" + getMaxValue() + unit);
+    }
+
+    @Override
+    public int getSlotCurrentValue() {
+        VaultBlockEntity controller = displayController();
+        return switch (controller.variant().kind()) {
+            case STURDY -> 0;
+            case BRASS -> controller.getCurrentValue();
+            case COPPER -> occupiedTanks(controller.getFluidHandlerForSide());
+            case GAS -> GasCompatLoader.gasOccupiedTanksAt(
+                controller.getLevel(), controller.getBlockPos());
+            default -> occupiedItemSlots(controller);
+        };
+    }
+
+    @Override
+    public int getSlotMaxValue() {
+        VaultBlockEntity controller = displayController();
+        return switch (controller.variant().kind()) {
+            case STURDY -> 0;
+            case BRASS -> controller.getMaxValue();
+            case COPPER -> {
+                IFluidHandler handler = controller.getFluidHandlerForSide();
+                yield handler == null ? 0 : handler.getTanks();
+            }
+            case GAS -> controller.parts().size();
+            default -> itemSlotCount(controller);
+        };
+    }
+
+    private static int occupiedItemSlots(VaultBlockEntity controller) {
+        int occupied = 0;
+        for (VaultBlockEntity part : controller.parts()) {
+            for (int slot = 0; slot < part.storage().getSlots(); slot++) {
+                if (!part.storage().getStackInSlot(slot).isEmpty()) {
+                    occupied++;
+                }
+            }
+        }
+        return occupied;
+    }
+
+    private static int itemSlotCount(VaultBlockEntity controller) {
+        int slots = 0;
+        for (VaultBlockEntity part : controller.parts()) {
+            slots += part.storage().getSlots();
+        }
+        return slots;
+    }
+
+    private static int occupiedTanks(IFluidHandler handler) {
+        if (handler == null) {
+            return 0;
+        }
+        int occupied = 0;
+        for (int tank = 0; tank < handler.getTanks(); tank++) {
+            if (!handler.getFluidInTank(tank).isEmpty()) {
+                occupied++;
+            }
+        }
+        return occupied;
     }
 
     @Override
