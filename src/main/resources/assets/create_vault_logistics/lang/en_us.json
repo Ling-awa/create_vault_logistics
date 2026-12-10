@@ -113,5 +113,9 @@
   "config.jade.plugin_create_vault_logistics.vault_summary": "Vault Summary",
   "config.jade.plugin_create_vault_logistics.vault_fluid_summary": "Vault Fluid Summary",
   "config.jade.plugin_create_vault_logistics.vault_gas_summary_data": "Vault Gas Summary",
-  "create_vault_logistics.display_source.vault_occupancy": "Vault occupancy"
+  "create_vault_logistics.display_source.vault_occupancy": "Vault occupancy",
+  "create_vault_logistics.display_source.slot_occupancy": "Slot occupancy",
+  "create_vault_logistics.display_source.slot_occupancy.percent": "Percentage",
+  "create_vault_logistics.display_source.slot_occupancy.progress_bar": "Progress bar",
+  "create_vault_logistics.display_source.slot_occupancy.display": "Display format"
 }

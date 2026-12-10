@@ -113,5 +113,9 @@
   "config.jade.plugin_create_vault_logistics.vault_summary": "保险库摘要",
   "config.jade.plugin_create_vault_logistics.vault_fluid_summary": "保险库流体摘要",
   "config.jade.plugin_create_vault_logistics.vault_gas_summary_data": "保险库气体摘要",
-  "create_vault_logistics.display_source.vault_occupancy": "保险库占用"
+  "create_vault_logistics.display_source.vault_occupancy": "保险库占用",
+  "create_vault_logistics.display_source.slot_occupancy": "槽位占用",
+  "create_vault_logistics.display_source.slot_occupancy.percent": "百分比",
+  "create_vault_logistics.display_source.slot_occupancy.progress_bar": "进度条",
+  "create_vault_logistics.display_source.slot_occupancy.display": "显示方式"
 }

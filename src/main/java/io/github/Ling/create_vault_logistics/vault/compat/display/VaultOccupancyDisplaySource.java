@@ -1,150 +1,155 @@
 package io.github.Ling.create_vault_logistics.vault.compat.display;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
-import com.simibubi.create.api.behaviour.display.DisplaySource;
 import com.simibubi.create.content.redstone.displayLink.DisplayLinkContext;
-import com.simibubi.create.content.redstone.displayLink.target.DisplayTargetStats;
+import com.simibubi.create.content.redstone.displayLink.source.PercentOrProgressBarDisplaySource;
 import com.simibubi.create.content.redstone.thresholdSwitch.ThresholdSwitchBlock;
 import com.simibubi.create.content.redstone.thresholdSwitch.ThresholdSwitchBlockEntity;
+import com.simibubi.create.foundation.gui.ModularGuiLineBuilder;
 
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.data.VaultKind;
 
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 
 /**
- * Numeric counterpart to Create's percentage-only "Container Fill Level" source.
+ * "Slot occupancy" source for Create's threshold switch + display link.
  *
- * <p>The stockpile switch already resolves our vault through
- * {@code ThresholdSwitchObservable}; this source turns the same values into explicit
- * rows for a flap display:
+ * <p>It sits next to Create's original "Container Fill Level":
+ * <ul>
+ *   <li>original source: content amount / capacity;</li>
+ *   <li>this source: occupied slots / total slots.</li>
+ * </ul>
  *
- * <pre>
- * item / andesite / general: slots used / slots, then group amount / group capacity
- * sturdy:                   items used / item capacity
- * brass:                    type slots used / type capacity
- * fluid:                    mB used / mB capacity
- * gas:                      GU used / GU capacity
- * </pre>
+ * <p>Both expose the usual label field and the percentage / progress-bar selector.
+ * Sturdy vaults deliberately have no slot-occupancy value; only their content amount
+ * is meaningful. Brass vaults use type slots.
  */
-public class VaultOccupancyDisplaySource extends DisplaySource {
+public class VaultOccupancyDisplaySource extends PercentOrProgressBarDisplaySource {
 
     @Override
-    public List<MutableComponent> provideText(DisplayLinkContext context,
-                                               DisplayTargetStats stats) {
+    protected Float getProgress(DisplayLinkContext context) {
         if (!(context.getSourceBlockEntity() instanceof ThresholdSwitchBlockEntity threshold)) {
-            return EMPTY;
-        }
-        int current = threshold.getStockLevel();
-        int max = threshold.getMaxLevel();
-        if (current < 0 || max <= 0) {
-            return EMPTY;
+            return null;
         }
         BlockEntity target = threshold.getLevel().getBlockEntity(
             threshold.getBlockPos().relative(
                 ThresholdSwitchBlock.getTargetDirection(threshold.getBlockState())));
         if (target instanceof VaultBlockEntity vault) {
-            VaultKind kind = vault.variant().kind();
-            if (kind == VaultKind.ITEM) {
-                return itemOccupancy(vault);
-            }
-            return List.of(vault.format(current));
+            return switch (vault.variant().kind()) {
+                // Sturdy has no meaningful slot count; use the original fill-level source.
+                case STURDY -> null;
+                // Brass's scarce resource is a type slot, which is exactly this value.
+                case BRASS -> ratio(threshold.getStockLevel(), threshold.getMaxLevel());
+                // Item / andesite: current observable value is occupied slots.
+                case ITEM -> ratio(threshold.getStockLevel(), threshold.getMaxLevel());
+                case COPPER -> fluidSlots(target, threshold);
+                case GAS -> gasSlots(vault);
+            };
         }
         IItemHandler items = threshold.getLevel()
-            .getCapability(Capabilities.ItemHandler.BLOCK, target.getBlockPos(), null);
+            .getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,
+                target.getBlockPos(), null);
         if (items != null) {
-            return slotOccupancy(items);
+            return ratio(occupiedSlots(items), items.getSlots());
         }
         IFluidHandler fluids = threshold.getLevel()
-            .getCapability(Capabilities.FluidHandler.BLOCK, target.getBlockPos(), null);
+            .getCapability(net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK,
+                target.getBlockPos(), null);
         if (fluids != null) {
-            return fluidOccupancy(fluids);
+            return fluidSlots(fluids);
         }
-        return List.of(threshold.format(current, false).copy()
-            .append(" / ").append(Integer.toString(max)));
+        return null;
     }
 
-    private static List<MutableComponent> itemOccupancy(VaultBlockEntity vault) {
-        double groups = 0;
-        int slots = 0;
-        int occupied = 0;
-        for (VaultBlockEntity part : vault.parts()) {
-            for (int slot = 0; slot < part.storage().getSlots(); slot++) {
-                slots++;
-                ItemStack stack = part.storage().getStackInSlot(slot);
-                if (!stack.isEmpty()) {
-                    occupied++;
-                    groups += (double) stack.getCount()
-                        / Math.max(1, stack.getMaxStackSize());
-                }
-            }
+    private static Float ratio(int current, int max) {
+        if (max <= 0) {
+            return null;
         }
-        return groupRows(groups, slots, occupied);
+        return Math.max(0, Math.min(1, (float) current / max));
     }
 
-    private static List<MutableComponent> slotOccupancy(IItemHandler handler) {
+    private static int occupiedSlots(IItemHandler handler) {
         int occupied = 0;
-        double groups = 0;
         for (int slot = 0; slot < handler.getSlots(); slot++) {
-            ItemStack stack = handler.getStackInSlot(slot);
-            if (stack.isEmpty()) {
-                continue;
+            if (!handler.getStackInSlot(slot).isEmpty()) {
+                occupied++;
             }
-            occupied++;
-            groups += (double) stack.getCount() / Math.max(1, stack.getMaxStackSize());
         }
-        return groupRows(groups, handler.getSlots(), occupied);
+        return occupied;
     }
 
-    private static List<MutableComponent> groupRows(double groups, int slots,
-                                                    int occupiedSlots) {
-        List<MutableComponent> lines = new ArrayList<>(2);
-        lines.add(Component.literal("格 " + occupiedSlots + "/" + slots));
-        lines.add(Component.literal("组 " + String.format(Locale.ROOT, "%.1f", groups)
-            + "/" + slots));
-        return lines;
+    private static Float fluidSlots(BlockEntity target, ThresholdSwitchBlockEntity threshold) {
+        IFluidHandler handler = threshold.getLevel()
+            .getCapability(net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK,
+                target.getBlockPos(), null);
+        return handler == null ? null : fluidSlots(handler);
     }
 
-    private static List<MutableComponent> fluidOccupancy(IFluidHandler handler) {
-        long amount = 0;
-        long capacity = 0;
+    private static Float fluidSlots(IFluidHandler handler) {
+        int tanks = handler.getTanks();
+        if (tanks <= 0) {
+            return null;
+        }
         int occupied = 0;
-        for (int tank = 0; tank < handler.getTanks(); tank++) {
-            capacity += Math.max(0, handler.getTankCapacity(tank));
+        for (int tank = 0; tank < tanks; tank++) {
             FluidStack fluid = handler.getFluidInTank(tank);
             if (!fluid.isEmpty()) {
                 occupied++;
-                amount += fluid.getAmount();
             }
         }
-        List<MutableComponent> lines = new ArrayList<>(2);
-        lines.add(Component.literal("mB " + amount + "/" + capacity));
-        lines.add(Component.literal("槽 " + occupied + "/" + handler.getTanks()));
-        return lines;
+        return ratio(occupied, tanks);
+    }
+
+    private static Float gasSlots(VaultBlockEntity vault) {
+        int tanks = vault.parts().size();
+        if (tanks <= 0) {
+            return null;
+        }
+        int occupied = io.github.Ling.create_vault_logistics.vault.compat.ccb
+            .GasCompatLoader.gasVirtualContentsAt(vault.getLevel(), vault.getBlockPos()).size();
+        return ratio(occupied, tanks);
+    }
+
+    @Override
+    protected boolean progressBarActive(DisplayLinkContext context) {
+        return context.sourceConfig().getInt("Mode") != 0;
     }
 
     @Override
     protected String getTranslationKey() {
-        return "vault_occupancy";
+        return "slot_occupancy";
     }
 
     @Override
-    public int getPassiveRefreshTicks() {
-        return 20;
+    @OnlyIn(Dist.CLIENT)
+    public void initConfigurationWidgets(DisplayLinkContext context,
+                                         ModularGuiLineBuilder builder,
+                                         boolean isFirstLine) {
+        super.initConfigurationWidgets(context, builder, isFirstLine);
+        if (isFirstLine) {
+            return;
+        }
+        builder.addSelectionScrollInput(0, 120, (input, label) ->
+            input.forOptions(List.of(
+                    Component.translatable(
+                        "create_vault_logistics.display_source.slot_occupancy.percent"),
+                    Component.translatable(
+                        "create_vault_logistics.display_source.slot_occupancy.progress_bar")))
+                .titled(Component.translatable(
+                    "create_vault_logistics.display_source.slot_occupancy.display")),
+            "Mode");
     }
 
     @Override
-    public boolean shouldPassiveReset() {
-        return false;
+    protected boolean allowsLabeling(DisplayLinkContext context) {
+        return true;
     }
 }
