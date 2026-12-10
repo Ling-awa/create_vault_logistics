@@ -66,56 +66,6 @@ class WarehouseFluidPlannerTest {
     }
 
     @Test
-    void forcedFilterMismatchesCanSwapTanks() {
-        WarehouseFluidPlanner.Station h = new WarehouseFluidPlanner.Station(
-            "H", true, List.of(
-                new WarehouseFluidPlanner.Tank(100_000, fluid(Fluids.WATER, 10_000))),
-            true, false, true, fluid -> fluid.getFluid() == Fluids.LAVA);
-        WarehouseFluidPlanner.Station i = new WarehouseFluidPlanner.Station(
-            "I", true, List.of(
-                new WarehouseFluidPlanner.Tank(100_000, fluid(Fluids.LAVA, 20_000))),
-            true, false, true, fluid -> fluid.getFluid() == Fluids.WATER);
-
-        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
-            List.of(h, i), WarehouseMergeMode.WEAK);
-
-        assertTrue(plan.unresolved().isEmpty());
-        assertEquals(10_000, plan.batches().stream()
-            .filter(batch -> batch.sourceAddress().equals("H"))
-            .filter(batch -> batch.targetAddress().equals("I"))
-            .mapToInt(batch -> batch.fluid().getAmount()).sum());
-        assertEquals(20_000, plan.batches().stream()
-            .filter(batch -> batch.sourceAddress().equals("I"))
-            .filter(batch -> batch.targetAddress().equals("H"))
-            .mapToInt(batch -> batch.fluid().getAmount()).sum());
-    }
-
-    @Test
-    void forcedFluidCanSwapWithUnfilteredOccupiedTank() {
-        WarehouseFluidPlanner.Station h = new WarehouseFluidPlanner.Station(
-            "H", true, List.of(
-                new WarehouseFluidPlanner.Tank(100_000, fluid(Fluids.WATER, 10_000))),
-            true, false);
-        WarehouseFluidPlanner.Station i = new WarehouseFluidPlanner.Station(
-            "I", true, List.of(
-                new WarehouseFluidPlanner.Tank(100_000, fluid(Fluids.LAVA, 20_000))),
-            true, false, true, fluid -> fluid.getFluid() == Fluids.WATER);
-
-        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
-            List.of(h, i), WarehouseMergeMode.WEAK);
-
-        assertTrue(plan.unresolved().isEmpty());
-        assertEquals(10_000, plan.batches().stream()
-            .filter(batch -> batch.sourceAddress().equals("H"))
-            .filter(batch -> batch.targetAddress().equals("I"))
-            .mapToInt(batch -> batch.fluid().getAmount()).sum());
-        assertEquals(20_000, plan.batches().stream()
-            .filter(batch -> batch.sourceAddress().equals("I"))
-            .filter(batch -> batch.targetAddress().equals("H"))
-            .mapToInt(batch -> batch.fluid().getAmount()).sum());
-    }
-
-    @Test
     void weakMergeEmptiesTheSmallestMatchingTankIntoSameStation() {
         WarehouseFluidPlanner.Station station = new WarehouseFluidPlanner.Station(
             "A", true, List.of(

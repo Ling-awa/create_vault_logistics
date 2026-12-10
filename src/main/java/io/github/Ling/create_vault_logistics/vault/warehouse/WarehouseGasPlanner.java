@@ -38,7 +38,6 @@ public final class WarehouseGasPlanner {
         List<Move> moves = new ArrayList<>();
         if (!strong) {
             weakMerge(stations, moves);
-            weakRelocateForced(stations, moves);
         }
         Map<ItemStack, Long> totals = new LinkedHashMap<>();
         for (Station station : stations) {
@@ -273,122 +272,6 @@ public final class WarehouseGasPlanner {
                 }
             }
         }
-    }
-
-    private static void weakRelocateForced(List<Station> stations, List<Move> moves) {
-        Map<Tank, Tank> placed = new HashMap<>();
-        Set<Tank> visiting = new HashSet<>();
-        for (Station station : stations) {
-            for (Tank tank : station.tanks) {
-                if (tank.isEmpty() || placed.containsKey(tank)) {
-                    continue;
-                }
-                ItemStack key = tank.gas.copyWithCount(1);
-                if (station.air && (!station.filtered || station.accepts(key))) {
-                    continue;
-                }
-                placeForced(station, tank, stations, placed, visiting);
-            }
-        }
-        if (placed.isEmpty()) {
-            return;
-        }
-        record Relocation(Tank source, Station sourceStation, Tank target,
-                          Station targetStation, ItemStack key, long amount) {
-        }
-        List<Relocation> relocations = new ArrayList<>();
-        for (Map.Entry<Tank, Tank> entry : placed.entrySet()) {
-            Tank source = entry.getKey();
-            Station sourceStation = stationOf(stations, source);
-            Station targetStation = stationOf(stations, entry.getValue());
-            if (source.isEmpty() || sourceStation == null || targetStation == null) {
-                continue;
-            }
-            relocations.add(new Relocation(source, sourceStation, entry.getValue(),
-                targetStation, source.gas.copyWithCount(1), source.amount));
-        }
-        for (Relocation relocation : relocations) {
-            relocation.source.set(ItemStack.EMPTY, 0);
-        }
-        for (Relocation relocation : relocations) {
-            relocation.target.set(relocation.key,
-                relocation.target.amount + relocation.amount);
-            moves.add(new Move(relocation.sourceStation.address,
-                relocation.targetStation.address, relocation.key, relocation.amount,
-                relocation.source.slot, relocation.target.slot));
-        }
-    }
-
-    private static boolean placeForced(Station sourceStation, Tank source,
-                                       List<Station> stations, Map<Tank, Tank> placed,
-                                       Set<Tank> visiting) {
-        if (placed.containsKey(source)) {
-            return true;
-        }
-        if (!visiting.add(source)) {
-            return false;
-        }
-        ItemStack key = source.gas.copyWithCount(1);
-        long amount = source.amount;
-        try {
-            for (boolean filteredTarget : new boolean[] {true, false}) {
-                for (Station targetStation : stations) {
-                    if (!targetStation.air
-                        || targetStation.filtered != filteredTarget
-                        || !targetStation.accepts(key)) {
-                        continue;
-                    }
-                    for (Tank target : targetStation.tanks) {
-                        if (target == source || placed.containsValue(target)) {
-                            continue;
-                        }
-                        if (target.matches(key)) {
-                            if (target.capacity - target.amount >= amount) {
-                                placed.put(source, target);
-                                return true;
-                            }
-                            continue;
-                        }
-                        if (target.isEmpty()) {
-                            if (target.capacity >= amount) {
-                                placed.put(source, target);
-                                return true;
-                            }
-                            continue;
-                        }
-                        // The target is occupied but there is no empty tank. Try to
-                        // relocate its gas to another accepting tank; this also permits
-                        // swaps with an unfiltered target, which is what frees the last
-                        // type slot for a forced filter eviction.
-                        if (target.capacity < amount || source.capacity < target.amount) {
-                            continue;
-                        }
-                        if (visiting.contains(target)) {
-                            placed.put(source, target);
-                            return true;
-                        }
-                        if (placeForced(targetStation, target, stations, placed, visiting)) {
-                            placed.put(source, target);
-                            return true;
-                        }
-                    }
-                }
-            }
-            return false;
-        } finally {
-            visiting.remove(source);
-        }
-    }
-
-    private static Station stationOf(List<Station> stations, Tank tank) {
-        for (Station station : stations) {
-            for (Tank candidate : station.tanks) {
-                if (candidate == tank) {
-                    return station;
-                }
-            }
-        }
-        return null;
     }
 
     private static Plan batches(List<Move> moves, Map<ItemStack, Long> unresolved) {

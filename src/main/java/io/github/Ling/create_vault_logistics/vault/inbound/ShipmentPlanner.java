@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import io.github.Ling.create_vault_logistics.vault.capacity.CapacitySnapshot;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
@@ -34,7 +35,19 @@ public final class ShipmentPlanner {
     private ShipmentPlanner() {
     }
 
-    public static ShipmentPlan plan(Level level, List<ItemStack> incoming, List<WarehouseCandidate> candidates) {
+    public static ShipmentPlan plan(Level level, List<ItemStack> incoming,
+                                    List<WarehouseCandidate> candidates) {
+        return plan(level, incoming, candidates, stack -> null);
+    }
+
+    /**
+     * @param preferredTarget preallocated destination for an item, if any. The target is
+     *                        tried first but still has to pass the normal filter/capacity
+     *                        checks, so a stale preallocation cannot force an illegal move.
+     */
+    public static ShipmentPlan plan(Level level, List<ItemStack> incoming,
+                                    List<WarehouseCandidate> candidates,
+                                    Function<ItemStack, String> preferredTarget) {
         Map<String, List<Accepted>> accepted = new LinkedHashMap<>();
         List<ItemStack> unassigned = new ArrayList<>();
 
@@ -53,6 +66,16 @@ public final class ShipmentPlanner {
                 candidatesForStack = candidatesForStack.stream()
                     .filter(candidate -> candidate.address().equals(target))
                     .toList();
+            } else if (preferredTarget != null) {
+                String preferred = preferredTarget.apply(remaining);
+                if (preferred != null && !preferred.isBlank()) {
+                    List<WarehouseCandidate> preferredCandidates = candidatesForStack.stream()
+                        .filter(candidate -> candidate.address().equals(preferred))
+                        .toList();
+                    if (!preferredCandidates.isEmpty()) {
+                        candidatesForStack = preferredCandidates;
+                    }
+                }
             }
             for (WarehouseCandidate candidate : candidatesForStack) {
                 if (remaining.isEmpty()) {

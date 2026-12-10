@@ -126,5 +126,21 @@ class ShipmentPlannerTest {
         ShipmentPlan.PackagePlan pkg = plan.packagesByAddress().get("A").get(0);
         assertTrue(pkg.unreservedContents().isEmpty());
     }
+
+    @Test
+    void preallocatedTargetWinsOverNormalAffinity() {
+        WarehouseCandidate affinity = new WarehouseCandidate(
+            "A", 1, 0, ItemStack.EMPTY, List.of(new ItemStack(Items.OAK_PLANKS, 64)),
+            CapacitySnapshots.sturdy(400));
+        WarehouseCandidate preallocated = new WarehouseCandidate(
+            "B", 0, 1, ItemStack.EMPTY, List.of(), CapacitySnapshots.sturdy(400));
+
+        ShipmentPlan plan = ShipmentPlanner.plan(null,
+            List.of(new ItemStack(Items.OAK_PLANKS, 64)),
+            List.of(affinity, preallocated), stack -> "B");
+
+        assertEquals(List.of("B"), List.copyOf(plan.packagesByAddress().keySet()));
+        assertTrue(plan.unassigned().isEmpty());
+    }
 }
 

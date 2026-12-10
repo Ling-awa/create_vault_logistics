@@ -1741,20 +1741,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 "create_vault_logistics.checkpoint.no_packages"), true);
             return null;
         }
-        // Task packages physically in staging already own their plan-time target
-        // reservation. Remove that amount from the capacity adjustment, otherwise the
-        // package sees its own reservation as occupied space and rejects itself.
-        Map<String, Map<StockKey, Long>> stagedTaskContents = new HashMap<>();
-        for (ItemStack stack : incoming) {
-            String target = stack.get(AllVaults.REBALANCE_TARGET.get());
-            if (target == null || target.isBlank() || stack.isEmpty()) {
-                continue;
-            }
-            ItemStack clean = stack.copy();
-            clean.remove(AllVaults.REBALANCE_TARGET.get());
-            stagedTaskContents.computeIfAbsent(target, ignored -> new HashMap<>())
-                .merge(StockKey.of(clean), (long) stack.getCount(), Long::sum);
-        }
+        // Items physically in staging that already have a target reservation must not
+        // see that same reservation as occupied capacity. Preallocations are keyed by
+        // item identity, not by package, so any identical arriving stack can use them.
+        StagedPreallocations staged = stagedPreallocations(incoming);
         List<WarehouseStationBlockEntity> stations = InboundNetwork.stations(level, frequency);
         stations.sort(Comparator.comparing(WarehouseStationBlockEntity::address));
         List<WarehouseCandidate> candidates = new ArrayList<>();
@@ -1780,7 +1770,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 station.contents(),
                 reservations.adjust(address, station.stockContents(),
                     station.capacitySnapshot(),
-                    stagedTaskContents.getOrDefault(address, Map.of()))
+                    staged.covered().getOrDefault(address, Map.of()))
             ));
         }
         if (candidates.isEmpty()) {
@@ -1788,7 +1778,69 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 "create_vault_logistics.checkpoint.no_stations"), true);
             return null;
         }
-        return ShipmentPlanner.plan(level, incoming, candidates);
+        return ShipmentPlanner.plan(level, incoming, candidates,
+            stack -> staged.targets().get(StockKey.of(stack)));
+    }
+
+    private record StagedPreallocations(Map<String, Map<StockKey, Long>> covered,
+                                        Map<StockKey, String> targets) {
+    }
+
+    private StagedPreallocations stagedPreallocations(List<ItemStack> incoming) {
+        Map<String, Map<StockKey, Long>> covered = new HashMap<>();
+        Map<StockKey, String> targets = new HashMap<>();
+        long now = level == null ? 0L : level.getGameTime();
+        for (ItemStack stack : incoming) {
+            if (stack.isEmpty()) {
+                continue;
+            }
+            ItemStack clean = stack.copy();
+            clean.remove(AllVaults.REBALANCE_TARGET.get());
+            if (clean.isEmpty()) {
+                continue;
+            }
+            String target = stack.get(AllVaults.REBALANCE_TARGET.get());
+            if (target == null || target.isBlank()) {
+                target = preallocatedTarget(clean, now);
+            }
+            if (target == null || target.isBlank() || target.equals(stagingAddress)) {
+                continue;
+            }
+            StockKey key = StockKey.of(clean);
+            covered.computeIfAbsent(target, ignored -> new HashMap<>())
+                .merge(key, (long) stack.getCount(), Long::sum);
+            targets.putIfAbsent(key, target);
+        }
+        return new StagedPreallocations(covered, targets);
+    }
+
+    /** Find an outstanding item reservation whose target capacity can take this stack. */
+    private String preallocatedTarget(ItemStack stack, long now) {
+        if (reservations.inFlight() == 0) {
+            return "";
+        }
+        for (ReservationLedger.Reservation reservation : reservations.all()) {
+            if (!reservation.sent()) {
+                continue;
+            }
+            boolean reserved = reservation.contents().stream()
+                .anyMatch(entry -> ItemStack.isSameItemSameComponents(entry.stack(), stack));
+            if (!reserved) {
+                continue;
+            }
+            WarehouseStationBlockEntity station =
+                InboundNetwork.station(level, frequency, reservation.address());
+            if (station == null) {
+                continue;
+            }
+            boolean outstanding = reservations.outstanding(
+                    reservation.address(), station.stockContents(), now).stream()
+                .anyMatch(entry -> ItemStack.isSameItemSameComponents(entry, stack));
+            if (outstanding) {
+                return reservation.address();
+            }
+        }
+        return "";
     }
 
     @Override
