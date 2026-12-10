@@ -72,7 +72,10 @@ public final class WarehouseRebalancePlanner {
                 }
                 container.storage.extract(key, amount);
                 for (ItemStack stack : stacks) {
-                    moves.add(new Move(container.address, staging, stack));
+                    // Leave the destination hint empty: the package goes through the
+                    // normal inbound sorter, where the target address's filters decide
+                    // whether it is accepted. If nothing accepts it, it stays in staging.
+                    moves.add(new Move(container.address, "", stack));
                 }
             }
         }
