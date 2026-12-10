@@ -48,8 +48,9 @@ public class VaultOccupancyDisplaySource extends PercentOrProgressBarDisplaySour
                 case STURDY -> null;
                 // Brass's scarce resource is a type slot, which is exactly this value.
                 case BRASS -> ratio(threshold.getStockLevel(), threshold.getMaxLevel());
-                // Item / andesite: current observable value is occupied slots.
-                case ITEM -> ratio(threshold.getStockLevel(), threshold.getMaxLevel());
+                // Item / andesite: the original source tracks item amount; this source
+                // tracks how many slots are physically occupied.
+                case ITEM -> itemSlots(vault);
                 case COPPER -> fluidSlots(target, threshold);
                 case GAS -> gasSlots(vault);
             };
@@ -84,6 +85,20 @@ public class VaultOccupancyDisplaySource extends PercentOrProgressBarDisplaySour
             }
         }
         return occupied;
+    }
+
+    private static Float itemSlots(VaultBlockEntity vault) {
+        int occupied = 0;
+        int slots = 0;
+        for (VaultBlockEntity part : vault.parts()) {
+            for (int slot = 0; slot < part.storage().getSlots(); slot++) {
+                slots++;
+                if (!part.storage().getStackInSlot(slot).isEmpty()) {
+                    occupied++;
+                }
+            }
+        }
+        return ratio(occupied, slots);
     }
 
     private static Float fluidSlots(BlockEntity target, ThresholdSwitchBlockEntity threshold) {

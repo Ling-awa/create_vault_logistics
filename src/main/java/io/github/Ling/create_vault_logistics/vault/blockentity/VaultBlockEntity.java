@@ -819,7 +819,13 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
     public int getMaxValue() {
         long total = 0;
         for (VaultBlockEntity part : displayController().parts()) {
-            total += Math.max(0, part.storage().capacityUnits());
+            if (part.variant().kind() == VaultKind.ITEM) {
+                for (int slot = 0; slot < part.storage().getSlots(); slot++) {
+                    total += Math.max(1, part.storage().getSlotLimit(slot));
+                }
+            } else {
+                total += Math.max(0, part.storage().capacityUnits());
+            }
         }
         // A zero range would make Create's fill-level division produce NaN.
         return (int) Math.max(1, Math.min(Integer.MAX_VALUE, total));
@@ -829,7 +835,13 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
     public int getCurrentValue() {
         long total = 0;
         for (VaultBlockEntity part : displayController().parts()) {
-            total += Math.max(0, part.storage().usedUnits());
+            if (part.variant().kind() == VaultKind.ITEM) {
+                for (int slot = 0; slot < part.storage().getSlots(); slot++) {
+                    total += part.storage().getStackInSlot(slot).getCount();
+                }
+            } else {
+                total += Math.max(0, part.storage().usedUnits());
+            }
         }
         return (int) Math.min(Integer.MAX_VALUE, total);
     }
@@ -842,7 +854,7 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
             case BRASS -> " 类型";
             case COPPER -> " mB";
             case GAS -> " GU";
-            default -> " 格";
+            default -> " 件";
         };
         return Component.literal(value + "/" + getMaxValue() + unit);
     }
