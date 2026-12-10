@@ -422,6 +422,7 @@ stagingAddress
 - 每份日志写到 `logs/create_vault_logistics/inbound/`，文件名包含维度、检查站坐标和启用时间；
 - 主文件按时间顺序记录：`SESSION`、`CONFIG`、`DISPATCH`、`ITEM`、`FLUID`、`GAS`、`TASK`、`RESERVE`、`WAREHOUSE`、`ERROR`；
 - 启用时额外生成同名 `.snapshot.log`，记录检查站配置、站点和保险库的初始物品/流体/气体，避免主日志被大体量初始库存淹没；
+- 快照物品写成 `名称 x存量/最大堆叠`，只显示非默认组件；流体/气体写成 `x存量/容量`；
 - 检查站 NBT 保存日志文件名；服务器重启或区块重新加载会继续追加同一份文件，`stop` 后清空；
 - 普通运行时不会创建文件；只有显式 `start` 的检查站才写日志。
 

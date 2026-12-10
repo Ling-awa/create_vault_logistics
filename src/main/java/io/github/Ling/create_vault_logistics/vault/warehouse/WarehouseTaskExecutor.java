@@ -366,7 +366,9 @@ public final class WarehouseTaskExecutor {
                     text.append(", ");
                 }
                 ItemStack stack = stacks.get(i);
-                text.append(stack.getHoverName().getString()).append(" x").append(stack.getCount());
+                text.append(stack.getHoverName().getString()).append(" x")
+                    .append(stack.getCount()).append('/')
+                    .append(Math.max(1, stack.getMaxStackSize()));
             }
             if (stacks.size() > 3) {
                 text.append(", +").append(stacks.size() - 3).append(" more");
@@ -406,7 +408,9 @@ public final class WarehouseTaskExecutor {
                 }
                 GasContent gas = gases.get(i);
                 text.append(gas.stack().getHoverName().getString())
-                    .append(" ").append(gas.amount()).append(" GU");
+                    .append(" x").append(gas.amount())
+                    .append('/').append(gas.capacity() > 0 ? gas.capacity() : "?")
+                    .append(" GU");
             }
             if (gases.size() > 3) {
                 text.append(", +").append(gases.size() - 3).append(" more");
@@ -705,7 +709,9 @@ public final class WarehouseTaskExecutor {
             if (text.length() > 0) {
                 text.append(", ");
             }
-            text.append(stack.getHoverName().getString()).append(" x").append(stack.getCount());
+            text.append(stack.getHoverName().getString()).append(" x")
+                .append(stack.getCount()).append('/')
+                .append(Math.max(1, stack.getMaxStackSize()));
         }
         return text.length() == 0 ? "<empty>" : text.toString();
     }

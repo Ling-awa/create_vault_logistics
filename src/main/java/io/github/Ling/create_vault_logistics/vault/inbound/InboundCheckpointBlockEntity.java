@@ -1415,7 +1415,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             if (text.length() > 0) {
                 text.append(", ");
             }
-            text.append(stack.getHoverName().getString()).append(" x").append(stack.getCount());
+            text.append(stack.getHoverName().getString()).append(" x")
+                .append(stack.getCount()).append('/')
+                .append(Math.max(1, stack.getMaxStackSize()));
         }
         return text.length() == 0 ? "<empty>" : text.toString();
     }

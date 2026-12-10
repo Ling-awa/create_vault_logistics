@@ -12,12 +12,18 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
+import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
+import io.github.Ling.create_vault_logistics.vault.warehouse.FluidKey;
 import io.github.Ling.create_vault_logistics.vault.warehouse.GasContent;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
@@ -25,6 +31,7 @@ import net.minecraft.world.level.Level;
 
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
 /**
  * Per-checkpoint diagnostic log files.
@@ -230,24 +237,75 @@ public final class CheckpointLogManager {
                         writer.write("  item " + describe(stack) + "\n");
                     }
                 }
+                Map<FluidKey, Long> fluidCapacity = fluidCapacities(station);
                 for (FluidStack fluid : station.fluidContents()) {
                     if (!fluid.isEmpty()) {
+                        long capacity = fluidCapacity.getOrDefault(FluidKey.of(fluid), 0L);
                         writer.write("  fluid " + fluid.getHoverName().getString()
-                            + " " + fluid.getAmount() + "mB\n");
+                            + " x" + fluid.getAmount()
+                            + "/" + (capacity > 0 ? capacity : "?") + "mB\n");
                     }
                 }
                 for (GasContent gas : io.github.Ling.create_vault_logistics.vault.compat.ccb
                     .GasCompatLoader.gasVirtualContents(station)) {
                     writer.write("  gas " + gas.stack().getHoverName().getString()
-                        + " " + gas.amount() + " GU\n");
+                        + " x" + gas.amount()
+                        + "/" + (gas.capacity() > 0 ? gas.capacity() : "?") + " GU\n");
                 }
             }
         }
     }
 
+    private static Map<FluidKey, Long> fluidCapacities(
+        WarehouseStationBlockEntity station) {
+        Map<FluidKey, Long> result = new HashMap<>();
+        IFluidHandler handler = station.targetFluidHandler();
+        if (handler == null) {
+            return result;
+        }
+        for (int tank = 0; tank < handler.getTanks(); tank++) {
+            FluidStack fluid = handler.getFluidInTank(tank);
+            if (fluid.isEmpty()) {
+                continue;
+            }
+            result.merge(FluidKey.of(fluid), (long) handler.getTankCapacity(tank), Long::sum);
+        }
+        return result;
+    }
+
     private static String describe(ItemStack stack) {
-        return stack.getHoverName().getString() + " x" + stack.getCount()
-            + " components=" + stack.getComponents();
+        String text = stack.getHoverName().getString() + " x" + stack.getCount()
+            + "/" + Math.max(1, stack.getMaxStackSize());
+        String components = interestingComponents(stack);
+        return components.isBlank() ? text : text + " components={" + components + "}";
+    }
+
+    /** Hide vanilla defaults and the internal routing marker; show only real deviations. */
+    private static String interestingComponents(ItemStack stack) {
+        ItemStack defaults = new ItemStack(stack.getItem());
+        StringBuilder text = new StringBuilder();
+        for (DataComponentType<?> type : stack.getComponents().keySet()) {
+            if (type == DataComponents.MAX_STACK_SIZE
+                || type == AllVaults.REBALANCE_TARGET.get()) {
+                continue;
+            }
+            Object value = stack.get(type);
+            Object baseline = defaults.get(type);
+            if (Objects.equals(value, baseline)) {
+                continue;
+            }
+            if (text.length() > 0) {
+                text.append(", ");
+            }
+            var id = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(type);
+            text.append(id == null ? type.toString() : id.toString())
+                .append('=').append(value);
+            if (text.length() > 180) {
+                text.append("...");
+                break;
+            }
+        }
+        return text.toString();
     }
 
     private static Path logDirectory() {
