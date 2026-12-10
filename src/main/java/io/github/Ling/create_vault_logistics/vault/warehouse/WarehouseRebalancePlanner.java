@@ -36,6 +36,92 @@ public final class WarehouseRebalancePlanner {
             readContainers(level, checkpoint, task.stagingAddress()), task);
     }
 
+    /**
+     * Simplified warehouse pass: filter-mismatched items go out to the task's staging
+     * warehouse; only brass and sturdy vaults are merged. Ordinary vaults are not
+     * globally rearranged.
+     */
+    public static Plan planSimple(ServerLevel level, InboundCheckpointBlockEntity checkpoint,
+                                  WarehouseTask task) {
+        return planSimpleWithContainers(
+            readContainers(level, checkpoint, task.stagingAddress()), task);
+    }
+
+    static Plan planSimpleWithContainers(List<Container> containers, WarehouseTask task) {
+        List<Move> moves = new ArrayList<>();
+        List<ItemStack> unresolved = new ArrayList<>();
+        String staging = task.stagingAddress();
+        boolean canStaging = staging != null && !staging.isBlank();
+        for (Container container : containers) {
+            if (!container.hasFilter) {
+                continue;
+            }
+            for (StockKey key : new ArrayList<>(container.storage.keys())) {
+                if (container.accepts(key)) {
+                    continue;
+                }
+                long amount = container.storage.amount(key);
+                List<ItemStack> stacks = container.storage.stacks(key);
+                if (amount <= 0) {
+                    continue;
+                }
+                if (!canStaging) {
+                    unresolved.add(key.prototype().copyWithCount(
+                        (int) Math.min(amount, Integer.MAX_VALUE)));
+                    continue;
+                }
+                container.storage.extract(key, amount);
+                for (ItemStack stack : stacks) {
+                    moves.add(new Move(container.address, staging, stack));
+                }
+            }
+        }
+
+        Map<StockKey, Info> infos = analyze(containers, task);
+        for (Info info : infos.values()) {
+            weakMergeBrass(info, containers, moves);
+            if (task.mergeMode() == WarehouseMergeMode.STRONG) {
+                sturdyMerge(info, containers, moves);
+            }
+        }
+        return batches(moves, unresolved);
+    }
+
+    private static void sturdyMerge(Info info, List<Container> containers, List<Move> moves) {
+        List<Container> sturdy = new ArrayList<>();
+        for (Container container : containers) {
+            if (container.kind == Kind.STURDY && container.storage.amount(info.key) > 0) {
+                sturdy.add(container);
+            }
+        }
+        if (sturdy.size() < 2) {
+            return;
+        }
+        sturdy.sort(Comparator
+            .comparingLong((Container c) -> c.storage.amount(info.key)).reversed()
+            .thenComparing(Comparator.comparingInt((Container c) -> c.settings.priority()).reversed())
+            .thenComparingInt(c -> c.settings.order()));
+        for (int i = 1; i < sturdy.size(); i++) {
+            Container source = sturdy.get(i);
+            long amount = source.storage.amount(info.key);
+            for (int j = 0; j < i && amount > 0; j++) {
+                Container target = sturdy.get(j);
+                long accepted = insert(target.storage, info.key.prototype(), amount);
+                if (accepted <= 0) {
+                    continue;
+                }
+                long extracted = source.storage.extract(info.key, accepted);
+                if (extracted < accepted) {
+                    target.storage.extract(info.key, accepted);
+                    continue;
+                }
+                amount -= extracted;
+                moves.add(new Move(source.address, target.address,
+                    info.key.prototype().copyWithCount((int) Math.min(extracted, Integer.MAX_VALUE))));
+            }
+        }
+    }
+
     /** Pure planning entry point; also used by unit tests. */
     static Plan planWithContainers(List<Container> containers, WarehouseTask task) {
         if (containers.isEmpty()) {
