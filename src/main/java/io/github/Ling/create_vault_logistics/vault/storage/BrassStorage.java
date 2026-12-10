@@ -177,6 +177,22 @@ public final class BrassStorage extends VaultStorage {
         return types;
     }
 
+    /** Total items currently held across all brass type slots. */
+    public long itemCount() {
+        long total = 0;
+        for (Entry entry : entries) {
+            if (entry != null) {
+                total += entry.amount;
+            }
+        }
+        return total;
+    }
+
+    /** The theoretical item capacity of all type slots. */
+    public long itemCapacity() {
+        return (long) types * MAX_AMOUNT;
+    }
+
     @Override
     public io.github.Ling.create_vault_logistics.vault.capacity.CapacitySnapshot capacitySnapshot() {
         java.util.List<ItemStack> prototypes = new java.util.ArrayList<>();

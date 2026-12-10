@@ -824,6 +824,10 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
                 for (int slot = 0; slot < part.storage().getSlots(); slot++) {
                     total += Math.max(1, part.storage().getSlotLimit(slot));
                 }
+            } else if (part.storage() instanceof io.github.Ling.create_vault_logistics
+                .vault.storage.BrassStorage brass) {
+                // Brass container fill is item amount / total type-slot item capacity.
+                total += brass.itemCapacity();
             } else {
                 total += Math.max(0, part.storage().capacityUnits());
             }
@@ -840,6 +844,9 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
                 for (int slot = 0; slot < part.storage().getSlots(); slot++) {
                     total += part.storage().getStackInSlot(slot).getCount();
                 }
+            } else if (part.storage() instanceof io.github.Ling.create_vault_logistics
+                .vault.storage.BrassStorage brass) {
+                total += brass.itemCount();
             } else {
                 total += Math.max(0, part.storage().usedUnits());
             }
@@ -852,7 +859,7 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
         VaultKind kind = displayController().variant().kind();
         String unit = switch (kind) {
             case STURDY -> " 件";
-            case BRASS -> " 类型";
+            case BRASS -> " 件";
             case COPPER -> " mB";
             case GAS -> " GU";
             default -> " 件";
@@ -864,8 +871,9 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
     public int getSlotCurrentValue() {
         VaultBlockEntity controller = displayController();
         return switch (controller.variant().kind()) {
-            case STURDY -> 0;
-            case BRASS -> controller.getCurrentValue();
+            // Sturdy's slot occupancy and container fill are the same item budget.
+            case STURDY -> controller.getCurrentValue();
+            case BRASS -> brassTypeUsed(controller);
             case COPPER -> occupiedTanks(controller.getFluidHandlerForSide());
             case GAS -> GasCompatLoader.gasOccupiedTanksAt(
                 controller.getLevel(), controller.getBlockPos());
@@ -877,8 +885,8 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
     public int getSlotMaxValue() {
         VaultBlockEntity controller = displayController();
         return switch (controller.variant().kind()) {
-            case STURDY -> 0;
-            case BRASS -> controller.getMaxValue();
+            case STURDY -> controller.getMaxValue();
+            case BRASS -> brassTypeCapacity(controller);
             case COPPER -> {
                 IFluidHandler handler = controller.getFluidHandlerForSide();
                 yield handler == null ? 0 : handler.getTanks();
@@ -886,6 +894,28 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
             case GAS -> controller.parts().size();
             default -> itemSlotCount(controller);
         };
+    }
+
+    private static int brassTypeUsed(VaultBlockEntity controller) {
+        int used = 0;
+        for (VaultBlockEntity part : controller.parts()) {
+            if (part.storage() instanceof io.github.Ling.create_vault_logistics
+                .vault.storage.BrassStorage brass) {
+                used += brass.usedUnits();
+            }
+        }
+        return used;
+    }
+
+    private static int brassTypeCapacity(VaultBlockEntity controller) {
+        int capacity = 0;
+        for (VaultBlockEntity part : controller.parts()) {
+            if (part.storage() instanceof io.github.Ling.create_vault_logistics
+                .vault.storage.BrassStorage brass) {
+                capacity += brass.capacityUnits();
+            }
+        }
+        return capacity;
     }
 
     private static int occupiedItemSlots(VaultBlockEntity controller) {
