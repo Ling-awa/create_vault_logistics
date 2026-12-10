@@ -172,6 +172,9 @@ public final class WarehouseGasPlanner {
                 }
             }
         }
+        moves = WarehouseDependencyOrder.order(moves,
+            move -> new WarehouseDependencyOrder.Slot(move.source, move.sourceTank),
+            move -> new WarehouseDependencyOrder.Slot(move.target, move.targetTank));
         return batches(moves, unresolved);
     }
 

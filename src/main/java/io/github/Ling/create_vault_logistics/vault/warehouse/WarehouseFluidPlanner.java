@@ -188,6 +188,9 @@ public final class WarehouseFluidPlanner {
             unresolvedStacks.add(entry.getKey().prototype().copyWithAmount(
                 (int) Math.min(entry.getValue(), Integer.MAX_VALUE)));
         }
+        moves = WarehouseDependencyOrder.order(moves,
+            move -> new WarehouseDependencyOrder.Slot(move.source, move.sourceTank),
+            move -> new WarehouseDependencyOrder.Slot(move.target, move.targetTank));
         return batches(moves, unresolvedStacks);
     }
 
@@ -469,9 +472,7 @@ public final class WarehouseFluidPlanner {
     }
 
     private static Plan batches(List<Move> moves, List<FluidStack> unresolved) {
-        record Key(String source, int sourceTank, String target, int targetTank) {
-        }
-        Map<Key, List<FluidStack>> grouped = new LinkedHashMap<>();
+        List<FluidBatch> batches = new ArrayList<>();
         for (Move move : moves) {
             if (move.fluid.isEmpty()) {
                 continue;
@@ -479,20 +480,12 @@ public final class WarehouseFluidPlanner {
             int max = Math.max(1, Math.min(10_000,
                 FluidPackageCompat.maxPerPackage(FluidPackageCompat.key(move.fluid))));
             int remaining = move.fluid.getAmount();
-            Key key = new Key(move.source, move.sourceTank, move.target, move.targetTank);
             while (remaining > 0) {
                 int amount = Math.min(remaining, max);
-                grouped.computeIfAbsent(key, ignored -> new ArrayList<>())
-                    .add(move.fluid.copyWithAmount(amount));
+                batches.add(new FluidBatch(move.source, move.sourceTank,
+                    move.target, move.targetTank,
+                    move.fluid.copyWithAmount(amount)));
                 remaining -= amount;
-            }
-        }
-        List<FluidBatch> batches = new ArrayList<>();
-        for (Map.Entry<Key, List<FluidStack>> entry : grouped.entrySet()) {
-            Key key = entry.getKey();
-            for (FluidStack fluid : entry.getValue()) {
-                batches.add(new FluidBatch(key.source, key.sourceTank,
-                    key.target, key.targetTank, fluid));
             }
         }
         return new Plan(List.copyOf(batches), List.copyOf(unresolved));
