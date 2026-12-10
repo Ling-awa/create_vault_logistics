@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
+
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -87,7 +89,7 @@ abstract class WarehouseStorageModel {
             }
             capacity = new ArrayList<>(slots.size());
             for (ItemStack stack : slots) {
-                capacity.add(stack.copy());
+                capacity.add(clean(stack));
             }
         }
 
@@ -158,12 +160,13 @@ abstract class WarehouseStorageModel {
         if (stack.isEmpty()) {
             return 0;
         }
+        ItemStack wanted = clean(stack);
         long free = 0;
-        int max = Math.max(1, stack.getMaxStackSize());
+        int max = Math.max(1, wanted.getMaxStackSize());
         for (ItemStack slot : slots) {
             if (slot.isEmpty()) {
                 free += max;
-            } else if (ItemStack.isSameItemSameComponents(slot, stack)) {
+            } else if (ItemStack.isSameItemSameComponents(slot, wanted)) {
                 free += Math.max(0, max - slot.getCount());
             }
         }
@@ -174,14 +177,15 @@ abstract class WarehouseStorageModel {
         if (stack.isEmpty()) {
             return 0;
         }
-        long remaining = stack.getCount();
-        int max = Math.max(1, stack.getMaxStackSize());
+        ItemStack wanted = clean(stack);
+        long remaining = wanted.getCount();
+        int max = Math.max(1, wanted.getMaxStackSize());
         // Fill matching partial slots first, exactly like ItemStackHandler.
         for (ItemStack slot : slots) {
             if (remaining <= 0) {
                 break;
             }
-            if (slot.isEmpty() || !ItemStack.isSameItemSameComponents(slot, stack)) {
+            if (slot.isEmpty() || !ItemStack.isSameItemSameComponents(slot, wanted)) {
                 continue;
             }
             int space = Math.max(0, max - slot.getCount());
@@ -196,10 +200,16 @@ abstract class WarehouseStorageModel {
                 continue;
             }
             int moved = (int) Math.min(remaining, max);
-            slots.set(i, stack.copyWithCount(moved));
+            slots.set(i, wanted.copyWithCount(moved));
             remaining -= moved;
         }
-        return stack.getCount() - remaining;
+        return wanted.getCount() - remaining;
+    }
+
+    private static ItemStack clean(ItemStack stack) {
+        ItemStack clean = stack.copy();
+        clean.remove(AllVaults.REBALANCE_TARGET.get());
+        return clean;
     }
 
     private static long extractFrom(List<ItemStack> slots, StockKey key, long amount) {

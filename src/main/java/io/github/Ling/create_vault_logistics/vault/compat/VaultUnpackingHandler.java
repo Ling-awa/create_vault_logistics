@@ -8,6 +8,7 @@ import com.simibubi.create.content.logistics.stockTicker.PackageOrderWithCrafts;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.storage.BrassStorage;
 import io.github.Ling.create_vault_logistics.vault.storage.SturdyStorage;
 
@@ -49,13 +50,25 @@ public final class VaultUnpackingHandler implements UnpackingHandler {
             return false;
         }
         VaultBlockEntity controller = part.getControllerBE() instanceof VaultBlockEntity resolved ? resolved : part;
+        List<ItemStack> cleaned = clean(items);
         return switch (controller.variant().kind()) {
-            case STURDY -> unpackSturdy(level, pos, controller, items, simulate);
-            case BRASS -> unpackBrass(level, pos, controller, items, simulate);
+            case STURDY -> unpackSturdy(level, pos, controller, cleaned, simulate);
+            case BRASS -> unpackBrass(level, pos, controller, cleaned, simulate);
             case GAS -> false;
             // 物品槽（item / andesite / 铜）的槽永远 ≤64，默认处理器的假设成立，交给它。
-            default -> UnpackingHandler.DEFAULT.unpack(level, pos, state, side, items, orderContext, simulate);
+            default -> UnpackingHandler.DEFAULT.unpack(level, pos, state, side, cleaned, orderContext, simulate);
         };
+    }
+
+    /** The routing marker must never be written into a real warehouse inventory. */
+    private static List<ItemStack> clean(List<ItemStack> items) {
+        List<ItemStack> result = new ArrayList<>(items.size());
+        for (ItemStack stack : items) {
+            ItemStack copy = stack.copy();
+            copy.remove(AllVaults.REBALANCE_TARGET.get());
+            result.add(copy);
+        }
+        return result;
     }
 
     /** 坚固板：任意物品一件占 1 点额度，格数 == 额度 ⇒ "总件数 ≤ 剩余额度"就是全部条件。 */

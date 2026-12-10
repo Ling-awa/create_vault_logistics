@@ -81,6 +81,19 @@ class WarehouseEvacuationPlannerTest {
     }
 
     @Test
+    void sameItemContainerWinsBeforeAddressOrder() {
+        WarehouseRebalancePlanner.Plan plan = plan(
+            sturdy("A", 200,
+                stack(Items.OAK_SIGN, 16),
+                stack(Items.OAK_PLANKS, 64)),
+            general("B", 2, stack(Items.OAK_PLANKS, 64)),
+            general("C", 2, stack(Items.OAK_SIGN, 16)));
+
+        assertEquals(16, moved(plan, "A", "C"), "signs should join the existing signs");
+        assertEquals(64, moved(plan, "A", "B"), "planks should join the existing planks");
+    }
+
+    @Test
     void zeroThresholdsDisableClassification() {
         WarehouseRebalancePlanner.Plan plan = planWithThresholds(0, 0,
             general("general", 2, stack(Items.OAK_PLANKS, 2000)),

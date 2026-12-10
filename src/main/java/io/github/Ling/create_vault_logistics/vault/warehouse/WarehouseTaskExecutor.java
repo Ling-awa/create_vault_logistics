@@ -687,6 +687,15 @@ public final class WarehouseTaskExecutor {
     private record ReservationRef(InboundCheckpointBlockEntity checkpoint, long id) {
     }
 
+    /** Compare transfer stacks without the internal routing marker. */
+    private static boolean sameForTransfer(ItemStack first, ItemStack second) {
+        ItemStack a = first.copy();
+        ItemStack b = second.copy();
+        a.remove(AllVaults.REBALANCE_TARGET.get());
+        b.remove(AllVaults.REBALANCE_TARGET.get());
+        return ItemStack.isSameItemSameComponents(a, b);
+    }
+
     private static String contentSummary(List<ItemStack> stacks) {
         StringBuilder text = new StringBuilder();
         for (ItemStack stack : stacks) {
@@ -708,7 +717,7 @@ public final class WarehouseTaskExecutor {
             int remaining = target.getCount();
             for (int slot = 0; slot < source.getSlots() && remaining > 0; slot++) {
                 ItemStack existing = source.getStackInSlot(slot);
-                if (existing.isEmpty() || !ItemStack.isSameItemSameComponents(existing, target)) {
+                if (existing.isEmpty() || !sameForTransfer(existing, target)) {
                     continue;
                 }
                 int fromSlot = Math.min(existing.getCount(), remaining);

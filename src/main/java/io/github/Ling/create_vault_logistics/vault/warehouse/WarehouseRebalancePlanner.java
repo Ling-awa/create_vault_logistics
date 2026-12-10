@@ -103,7 +103,7 @@ public final class WarehouseRebalancePlanner {
                 Kind preferred = evacuationKind(total, key.prototype(), task);
                 for (ItemStack stack : stacks) {
                     ItemStack remaining = stack.copy();
-                    for (Container target : orderedTargets(domain, preferred)) {
+                    for (Container target : orderedTargets(domain, preferred, key)) {
                         if (target == container) {
                             continue;
                         }
@@ -143,10 +143,15 @@ public final class WarehouseRebalancePlanner {
         return Kind.GENERAL;
     }
 
-    private static List<Container> orderedTargets(List<Container> domain, Kind preferred) {
+    private static List<Container> orderedTargets(List<Container> domain, Kind preferred,
+                                                  StockKey key) {
         List<Container> ordered = new ArrayList<>(domain);
         ordered.sort(Comparator
             .comparing((Container container) -> container.kind == preferred ? 0 : 1)
+            // Within the same storage class, top up a container that already holds this
+            // item before starting a new stack somewhere else. This is what stops signs
+            // and planks from both being sent to the first barrel in address order.
+            .thenComparing(container -> container.storage.amount(key) > 0 ? 0 : 1)
             .thenComparing(Comparator.comparingInt(
                 (Container container) -> container.settings.priority()).reversed())
             .thenComparingInt(container -> container.settings.order()));

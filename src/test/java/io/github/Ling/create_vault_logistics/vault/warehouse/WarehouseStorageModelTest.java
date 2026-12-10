@@ -2,6 +2,7 @@ package io.github.Ling.create_vault_logistics.vault.warehouse;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
@@ -70,5 +71,31 @@ class WarehouseStorageModelTest {
         assertEquals(0, model.freeFor(dirt), "the only type slot is already promised");
         assertEquals(0, model.insert(dirt), "an unrelated item cannot steal the type slot");
         assertEquals(64, model.insert(stone), "the reserved item can still arrive");
+    }
+
+    @Test
+    void variableMaxStackSizesUseTheStacksOwnLimit() {
+        ItemStack fullSign = new ItemStack(Items.OAK_SIGN, 16);
+        ItemStack partialSign = new ItemStack(Items.OAK_SIGN, 4);
+        WarehouseStorageModel model = WarehouseStorageModel.general(
+            List.of(fullSign, partialSign), 3);
+
+        // 16-limit item: full slot has 0, 4/16 slot has 12, empty slot has 16.
+        assertEquals(28, model.freeFor(new ItemStack(Items.OAK_SIGN, 16)));
+
+        assertEquals(20, model.insert(new ItemStack(Items.OAK_SIGN, 20)));
+        assertEquals(8, model.freeFor(new ItemStack(Items.OAK_SIGN, 1)));
+        assertEquals(2, model.slots().stream().filter(stack -> !stack.isEmpty()).count());
+    }
+
+    @Test
+    void routingMarkerDoesNotChangeItemIdentity() {
+        ItemStack clean = new ItemStack(Items.OAK_PLANKS, 64);
+        ItemStack tagged = clean.copy();
+        tagged.set(io.github.Ling.create_vault_logistics.vault.registry.AllVaults
+            .REBALANCE_TARGET.get(), "B");
+
+        assertEquals(StockKey.of(clean), StockKey.of(tagged));
+        assertTrue(StockKey.of(clean).matches(tagged));
     }
 }

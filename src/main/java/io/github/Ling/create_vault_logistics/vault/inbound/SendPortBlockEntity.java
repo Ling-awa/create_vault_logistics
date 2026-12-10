@@ -145,6 +145,9 @@ public class SendPortBlockEntity extends PackagerBlockEntity {
                 return ItemStack.EMPTY;
             }
             ItemStack copy = stack.copy();
+            // The routing marker belongs to the package, never to the stored item.
+            // Strip any stale marker before applying the new destination hint.
+            copy.remove(AllVaults.REBALANCE_TARGET.get());
             if (targetHint != null && !targetHint.isBlank()) {
                 copy.set(AllVaults.REBALANCE_TARGET.get(), targetHint);
             }
