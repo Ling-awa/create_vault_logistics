@@ -101,6 +101,27 @@ class WarehouseFluidPlannerTest {
     }
 
     @Test
+    void unfilteredFluidMovesIntoAWaitingFilteredAcceptor() {
+        WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station(
+            "H", true, List.of(
+                new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))),
+            true, false);
+        WarehouseFluidPlanner.Station filtered = new WarehouseFluidPlanner.Station(
+            "I", true, List.of(
+                new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)),
+            true, false, true, fluid -> fluid.getFluid() == Fluids.WATER);
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(source, filtered), WarehouseMergeMode.WEAK);
+
+        assertEquals(1, plan.batches().size());
+        assertEquals("H", plan.batches().get(0).sourceAddress());
+        assertEquals("I", plan.batches().get(0).targetAddress());
+        assertEquals(10_000, plan.batches().get(0).fluid().getAmount());
+        assertTrue(plan.unresolved().isEmpty());
+    }
+
+    @Test
     void filteredFluidTargetIsPreferredOverUnfiltered() {
 
         WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station(

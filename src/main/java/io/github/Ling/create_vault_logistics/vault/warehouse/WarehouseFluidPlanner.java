@@ -86,15 +86,29 @@ public final class WarehouseFluidPlanner {
 
         for (FluidKey key : fluids) {
             long remaining = totals.getOrDefault(key, 0L);
+            boolean hasFilteredAcceptor = false;
+            for (Station station : stations) {
+                if (station.targetable && station.filtered && station.accepts(key)) {
+                    hasFilteredAcceptor = true;
+                    break;
+                }
+            }
             // Filter mismatches are forced evictions. Even in WEAK mode they may
             // claim an empty tank; otherwise the resource could never leave a
-            // filtered container when the only alternatives are empty.
+            // filtered container when the only alternatives are empty. An unfiltered
+            // tank also releases its fluid when a filtered acceptor exists, so the
+            // normal staging route can free the slot without an explicit swap.
             long mustMove = 0;
             for (Station station : stations) {
-                if (!station.filtered || station.accepts(key)) {
+                if (!station.filtered) {
+                    if (hasFilteredAcceptor) {
+                        mustMove += station.amount(key);
+                    }
                     continue;
                 }
-                mustMove += station.amount(key);
+                if (!station.accepts(key)) {
+                    mustMove += station.amount(key);
+                }
             }
             boolean forced = mustMove > 0;
             List<Candidate> candidates = new ArrayList<>();

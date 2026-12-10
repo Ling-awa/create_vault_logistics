@@ -150,6 +150,24 @@ class WarehouseGasPlannerTest {
     }
 
     @Test
+    void unfilteredGasMovesIntoAWaitingFilteredAcceptor() {
+        WarehouseGasPlanner.Station source = new WarehouseGasPlanner.Station("H", true,
+            List.of(new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10)));
+        WarehouseGasPlanner.Station filtered = new WarehouseGasPlanner.Station("I", true,
+            List.of(new WarehouseGasPlanner.Tank(100, ItemStack.EMPTY, 0)),
+            key -> key.is(Items.STONE), true);
+
+        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
+            List.of(source, filtered), WarehouseMergeMode.WEAK);
+
+        assertEquals(1, plan.batches().size());
+        assertEquals("H", plan.batches().get(0).sourceAddress());
+        assertEquals("I", plan.batches().get(0).targetAddress());
+        assertEquals(10, plan.batches().get(0).amount());
+        assertTrue(plan.unresolved().isEmpty());
+    }
+
+    @Test
     void filteredGasTargetIsPreferredOverUnfiltered() {
         WarehouseGasPlanner.Station source = new WarehouseGasPlanner.Station("I", true,
             List.of(new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10)));

@@ -64,8 +64,18 @@ public final class WarehouseGasPlanner {
 
         for (ItemStack key : keys) {
             long remaining = totals.getOrDefault(key, 0L);
+            boolean hasFilteredAcceptor = false;
+            for (Station station : stations) {
+                if (station.air && station.filtered && station.accepts(key)) {
+                    hasFilteredAcceptor = true;
+                    break;
+                }
+            }
             // A filter mismatch is a forced eviction: even WEAK merge may use an
-            // empty tank for it, otherwise the rejected gas has no way out.
+            // empty tank for it, otherwise the rejected gas has no way out. An
+            // unfiltered tank also releases its gas when an explicit filtered
+            // acceptor exists; this is what frees a type slot for the normal
+            // staging route without doing an explicit swap.
             long mustMove = 0;
             for (Station station : stations) {
                 long amount = station.amount(key);
@@ -75,7 +85,11 @@ public final class WarehouseGasPlanner {
                 if (!station.air) {
                     // A non-air source is not a valid long-term home for gas.
                     mustMove += amount;
-                } else if (station.filtered && !station.accepts(key)) {
+                } else if (station.filtered) {
+                    if (!station.accepts(key)) {
+                        mustMove += amount;
+                    }
+                } else if (hasFilteredAcceptor) {
                     mustMove += amount;
                 }
             }

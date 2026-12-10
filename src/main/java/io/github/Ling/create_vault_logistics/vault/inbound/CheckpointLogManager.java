@@ -233,9 +233,14 @@ public final class CheckpointLogManager {
                     + " target=" + (station.target() == null ? "<none>"
                     : station.target().getClass().getSimpleName()));
                 CheckpointAddressSettings settings = checkpoint.addressSettings(address);
+                String filterParts = settings.filter().isEmpty() ? "<none>"
+                    : settings.filter().getHoverName().getString();
+                String filterComponents = settings.filter().isEmpty() ? ""
+                    : interestingComponents(settings.filter());
                 writer.write(" enabled=" + settings.enabled()
-                    + " filter=" + (settings.filter().isEmpty() ? "<none>"
-                    : settings.filter().getHoverName().getString()) + "\n");
+                    + " filter=" + filterParts
+                    + (filterComponents.isBlank() ? "" : " filterComponents={" + filterComponents + "}")
+                    + "\n");
                 for (ItemStack stack : station.stockContents()) {
                     if (!stack.isEmpty()) {
                         writer.write("  item " + describe(stack) + "\n");
