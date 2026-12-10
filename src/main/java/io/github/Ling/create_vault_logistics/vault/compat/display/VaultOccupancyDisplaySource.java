@@ -32,7 +32,8 @@ public class VaultOccupancyDisplaySource extends PercentOrProgressBarDisplaySour
         int current = view.cvSlotCurrent();
         int max = view.cvSlotMax();
         if (max <= 0) {
-            return null;
+            // No container / no slots: report 0% instead of clearing the display.
+            return 0.0F;
         }
         return Math.max(0, Math.min(1, (float) current / max));
     }
