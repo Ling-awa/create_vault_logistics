@@ -52,6 +52,45 @@ class WarehouseTaskSavedDataTest {
     }
 
     @Test
+    void runtimeStateSurvivesRoundTrip() {
+        WarehouseTaskSavedData data = new WarehouseTaskSavedData();
+        WarehouseTask task = new WarehouseTask(
+            UUID.randomUUID(), UUID.randomUUID(), new BlockPos(1, 2, 3),
+            WarehouseMergeMode.WEAK, 20, 1280, 8, "staging", 10,
+            WarehouseTaskState.RUNNING)
+            .withLastSentAt(4321)
+            .withPauseReason("staging stuck");
+        data.put(task);
+
+        WarehouseTaskSavedData loaded = WarehouseTaskSavedData.load(
+            data.save(new CompoundTag(), REGISTRIES), REGISTRIES);
+        WarehouseTask restored = loaded.task(task.id());
+
+        assertNotNull(restored);
+        assertEquals(4321, restored.lastSentAt());
+        assertEquals("staging stuck", restored.pauseReason());
+    }
+
+    @Test
+    void runtimeUpdatesArePersisted() {
+        WarehouseTaskSavedData data = new WarehouseTaskSavedData();
+        WarehouseTask task = new WarehouseTask(
+            UUID.randomUUID(), UUID.randomUUID(), new BlockPos(1, 2, 3),
+            WarehouseMergeMode.WEAK, 20, 1280, 8, "staging", 10,
+            WarehouseTaskState.PAUSED);
+        data.put(task);
+
+        data.updateLastSent(task.id(), 99);
+        data.updatePauseReason(task.id(), "no destination");
+
+        WarehouseTask restored = WarehouseTaskSavedData.load(
+            data.save(new CompoundTag(), REGISTRIES), REGISTRIES).task(task.id());
+        assertNotNull(restored);
+        assertEquals(99, restored.lastSentAt());
+        assertEquals("no destination", restored.pauseReason());
+    }
+
+    @Test
     void deleteOnlyRemovesTasksOfThatCheckpoint() {
         WarehouseTaskSavedData data = new WarehouseTaskSavedData();
         BlockPos checkpoint = new BlockPos(1, 2, 3);

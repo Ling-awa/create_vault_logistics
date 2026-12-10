@@ -165,4 +165,23 @@ public final class WarehouseTaskSavedData extends SavedData {
             setDirty(true);
         }
     }
+
+    /** Persist the last cycle that actually queued packages; survives a restart. */
+    public void updateLastSent(UUID taskId, long tick) {
+        WarehouseTask task = tasks.get(taskId);
+        if (task != null && task.lastSentAt() != tick) {
+            tasks.put(taskId, task.withLastSentAt(tick));
+            setDirty(true);
+        }
+    }
+
+    /** Persist the current PAUSED diagnostic; an empty string clears it. */
+    public void updatePauseReason(UUID taskId, String reason) {
+        WarehouseTask task = tasks.get(taskId);
+        String next = reason == null ? "" : reason;
+        if (task != null && !task.pauseReason().equals(next)) {
+            tasks.put(taskId, task.withPauseReason(next));
+            setDirty(true);
+        }
+    }
 }

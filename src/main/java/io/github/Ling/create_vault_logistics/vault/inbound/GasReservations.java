@@ -7,6 +7,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.ToLongFunction;
 
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -23,6 +27,8 @@ final class GasReservations {
     static final long DEFAULT_TTL_TICKS = 600;
 
     private final Map<String, List<Entry>> byAddress = new HashMap<>();
+    /** True when a read/prune/reserve changed the persisted entries. */
+    private boolean changed;
 
     /**
      * @param gas           virtual gas item (amount 1) identifying the gas type
@@ -43,13 +49,16 @@ final class GasReservations {
             if (entry.expires() <= now) {
                 entries.set(i, new Entry(key, amount, Math.max(0, currentAmount),
                     now + DEFAULT_TTL_TICKS));
+                changed = true;
                 return;
             }
             entries.set(i, new Entry(entry.gas(), entry.amount() + amount,
                 entry.baseline(), now + DEFAULT_TTL_TICKS));
+            changed = true;
             return;
         }
         entries.add(new Entry(key, amount, Math.max(0, currentAmount), now + DEFAULT_TTL_TICKS));
+        changed = true;
     }
 
     /** In-flight amount of this gas for a target, dropping delivered/expired entries. */
@@ -63,6 +72,7 @@ final class GasReservations {
             Entry entry = iterator.next();
             if (entry.expires() <= now) {
                 iterator.remove();
+                changed = true;
                 continue;
             }
             if (!sameGas(entry.gas(), gas)) {
@@ -72,12 +82,14 @@ final class GasReservations {
             long remaining = predicted - currentAmount;
             if (remaining <= 0) {
                 iterator.remove();
+                changed = true;
                 continue;
             }
             outstanding += remaining;
         }
         if (entries.isEmpty()) {
             byAddress.remove(address);
+            changed = true;
         }
         return outstanding;
     }
@@ -93,23 +105,84 @@ final class GasReservations {
             Entry entry = iterator.next();
             if (entry.expires() <= now) {
                 iterator.remove();
+                changed = true;
                 continue;
             }
             long predicted = entry.baseline() + entry.amount();
             if (currentAmount.applyAsLong(entry.gas()) >= predicted) {
                 iterator.remove();
+                changed = true;
                 continue;
             }
             result.add(entry.gas().copyWithCount(1));
         }
         if (entries.isEmpty()) {
             byAddress.remove(address);
+            changed = true;
         }
         return result;
     }
 
+    boolean consumeChanged() {
+        boolean value = changed;
+        changed = false;
+        return value;
+    }
+
+    int releaseExpired(long now) {
+        int before = inFlight();
+        for (Iterator<Map.Entry<String, List<Entry>>> addresses = byAddress.entrySet().iterator();
+             addresses.hasNext();) {
+            List<Entry> entries = addresses.next().getValue();
+            entries.removeIf(entry -> entry.expires() <= now);
+            if (entries.isEmpty()) {
+                addresses.remove();
+            }
+        }
+        int removed = before - inFlight();
+        if (removed > 0) {
+            changed = true;
+        }
+        return removed;
+    }
+
+    void save(CompoundTag tag, HolderLookup.Provider registries) {
+        ListTag list = new ListTag();
+        for (Map.Entry<String, List<Entry>> address : byAddress.entrySet()) {
+            for (Entry entry : address.getValue()) {
+                CompoundTag item = new CompoundTag();
+                item.putString("Address", address.getKey());
+                item.put("Gas", entry.gas().saveOptional(registries));
+                item.putLong("Amount", entry.amount());
+                item.putLong("Baseline", entry.baseline());
+                item.putLong("ExpiresAt", entry.expires());
+                list.add(item);
+            }
+        }
+        tag.put("GasReservations", list);
+    }
+
+    void read(CompoundTag tag, HolderLookup.Provider registries) {
+        byAddress.clear();
+        changed = false;
+        ListTag list = tag.getList("GasReservations", Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag item = list.getCompound(i);
+            String address = item.getString("Address");
+            ItemStack gas = ItemStack.parseOptional(registries, item.getCompound("Gas"));
+            long amount = item.getLong("Amount");
+            if (address.isBlank() || gas.isEmpty() || amount <= 0) {
+                continue;
+            }
+            byAddress.computeIfAbsent(address, ignored -> new ArrayList<>())
+                .add(new Entry(gas.copyWithCount(1), amount,
+                    Math.max(0, item.getLong("Baseline")), item.getLong("ExpiresAt")));
+        }
+    }
+
     void clear() {
         byAddress.clear();
+        changed = true;
     }
 
     int inFlight() {

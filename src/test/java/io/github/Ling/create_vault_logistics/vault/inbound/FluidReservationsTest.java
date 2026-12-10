@@ -3,7 +3,10 @@ package io.github.Ling.create_vault_logistics.vault.inbound;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.github.Ling.create_vault_logistics.vault.storage.CopperStorage;
+import io.github.Ling.create_vault_logistics.vault.storage.StorageTestSupport;
 
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
 
@@ -81,5 +84,21 @@ class FluidReservationsTest {
         // Water now owns 15,000 of the single tank; lava still cannot enter.
         assertEquals(0, capacity.reserve(LAVA, 1_000));
         assertEquals(5_000, capacity.reserve(WATER, 10_000));
+    }
+
+    @Test
+    void reservationSurvivesRestart() {
+        HolderLookup.Provider registries = StorageTestSupport.registries();
+        FluidReservations reservations = new FluidReservations();
+        reservations.reserve("A", WATER, 1_000, 500, 100);
+
+        CompoundTag tag = new CompoundTag();
+        reservations.save(tag, registries);
+        FluidReservations loaded = new FluidReservations();
+        loaded.read(tag, registries);
+
+        assertEquals(1, loaded.inFlight());
+        assertEquals(1_000, loaded.outstanding("A", WATER, 500, 110));
+        assertEquals(0, loaded.outstanding("A", LAVA, 0, 110));
     }
 }

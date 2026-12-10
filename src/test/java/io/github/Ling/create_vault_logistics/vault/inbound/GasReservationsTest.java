@@ -6,6 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
+import io.github.Ling.create_vault_logistics.vault.storage.StorageTestSupport;
+
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -50,6 +54,22 @@ class GasReservationsTest {
         assertEquals(0, reservations.outstanding("B", AIR, 0, 110));
         assertEquals(0, reservations.outstanding("A", AIR, 0,
             100 + GasReservations.DEFAULT_TTL_TICKS + 1));
+    }
+
+    @Test
+    void reservationSurvivesRestart() {
+        HolderLookup.Provider registries = StorageTestSupport.registries();
+        GasReservations reservations = new GasReservations();
+        reservations.reserve("A", AIR, 80_000, 0, 100);
+
+        CompoundTag tag = new CompoundTag();
+        reservations.save(tag, registries);
+        GasReservations loaded = new GasReservations();
+        loaded.read(tag, registries);
+
+        assertEquals(1, loaded.inFlight());
+        assertEquals(80_000, loaded.outstanding("A", AIR, 0, 110));
+        assertEquals(1, loaded.types("A", gas -> 0, 110).size());
     }
 
     @Test

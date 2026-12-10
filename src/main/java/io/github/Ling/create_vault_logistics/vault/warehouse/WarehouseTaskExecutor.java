@@ -50,7 +50,6 @@ public final class WarehouseTaskExecutor {
     private static final int COMPLETION_GRACE_TICKS = 600;
     private static final int IN_FLIGHT_TIMEOUT_TICKS = 1200;
     private static final int MAX_PACKAGES_PER_CYCLE = 64;
-    private static final long NEVER_SENT = Long.MIN_VALUE / 2;
 
     private static final Map<UUID, WarehouseRebalancePlanner.Plan> PLANS = new HashMap<>();
     /** Unsent target reservations per task; sent batches keep theirs in the ledger until arrival. */
@@ -58,23 +57,15 @@ public final class WarehouseTaskExecutor {
         BATCH_RESERVATIONS = new HashMap<>();
     private static final Map<UUID, WarehouseFluidPlanner.Plan> FLUID_PLANS = new HashMap<>();
     private static final Map<UUID, WarehouseGasPlanner.Plan> GAS_PLANS = new HashMap<>();
-    private static final Map<UUID, Long> LAST_SEND = new HashMap<>();
     /** Tasks that sent a cycle and wait for those packages to reach staging before sending more. */
     private static final Map<UUID, Long> WAITING_FOR_STAGING = new HashMap<>();
     /** First tick a task saw only rebalance staging work that would not drain. */
     private static final Map<UUID, Long> STAGING_STUCK_SINCE = new HashMap<>();
     /** Paused tasks rebuild their cached plans periodically so fixed targets can resume them. */
     private static final Map<UUID, Long> PAUSED_REPLAN_AT = new HashMap<>();
-    /** Human-readable reason for the current PAUSED state (diagnostics command). */
-    private static final Map<UUID, String> PAUSE_REASONS = new HashMap<>();
     private static final Set<UUID> FLUID_REPLAN = new HashSet<>();
 
     private WarehouseTaskExecutor() {
-    }
-
-    /** Why the task is currently PAUSED, or an empty string if it is not. */
-    public static String pauseReason(UUID taskId) {
-        return PAUSE_REASONS.getOrDefault(taskId, "");
     }
 
     @SubscribeEvent
@@ -92,11 +83,9 @@ public final class WarehouseTaskExecutor {
         PLANS.keySet().retainAll(live);
         FLUID_PLANS.keySet().retainAll(live);
         GAS_PLANS.keySet().retainAll(live);
-        LAST_SEND.keySet().retainAll(live);
         WAITING_FOR_STAGING.keySet().retainAll(live);
         STAGING_STUCK_SINCE.keySet().retainAll(live);
         PAUSED_REPLAN_AT.keySet().retainAll(live);
-        PAUSE_REASONS.keySet().retainAll(live);
         FLUID_REPLAN.retainAll(live);
         for (UUID taskId : new ArrayList<>(BATCH_RESERVATIONS.keySet())) {
             if (!live.contains(taskId)) {
@@ -120,6 +109,8 @@ public final class WarehouseTaskExecutor {
         if (task.state() == WarehouseTaskState.COMPLETED
             || task.state() == WarehouseTaskState.CANCELLED
             || task.state() == WarehouseTaskState.FAILED) {
+            // Unsent plan reservations must not outlive a finished task.
+            releasePlanReservations(task.id());
             return;
         }
         if (!(level.getBlockEntity(task.checkpointPos()) instanceof InboundCheckpointBlockEntity checkpoint)) {
@@ -135,10 +126,10 @@ public final class WarehouseTaskExecutor {
             // (frees capacity, changes a filter, adds a station), that cached plan
             // would keep reporting the same unresolved entries forever. Rebuild it
             // on a slow cadence so the task can recover by itself.
-            PAUSE_REASONS.remove(task.id());
             long now = level.getGameTime();
             long next = PAUSED_REPLAN_AT.getOrDefault(task.id(), 0L);
             if (now >= next) {
+                data.updatePauseReason(task.id(), "");
                 releasePlanReservations(task.id());
                 PLANS.remove(task.id());
                 FLUID_PLANS.remove(task.id());
@@ -225,7 +216,7 @@ public final class WarehouseTaskExecutor {
                 if (!gasFilters.isBlank()) {
                     reason += " | " + gasFilters;
                 }
-                PAUSE_REASONS.put(task.id(), reason);
+                data.updatePauseReason(task.id(), reason);
                 if (!wasPaused) {
                     CreateVaultLogistics.LOGGER.warn(
                         "[tasks] {} blocked: {} item, {} fluid, {} gas type(s) have no legal destination ({})",
@@ -236,8 +227,8 @@ public final class WarehouseTaskExecutor {
                 return;
             }
             long now = level.getGameTime();
-            long last = LAST_SEND.getOrDefault(task.id(), NEVER_SENT);
-            if (last != NEVER_SENT && now - last < COMPLETION_GRACE_TICKS) {
+            long last = task.lastSentAt();
+            if (last > 0 && now - last < COMPLETION_GRACE_TICKS) {
                 return;
             }
             data.updateState(task.id(), WarehouseTaskState.COMPLETED);
@@ -245,10 +236,9 @@ public final class WarehouseTaskExecutor {
             PLANS.remove(task.id());
             FLUID_PLANS.remove(task.id());
             GAS_PLANS.remove(task.id());
-            LAST_SEND.remove(task.id());
             WAITING_FOR_STAGING.remove(task.id());
             PAUSED_REPLAN_AT.remove(task.id());
-            PAUSE_REASONS.remove(task.id());
+            data.updatePauseReason(task.id(), "");
             CreateVaultLogistics.LOGGER.info("[tasks] {} completed at {}", task.id(), task.checkpointPos());
             return;
         }
@@ -303,9 +293,10 @@ public final class WarehouseTaskExecutor {
             remainingGases, gasPlan.unresolved()));
         if (sent > 0) {
             data.updateState(task.id(), WarehouseTaskState.RUNNING);
-            PAUSE_REASONS.remove(task.id());
-            LAST_SEND.put(task.id(), level.getGameTime());
-            WAITING_FOR_STAGING.put(task.id(), level.getGameTime());
+            data.updatePauseReason(task.id(), "");
+            long now = level.getGameTime();
+            data.updateLastSent(task.id(), now);
+            WAITING_FOR_STAGING.put(task.id(), now);
             STAGING_STUCK_SINCE.remove(task.id());
             CreateVaultLogistics.LOGGER.info(
                 "[tasks] {} sent {} package(s), {} item + {} fluid + {} gas remaining",
@@ -460,7 +451,7 @@ public final class WarehouseTaskExecutor {
         String failure = checkpoint.lastFailure();
         String reason = "staging stuck after " + IN_FLIGHT_TIMEOUT_TICKS + " ticks"
             + (failure.isBlank() ? "" : ": " + failure);
-        PAUSE_REASONS.put(task.id(), reason);
+        data.updatePauseReason(task.id(), reason);
         CreateVaultLogistics.LOGGER.warn(
             "[tasks] {} staging still has rebalance work after {} ticks; pausing until it drains ({})",
             task.id(), IN_FLIGHT_TIMEOUT_TICKS, reason);
@@ -641,7 +632,10 @@ public final class WarehouseTaskExecutor {
         Map<WarehouseRebalancePlanner.Batch, ReservationRef> refs =
             BATCH_RESERVATIONS.get(taskId);
         if (refs != null) {
-            refs.remove(batch);
+            ReservationRef ref = refs.remove(batch);
+            if (ref != null) {
+                ref.checkpoint().markItemReservationSent(ref.id());
+            }
         }
     }
 

@@ -304,8 +304,7 @@ public final class VaultRecordsCommand {
                 task.brassThreshold(), task.maxInFlight(),
                 task.stagingAddress().isBlank() ? "<unset>" : task.stagingAddress())), false);
             if (task.state() == io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.PAUSED) {
-                String reason = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskExecutor
-                    .pauseReason(task.id());
+                String reason = task.pauseReason();
                 source.sendSuccess(() -> Component.literal("  reason: "
                     + (reason.isBlank() ? "<not evaluated yet; wait ~10s or check latest.log>" : reason)), false);
             }

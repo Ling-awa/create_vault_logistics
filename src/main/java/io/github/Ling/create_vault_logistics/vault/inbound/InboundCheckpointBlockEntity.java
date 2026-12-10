@@ -421,6 +421,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return;
         }
         gasReservations.reserve(target.address(), gas, amount, gasCurrent(target, gas), now);
+        setChanged();
     }
 
     private WarehouseStationBlockEntity gasTargetFor(ItemStack balloon) {
@@ -478,6 +479,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         long now = level.getGameTime();
         long current = gasCurrent(station, gas);
         long inFlight = gasReservations.outstanding(station.address(), gas, current, now);
+        if (gasReservations.consumeChanged()) {
+            setChanged();
+        }
         if (!GasCompatLoader.canAccept(station, balloon, inFlight)) {
             return false;
         }
@@ -491,6 +495,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
         List<ItemStack> reserved = gasReservations.types(
             station.address(), key -> gasCurrent(station, key), now);
+        if (gasReservations.consumeChanged()) {
+            setChanged();
+        }
         return GasReservations.acceptsType(tankCount, installed, reserved, gas);
     }
 
@@ -892,6 +899,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 }
                 fluidReservations.reserve(chunk.address(), chunk.fluid(), chunk.amount(),
                     fluidAmount(station, chunk.fluid()), now);
+                setChanged();
             }
         }
         return new TypeDispatch(sentPackages);
@@ -1008,6 +1016,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             FluidTargetCapacity capacity = FluidTargetCapacity.of(station);
             fluidReservations.applyTo(address, capacity,
                 fluid -> fluidAmount(station, fluid), now);
+            if (fluidReservations.consumeChanged()) {
+                setChanged();
+            }
             return capacity;
         });
     }
@@ -1079,14 +1090,24 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return -1L;
         }
         long now = level == null ? 0L : level.getGameTime();
-        return reservations.reserve(address, contents, now,
-            ReservationLedger.DEFAULT_TTL_TICKS, stack -> itemCount(address, stack));
+        long id = reservations.reserve(address, contents, now,
+            ReservationLedger.DEFAULT_TTL_TICKS, stack -> itemCount(address, stack), false);
+        setChanged();
+        return id;
+    }
+
+    /** Mark a plan-time target reservation as actually sent, so it survives a restart. */
+    public void markItemReservationSent(long id) {
+        if (reservations.markSent(id)) {
+            setChanged();
+        }
     }
 
     /** Release a reservation created by {@link #reserveRebalanceTarget}. */
     public void releaseItemReservation(long id) {
         if (id >= 0) {
             reservations.release(id);
+            setChanged();
         }
     }
 
@@ -1099,6 +1120,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     public List<ItemStack> outstandingItemReservations(String address,
                                                        List<ItemStack> actualContents) {
         long now = level == null ? 0L : level.getGameTime();
+        if (reservations.releaseExpired(now) > 0) {
+            setChanged();
+        }
         return reservations.outstanding(address, actualContents, now);
     }
 
@@ -1155,7 +1179,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
         // P4: 鍏堜负鎵€鏈夊寘瑁归鐣欏閲忥紝鍐嶅厑璁告娊婧愬寘瑁?鍏ラ槦銆
         long now = level.getGameTime();
-        reservations.releaseExpired(now);
+        if (reservations.releaseExpired(now) > 0) {
+            setChanged();
+        }
         List<Long> reservationIds = new ArrayList<>();
         for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
             for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
@@ -2046,6 +2072,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             settingsTag.add(settings);
         }
         tag.put("AddressSettings", settingsTag);
+        if (!clientPacket) {
+            CompoundTag itemReservations = new CompoundTag();
+            reservations.write(itemReservations, registries);
+            tag.put("ItemReservations", itemReservations);
+            fluidReservations.save(tag, registries);
+            gasReservations.save(tag, registries);
+        }
     }
 
     @Override
@@ -2096,6 +2129,19 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             String address = stationTag.getCompound(i).getString("Address");
             if (!address.isBlank()) {
                 clientStations.add(address);
+            }
+        }
+        if (!clientPacket) {
+            reservations.read(tag.getCompound("ItemReservations"), registries);
+            if (level != null) {
+                reservations.releaseExpired(level.getGameTime());
+            }
+            fluidReservations.read(tag, registries);
+            gasReservations.read(tag, registries);
+            if (level != null) {
+                long now = level.getGameTime();
+                fluidReservations.releaseExpired(now);
+                gasReservations.releaseExpired(now);
             }
         }
         rebuildClientCategories();

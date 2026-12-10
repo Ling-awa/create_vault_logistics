@@ -8,6 +8,10 @@ import java.util.function.ToIntFunction;
 
 import io.github.Ling.create_vault_logistics.vault.capacity.CapacitySnapshot;
 
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -17,6 +21,10 @@ import net.minecraft.world.item.ItemStack;
  * <p>预留在目标真正收到物品后不再重复扣减：每条预留记住发出时目标的已有数量，
  * {@link #adjust(String, List, CapacitySnapshot)} 只扣“还没到达”的差额。否则包裹到达后
  * 实际库存和预留会被算两遍，仓库会凭空变满。
+ *
+ * <p>只有已经离开源仓库的预留会落盘（{@code sent = true}）。整理任务在规划阶段为整批
+ * 目标预留的容量尚未发送，重启后计划本身会丢失，因此这些条目只留在内存里，由重新规划
+ * 重建，避免重启后出现“计划没了、预留还在”的幽灵占用。
  */
 public final class ReservationLedger {
 
@@ -26,7 +34,7 @@ public final class ReservationLedger {
     private long nextId = 1;
 
     public long reserve(String address, List<ItemStack> contents, long now, long ttlTicks) {
-        return reserve(address, contents, now, ttlTicks, stack -> 0);
+        return reserve(address, contents, now, ttlTicks, stack -> 0, true);
     }
 
     /**
@@ -34,6 +42,15 @@ public final class ReservationLedger {
      */
     public long reserve(String address, List<ItemStack> contents, long now, long ttlTicks,
                         ToIntFunction<ItemStack> currentAmount) {
+        return reserve(address, contents, now, ttlTicks, currentAmount, true);
+    }
+
+    /**
+     * @param sent true when the package already left its source warehouse; only these
+     *             reservations are persisted across a restart
+     */
+    public long reserve(String address, List<ItemStack> contents, long now, long ttlTicks,
+                        ToIntFunction<ItemStack> currentAmount, boolean sent) {
         long id = nextId++;
         List<ReservedStack> copies = new ArrayList<>(contents.size());
         for (ItemStack stack : contents) {
@@ -45,8 +62,23 @@ public final class ReservationLedger {
             copies.add(new ReservedStack(stack.copy(), stack.getCount(), baseline));
         }
         reservations.put(id, new Reservation(id, address, List.copyOf(copies),
-            now + Math.max(1, ttlTicks)));
+            now + Math.max(1, ttlTicks), sent));
         return id;
+    }
+
+    /**
+     * Mark a plan-time reservation as sent. From this point it must survive a restart.
+     *
+     * @return true when the flag changed
+     */
+    public boolean markSent(long id) {
+        Reservation reservation = reservations.get(id);
+        if (reservation == null || reservation.sent()) {
+            return false;
+        }
+        reservations.put(id, new Reservation(reservation.id(), reservation.address(),
+            reservation.contents(), reservation.expiresAt(), true));
+        return true;
     }
 
     public void release(long id) {
@@ -55,6 +87,7 @@ public final class ReservationLedger {
 
     public void clear() {
         reservations.clear();
+        nextId = 1;
     }
 
     public int inFlight() {
@@ -65,8 +98,13 @@ public final class ReservationLedger {
         return List.copyOf(reservations.values());
     }
 
-    public void releaseExpired(long now) {
+    /**
+     * @return number of expired reservations that were removed
+     */
+    public int releaseExpired(long now) {
+        int before = reservations.size();
         reservations.values().removeIf(reservation -> reservation.expiresAt() <= now);
+        return before - reservations.size();
     }
 
     /**
@@ -152,6 +190,75 @@ public final class ReservationLedger {
         return total;
     }
 
+    // ------------------------------------------------------------------ NBT
+
+    /**
+     * Persist only sent reservations. Unsent plan reservations are deliberately dropped:
+     * the matching plan lives in memory, so keeping these across a restart would reserve
+     * target capacity for batches that will never be sent.
+     */
+    public void write(CompoundTag tag, HolderLookup.Provider registries) {
+        ListTag list = new ListTag();
+        for (Reservation reservation : reservations.values()) {
+            if (!reservation.sent()) {
+                continue;
+            }
+            CompoundTag item = new CompoundTag();
+            item.putLong("Id", reservation.id());
+            item.putString("Address", reservation.address());
+            item.putLong("ExpiresAt", reservation.expiresAt());
+            item.putBoolean("Sent", true);
+            ListTag contents = new ListTag();
+            for (ReservedStack reserved : reservation.contents()) {
+                CompoundTag stack = new CompoundTag();
+                stack.put("Stack", reserved.stack().saveOptional(registries));
+                stack.putInt("Amount", reserved.amount());
+                stack.putInt("Baseline", reserved.baseline());
+                contents.add(stack);
+            }
+            item.put("Contents", contents);
+            list.add(item);
+        }
+        tag.put("Reservations", list);
+        tag.putLong("NextId", nextId);
+    }
+
+    public void read(CompoundTag tag, HolderLookup.Provider registries) {
+        reservations.clear();
+        nextId = Math.max(1L, tag.getLong("NextId"));
+        ListTag list = tag.getList("Reservations", Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag item = list.getCompound(i);
+            long id = item.getLong("Id");
+            String address = item.getString("Address");
+            if (id <= 0 || address.isBlank()) {
+                continue;
+            }
+            List<ReservedStack> contents = new ArrayList<>();
+            ListTag stacks = item.getList("Contents", Tag.TAG_COMPOUND);
+            for (int j = 0; j < stacks.size(); j++) {
+                CompoundTag entry = stacks.getCompound(j);
+                ItemStack stack = ItemStack.parseOptional(registries, entry.getCompound("Stack"));
+                int amount = entry.getInt("Amount");
+                if (stack.isEmpty() || amount <= 0) {
+                    continue;
+                }
+                contents.add(new ReservedStack(stack, amount,
+                    Math.max(0, entry.getInt("Baseline"))));
+            }
+            if (contents.isEmpty()) {
+                continue;
+            }
+            boolean sent = !item.contains("Sent") || item.getBoolean("Sent");
+            if (!sent) {
+                continue;
+            }
+            reservations.put(id, new Reservation(id, address, List.copyOf(contents),
+                item.getLong("ExpiresAt"), true));
+            nextId = Math.max(nextId, id + 1);
+        }
+    }
+
     private static final class Aggregate {
         private final ItemStack item;
         private long amount;
@@ -172,6 +279,16 @@ public final class ReservationLedger {
         }
     }
 
-    public record Reservation(long id, String address, List<ReservedStack> contents, long expiresAt) {
+    public record Reservation(long id, String address, List<ReservedStack> contents,
+                              long expiresAt, boolean sent) {
+        public Reservation {
+            contents = List.copyOf(contents);
+        }
+
+        /** Backwards-compatible constructor for callers that only create sent reservations. */
+        public Reservation(long id, String address, List<ReservedStack> contents,
+                           long expiresAt) {
+            this(id, address, contents, expiresAt, true);
+        }
     }
 }

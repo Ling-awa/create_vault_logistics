@@ -9,6 +9,10 @@ import java.util.function.ToIntFunction;
 
 import io.github.Ling.create_vault_logistics.vault.warehouse.FluidKey;
 
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 /**
@@ -25,6 +29,8 @@ final class FluidReservations {
     static final long DEFAULT_TTL_TICKS = 600;
 
     private final Map<String, List<Entry>> byAddress = new HashMap<>();
+    /** True when a read/prune/reserve changed the persisted entries. */
+    private boolean changed;
 
     void reserve(String address, FluidStack fluid, int amount, int currentAmount, long now) {
         if (address == null || address.isBlank() || fluid == null || fluid.isEmpty() || amount <= 0) {
@@ -39,14 +45,17 @@ final class FluidReservations {
             if (entry.expires() <= now) {
                 entries.set(i, new Entry(entry.key(), amount, Math.max(0, currentAmount),
                     now + DEFAULT_TTL_TICKS));
+                changed = true;
                 return;
             }
             entries.set(i, new Entry(entry.key(), entry.amount() + amount,
                 entry.baseline(), now + DEFAULT_TTL_TICKS));
+            changed = true;
             return;
         }
         entries.add(new Entry(FluidKey.of(fluid), amount, Math.max(0, currentAmount),
             now + DEFAULT_TTL_TICKS));
+        changed = true;
     }
 
     /**
@@ -64,6 +73,7 @@ final class FluidReservations {
             Entry entry = iterator.next();
             if (entry.expires() <= now) {
                 iterator.remove();
+                changed = true;
                 continue;
             }
             if (!entry.key().matches(fluid)) {
@@ -74,12 +84,14 @@ final class FluidReservations {
             if (remaining <= 0) {
                 // The target already contains the package (or more); stop reserving.
                 iterator.remove();
+                changed = true;
                 continue;
             }
             outstanding += remaining;
         }
         if (entries.isEmpty()) {
             byAddress.remove(address);
+            changed = true;
         }
         return outstanding;
     }
@@ -114,8 +126,66 @@ final class FluidReservations {
         return result;
     }
 
+    boolean consumeChanged() {
+        boolean value = changed;
+        changed = false;
+        return value;
+    }
+
+    int releaseExpired(long now) {
+        int before = inFlight();
+        for (Iterator<Map.Entry<String, List<Entry>>> addresses = byAddress.entrySet().iterator();
+             addresses.hasNext();) {
+            List<Entry> entries = addresses.next().getValue();
+            entries.removeIf(entry -> entry.expires() <= now);
+            if (entries.isEmpty()) {
+                addresses.remove();
+            }
+        }
+        int removed = before - inFlight();
+        if (removed > 0) {
+            changed = true;
+        }
+        return removed;
+    }
+
+    void save(CompoundTag tag, HolderLookup.Provider registries) {
+        ListTag list = new ListTag();
+        for (Map.Entry<String, List<Entry>> address : byAddress.entrySet()) {
+            for (Entry entry : address.getValue()) {
+                CompoundTag item = new CompoundTag();
+                item.putString("Address", address.getKey());
+                item.put("Fluid", entry.key().prototype().save(registries));
+                item.putLong("Amount", entry.amount());
+                item.putLong("Baseline", entry.baseline());
+                item.putLong("ExpiresAt", entry.expires());
+                list.add(item);
+            }
+        }
+        tag.put("FluidReservations", list);
+    }
+
+    void read(CompoundTag tag, HolderLookup.Provider registries) {
+        byAddress.clear();
+        changed = false;
+        ListTag list = tag.getList("FluidReservations", Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag item = list.getCompound(i);
+            String address = item.getString("Address");
+            FluidStack fluid = FluidStack.parseOptional(registries, item.getCompound("Fluid"));
+            long amount = item.getLong("Amount");
+            if (address.isBlank() || fluid.isEmpty() || amount <= 0) {
+                continue;
+            }
+            byAddress.computeIfAbsent(address, ignored -> new ArrayList<>())
+                .add(new Entry(FluidKey.of(fluid), amount,
+                    Math.max(0, item.getLong("Baseline")), item.getLong("ExpiresAt")));
+        }
+    }
+
     void clear() {
         byAddress.clear();
+        changed = true;
     }
 
     int inFlight() {
