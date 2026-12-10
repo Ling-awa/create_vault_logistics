@@ -99,6 +99,32 @@ class WarehouseGasPlannerTest {
     }
 
     @Test
+    void forcedGasCanSwapWithUnfilteredOccupiedTank() {
+        WarehouseGasPlanner.Station h = new WarehouseGasPlanner.Station("H", true,
+            List.of(
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10),
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.DIRT), 10),
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.GRAVEL), 10)));
+        WarehouseGasPlanner.Station i = new WarehouseGasPlanner.Station("I", true,
+            List.of(new WarehouseGasPlanner.Tank(100, new ItemStack(Items.APPLE), 50)),
+            key -> key.is(Items.STONE), true);
+
+        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
+            List.of(h, i), WarehouseMergeMode.WEAK);
+
+        assertTrue(plan.unresolved().isEmpty());
+        assertEquals(2, plan.batches().size());
+        assertEquals(10, plan.batches().stream()
+            .filter(batch -> batch.sourceAddress().equals("H"))
+            .filter(batch -> batch.targetAddress().equals("I"))
+            .mapToLong(WarehouseGasPlanner.Batch::amount).sum());
+        assertEquals(50, plan.batches().stream()
+            .filter(batch -> batch.sourceAddress().equals("I"))
+            .filter(batch -> batch.targetAddress().equals("H"))
+            .mapToLong(WarehouseGasPlanner.Batch::amount).sum());
+    }
+
+    @Test
     void weakMergeEmptiesTheFirstMatchingTankIntoSameStation() {
         WarehouseGasPlanner.Station station = new WarehouseGasPlanner.Station("A", true,
             List.of(

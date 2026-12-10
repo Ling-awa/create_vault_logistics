@@ -368,10 +368,9 @@ public final class WarehouseFluidPlanner {
                             }
                             continue;
                         }
-                        FluidKey occupied = FluidKey.of(target.fluid);
-                        if (!targetStation.filtered || targetStation.accepts(occupied)) {
-                            continue;
-                        }
+                        // Occupied target: relocate its fluid to another accepting tank.
+                        // This also permits a swap with an unfiltered target, which can
+                        // free the last tank for a forced filter eviction.
                         if (target.capacity < amount
                             || source.capacity < target.fluid.getAmount()) {
                             continue;

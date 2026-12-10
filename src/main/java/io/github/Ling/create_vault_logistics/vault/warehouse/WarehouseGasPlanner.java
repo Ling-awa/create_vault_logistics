@@ -331,10 +331,10 @@ public final class WarehouseGasPlanner {
                             }
                             continue;
                         }
-                        ItemStack occupied = target.gas.copyWithCount(1);
-                        if (!targetStation.filtered || targetStation.accepts(occupied)) {
-                            continue;
-                        }
+                        // The target is occupied but there is no empty tank. Try to
+                        // relocate its gas to another accepting tank; this also permits
+                        // swaps with an unfiltered target, which is what frees the last
+                        // type slot for a forced filter eviction.
                         if (target.capacity < amount || source.capacity < target.amount) {
                             continue;
                         }
