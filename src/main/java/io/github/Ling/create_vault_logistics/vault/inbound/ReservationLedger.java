@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.function.ToIntFunction;
 
 import io.github.Ling.create_vault_logistics.vault.capacity.CapacitySnapshot;
+import io.github.Ling.create_vault_logistics.vault.warehouse.StockKey;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -117,10 +118,21 @@ public final class ReservationLedger {
 
     public CapacitySnapshot adjust(String address, List<ItemStack> actualContents,
                                    CapacitySnapshot actual) {
+        return adjust(address, actualContents, actual, Map.of());
+    }
+
+    /**
+     * @param covered amounts already physically present in staging for this address;
+     *                their own plan-time reservation must not reduce the capacity that
+     *                is about to accept them
+     */
+    public CapacitySnapshot adjust(String address, List<ItemStack> actualContents,
+                                   CapacitySnapshot actual, Map<StockKey, Long> covered) {
         CapacitySnapshot adjusted = actual.copy();
         for (Aggregate aggregate : aggregates(address, -1L)) {
             long current = count(actualContents, aggregate.item);
-            long outstanding = aggregate.baseline + aggregate.amount - current;
+            long alreadyInStaging = covered.getOrDefault(StockKey.of(aggregate.item), 0L);
+            long outstanding = aggregate.baseline + aggregate.amount - current - alreadyInStaging;
             if (outstanding > 0) {
                 adjusted.insert(aggregate.item.copyWithCount(
                     (int) Math.min(Integer.MAX_VALUE, outstanding)));

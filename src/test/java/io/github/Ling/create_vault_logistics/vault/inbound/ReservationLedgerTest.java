@@ -4,9 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 
 import io.github.Ling.create_vault_logistics.vault.capacity.CapacitySnapshots;
 import io.github.Ling.create_vault_logistics.vault.storage.StorageTestSupport;
+import io.github.Ling.create_vault_logistics.vault.warehouse.StockKey;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -95,8 +97,7 @@ class ReservationLedgerTest {
     }
 
     @Test
-    void onlySentReservationsSurviveARestart() {
-        HolderLookup.Provider registries = StorageTestSupport.registries();
+    void onlySentReservationsSurviveARestart() {        HolderLookup.Provider registries = StorageTestSupport.registries();
         ReservationLedger ledger = new ReservationLedger();
         ledger.reserve("A", List.of(new ItemStack(Items.STONE, 60)), 100, 50);
         ledger.reserve("A", List.of(new ItemStack(Items.DIRT, 10)), 100, 50,
@@ -119,6 +120,21 @@ class ReservationLedgerTest {
         // The id counter is restored too, so a new reservation cannot reuse an old id.
         long next = loaded.reserve("B", List.of(new ItemStack(Items.STONE, 1)), 110, 50);
         assertTrue(next > marked, "next id must be beyond every persisted id");
+    }
+
+    @Test
+    void stagedContentsCancelTheirOwnReservation() {
+        ReservationLedger ledger = new ReservationLedger();
+        ledger.reserve("A", List.of(new ItemStack(Items.STONE, 60)), 100, 50);
+
+        ItemStack stone = new ItemStack(Items.STONE, 100);
+        // Without the staged amount the reservation holds 60 back.
+        assertEquals(40, ledger.adjust("A", List.of(), CapacitySnapshots.sturdy(100))
+            .insert(stone.copy()));
+        // The 60 stone is physically in staging for this address, so its own
+        // reservation must not make the destination reject it.
+        assertEquals(100, ledger.adjust("A", List.of(), CapacitySnapshots.sturdy(100),
+            Map.of(StockKey.of(stone), 60L)).insert(stone.copy()));
     }
 
     private static int amount(List<ItemStack> stacks, net.minecraft.world.item.Item item) {

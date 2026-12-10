@@ -18,6 +18,7 @@ import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode;
 import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask;
+import io.github.Ling.create_vault_logistics.vault.warehouse.StockKey;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -1733,6 +1734,20 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 "create_vault_logistics.checkpoint.no_packages"), true);
             return null;
         }
+        // Task packages physically in staging already own their plan-time target
+        // reservation. Remove that amount from the capacity adjustment, otherwise the
+        // package sees its own reservation as occupied space and rejects itself.
+        Map<String, Map<StockKey, Long>> stagedTaskContents = new HashMap<>();
+        for (ItemStack stack : incoming) {
+            String target = stack.get(AllVaults.REBALANCE_TARGET.get());
+            if (target == null || target.isBlank() || stack.isEmpty()) {
+                continue;
+            }
+            ItemStack clean = stack.copy();
+            clean.remove(AllVaults.REBALANCE_TARGET.get());
+            stagedTaskContents.computeIfAbsent(target, ignored -> new HashMap<>())
+                .merge(StockKey.of(clean), (long) stack.getCount(), Long::sum);
+        }
         List<WarehouseStationBlockEntity> stations = InboundNetwork.stations(level, frequency);
         stations.sort(Comparator.comparing(WarehouseStationBlockEntity::address));
         List<WarehouseCandidate> candidates = new ArrayList<>();
@@ -1757,7 +1772,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 filter,
                 station.contents(),
                 reservations.adjust(address, station.stockContents(),
-                    station.capacitySnapshot())
+                    station.capacitySnapshot(),
+                    stagedTaskContents.getOrDefault(address, Map.of()))
             ));
         }
         if (candidates.isEmpty()) {
