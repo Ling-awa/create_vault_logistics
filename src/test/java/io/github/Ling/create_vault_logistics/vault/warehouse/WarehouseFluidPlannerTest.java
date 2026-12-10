@@ -101,6 +101,23 @@ class WarehouseFluidPlannerTest {
     }
 
     @Test
+    void sameFluidTankIsPreferredOverAnEmptyLargerTank() {
+        WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station("D", false,
+            List.of(new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))));
+        WarehouseFluidPlanner.Station same = new WarehouseFluidPlanner.Station("H", true,
+            List.of(new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 3_000))));
+        WarehouseFluidPlanner.Station empty = new WarehouseFluidPlanner.Station("I", true,
+            List.of(new WarehouseFluidPlanner.Tank(100_000, FluidStack.EMPTY)));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(source, same, empty), WarehouseMergeMode.STRONG);
+
+        assertEquals(1, plan.batches().size());
+        assertEquals("H", plan.batches().get(0).targetAddress());
+        assertEquals(10_000, plan.batches().get(0).fluid().getAmount());
+    }
+
+    @Test
     void unfilteredFluidMovesIntoAWaitingFilteredAcceptor() {
         WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station(
             "H", true, List.of(

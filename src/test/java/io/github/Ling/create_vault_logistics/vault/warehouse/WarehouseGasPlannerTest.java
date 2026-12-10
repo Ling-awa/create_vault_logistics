@@ -150,6 +150,23 @@ class WarehouseGasPlannerTest {
     }
 
     @Test
+    void sameGasTankIsPreferredOverAnEmptyLargerTank() {
+        WarehouseGasPlanner.Station source = new WarehouseGasPlanner.Station("D", false,
+            List.of(new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 50)));
+        WarehouseGasPlanner.Station same = new WarehouseGasPlanner.Station("H", true,
+            List.of(new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10)));
+        WarehouseGasPlanner.Station empty = new WarehouseGasPlanner.Station("I", true,
+            List.of(new WarehouseGasPlanner.Tank(1_000, ItemStack.EMPTY, 0)));
+
+        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
+            List.of(source, same, empty), WarehouseMergeMode.STRONG);
+
+        assertEquals(1, plan.batches().size());
+        assertEquals("H", plan.batches().get(0).targetAddress());
+        assertEquals(50, plan.batches().get(0).amount());
+    }
+
+    @Test
     void unfilteredGasMovesIntoAWaitingFilteredAcceptor() {
         WarehouseGasPlanner.Station source = new WarehouseGasPlanner.Station("H", true,
             List.of(new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10)));

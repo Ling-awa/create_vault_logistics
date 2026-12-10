@@ -117,7 +117,7 @@ public final class WarehouseFluidPlanner {
                     continue;
                 }
                 for (Tank tank : station.tanks) {
-                    if (tank.matches(key)
+                    if ((tank.matches(key) && tank.free() > 0)
                         || ((strong || forced) && tank.fluid.isEmpty()
                             && !assigned.containsKey(tank))) {
                         candidates.add(new Candidate(station, tank));
@@ -128,6 +128,8 @@ public final class WarehouseFluidPlanner {
             // unfiltered tank; only then fall back to capacity/free-space ordering.
             candidates.sort(Comparator
                 .comparing((Candidate candidate) -> !candidate.station.filtered)
+                // Top up a tank that already holds this fluid before claiming a new one.
+                .thenComparing(candidate -> candidate.tank.matches(key) ? 0 : 1)
                 .thenComparing(Comparator.comparingLong(
                     (Candidate candidate) -> candidate.tank.capacity).reversed())
                 .thenComparingLong(candidate -> candidate.tank.free()));

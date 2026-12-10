@@ -537,6 +537,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 return addressed;
             }
         }
+        WarehouseStationBlockEntity fallback = null;
         for (String candidate : addresses()) {
             if (candidate.equals(stagingAddress)) {
                 continue;
@@ -546,10 +547,15 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             if (station != null && GasCompatLoader.isGasStation(station)
                 && addressSettings(candidate).acceptsGas(virtualGas)
                 && gasTargetAccepts(station, balloon)) {
-                return station;
+                if (gasCurrent(station, virtualGas) > 0) {
+                    return station;
+                }
+                if (fallback == null) {
+                    fallback = station;
+                }
             }
         }
-        return null;
+        return fallback;
     }
 
     /**
@@ -1041,7 +1047,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         for (FluidStack fluid : fluids) {
             int remaining = fluid.getAmount();
             int max = maxFluidPerPackage(fluid);
-            for (String address : addresses()) {
+            List<String> candidates = new ArrayList<>(addresses());
+            candidates.sort(Comparator.comparingInt(address -> {
+                WarehouseStationBlockEntity station =
+                    InboundNetwork.station(level, frequency, address);
+                return station != null && fluidAmount(station, fluid) > 0 ? 0 : 1;
+            }));
+            for (String address : candidates) {
                 if (remaining <= 0) {
                     break;
                 }
