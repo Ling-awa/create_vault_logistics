@@ -8,6 +8,7 @@ import com.simibubi.create.api.connectivity.ConnectivityHandler;
 import com.simibubi.create.api.packager.InventoryIdentifier;
 import com.simibubi.create.content.logistics.vault.ItemVaultBlock;
 import com.simibubi.create.content.logistics.vault.ItemVaultBlockEntity;
+import com.simibubi.create.content.redstone.thresholdSwitch.ThresholdSwitchObservable;
 import com.simibubi.create.foundation.ICapabilityProvider;
 import com.simibubi.create.foundation.blockEntity.behaviour.inventory.VersionedInventoryWrapper;
 import com.simibubi.create.foundation.utility.SameSizeCombinedInvWrapper;
@@ -39,6 +40,8 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -62,7 +65,8 @@ import net.neoforged.neoforge.items.ItemStackHandler;
  * {@code large} 状态这些逻辑跟"内容物存哪"无关，白拿。代价是父类有几处只认原版方块的静态判定，
  * 必须逐个覆盖（{@link #removeController}、{@link #notifyMultiUpdated}）。
  */
-public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityProvider {
+public class VaultBlockEntity extends ItemVaultBlockEntity
+    implements CapacityProvider, ThresholdSwitchObservable {
 
     /** 侧车记录的键。方块 NBT 里只有这一个 16 字节的东西（加连接信息）。 */
     public static final String NBT_VAULT_ID = "VaultId";
@@ -798,6 +802,49 @@ public class VaultBlockEntity extends ItemVaultBlockEntity implements CapacityPr
             ? worldPosition.offset(radius, radius, length)
             : worldPosition.offset(length, radius, radius);
         invId = new InventoryIdentifier.Bounds(BoundingBox.fromCorners(worldPosition, farCorner));
+    }
+
+    // ------------------------------------------------------------------ stockpile switch
+
+    private VaultBlockEntity displayController() {
+        return getControllerBE() instanceof VaultBlockEntity controller ? controller : this;
+    }
+
+    @Override
+    public int getMinValue() {
+        return 0;
+    }
+
+    @Override
+    public int getMaxValue() {
+        long total = 0;
+        for (VaultBlockEntity part : displayController().parts()) {
+            total += Math.max(0, part.storage().capacityUnits());
+        }
+        // A zero range would make Create's fill-level division produce NaN.
+        return (int) Math.max(1, Math.min(Integer.MAX_VALUE, total));
+    }
+
+    @Override
+    public int getCurrentValue() {
+        long total = 0;
+        for (VaultBlockEntity part : displayController().parts()) {
+            total += Math.max(0, part.storage().usedUnits());
+        }
+        return (int) Math.min(Integer.MAX_VALUE, total);
+    }
+
+    @Override
+    public MutableComponent format(int value) {
+        VaultKind kind = displayController().variant().kind();
+        String unit = switch (kind) {
+            case STURDY -> " 件";
+            case BRASS -> " 类型";
+            case COPPER -> " mB";
+            case GAS -> " GU";
+            default -> " 格";
+        };
+        return Component.literal(value + "/" + getMaxValue() + unit);
     }
 
     @Override

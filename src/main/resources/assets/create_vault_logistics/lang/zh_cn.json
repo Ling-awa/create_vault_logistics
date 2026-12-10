@@ -112,5 +112,6 @@
   "create.gui.stock_keeper.unsorted_category": "未连接仓库站点",
   "config.jade.plugin_create_vault_logistics.vault_summary": "保险库摘要",
   "config.jade.plugin_create_vault_logistics.vault_fluid_summary": "保险库流体摘要",
-  "config.jade.plugin_create_vault_logistics.vault_gas_summary_data": "保险库气体摘要"
+  "config.jade.plugin_create_vault_logistics.vault_gas_summary_data": "保险库气体摘要",
+  "create_vault_logistics.display_source.vault_occupancy": "保险库占用"
 }
