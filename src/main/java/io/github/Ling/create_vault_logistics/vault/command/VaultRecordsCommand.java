@@ -96,6 +96,8 @@ public final class VaultRecordsCommand {
                     .executes(ctx -> listChainPackages(ctx.getSource())))
                 .then(Commands.literal("tasks")
                     .executes(ctx -> listWarehouseTasks(ctx.getSource())))
+                .then(Commands.literal("simulate")
+                    .executes(ctx -> simulateWarehouse(ctx.getSource())))
                 .then(Commands.argument("address", StringArgumentType.greedyString())
                     .executes(ctx -> listWarehouses(ctx.getSource(),
                         StringArgumentType.getString(ctx, "address")))))
@@ -311,6 +313,41 @@ public final class VaultRecordsCommand {
         source.sendSuccess(() -> Component.literal(
             tasks.size() + " warehouse task(s) in " + level.dimension().location()), false);
         return tasks.size();
+    }
+
+    private static int simulateWarehouse(CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        var tasks = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskSavedData
+            .get(level).all();
+        var task = tasks.stream()
+            .filter(candidate -> candidate.state()
+                != io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.COMPLETED
+                && candidate.state()
+                != io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.CANCELLED
+                && candidate.state()
+                != io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.FAILED)
+            .findFirst().orElse(null);
+        if (task == null) {
+            source.sendFailure(Component.literal("No active warehouse task to simulate"));
+            return 0;
+        }
+        if (!(level.getBlockEntity(task.checkpointPos())
+            instanceof InboundCheckpointBlockEntity checkpoint)) {
+            source.sendFailure(Component.literal(
+                "No checkpoint at " + task.checkpointPos().toShortString()));
+            return 0;
+        }
+        var item = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseRebalancePlanner
+            .plan(level, checkpoint, task);
+        var fluid = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseFluidPlanner
+            .plan(level, checkpoint, task);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "simulate %s mode=%s itemBatches=%d itemUnresolved=%d fluidBatches=%d fluidUnresolved=%d",
+            shortId(task.id()), task.mergeMode().id(), item.batches().size(),
+            item.unresolved().size(), fluid.batches().size(), fluid.unresolved().size())), false);
+        source.sendSuccess(() -> Component.literal(
+            "Simulation only: no packages were sent, no items/fluids were moved."), false);
+        return 1;
     }
 
     private static int listChainPackages(CommandSourceStack source) {
