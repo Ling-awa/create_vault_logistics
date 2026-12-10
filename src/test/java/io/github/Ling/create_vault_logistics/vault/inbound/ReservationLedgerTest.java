@@ -74,4 +74,29 @@ class ReservationLedgerTest {
         assertEquals(60, ledger.adjust("A", List.of(new ItemStack(Items.STONE, 160)),
             CapacitySnapshots.sturdy(100)).insert(new ItemStack(Items.STONE, 100)));
     }
+
+    @Test
+    void outstandingExposesTheAmountStillInFlight() {
+        ReservationLedger ledger = new ReservationLedger();
+        ledger.reserve("A", List.of(new ItemStack(Items.STONE, 60)), 100, 50,
+            stack -> 100);
+
+        assertEquals(60, amount(ledger.outstanding("A",
+            List.of(new ItemStack(Items.STONE, 100)), 110), Items.STONE));
+        assertEquals(0, amount(ledger.outstanding("A",
+            List.of(new ItemStack(Items.STONE, 160)), 110), Items.STONE));
+        assertEquals(0, amount(ledger.outstanding("A",
+            List.of(new ItemStack(Items.STONE, 100)), 150), Items.STONE),
+            "expired reservations are ignored");
+    }
+
+    private static int amount(List<ItemStack> stacks, net.minecraft.world.item.Item item) {
+        int total = 0;
+        for (ItemStack stack : stacks) {
+            if (stack.is(item)) {
+                total += stack.getCount();
+            }
+        }
+        return total;
+    }
 }

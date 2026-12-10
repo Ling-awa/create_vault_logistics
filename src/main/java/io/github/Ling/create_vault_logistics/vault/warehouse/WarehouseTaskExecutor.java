@@ -3,6 +3,7 @@ package io.github.Ling.create_vault_logistics.vault.warehouse;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -52,6 +53,9 @@ public final class WarehouseTaskExecutor {
     private static final long NEVER_SENT = Long.MIN_VALUE / 2;
 
     private static final Map<UUID, WarehouseRebalancePlanner.Plan> PLANS = new HashMap<>();
+    /** Unsent target reservations per task; sent batches keep theirs in the ledger until arrival. */
+    private static final Map<UUID, Map<WarehouseRebalancePlanner.Batch, ReservationRef>>
+        BATCH_RESERVATIONS = new HashMap<>();
     private static final Map<UUID, WarehouseFluidPlanner.Plan> FLUID_PLANS = new HashMap<>();
     private static final Map<UUID, WarehouseGasPlanner.Plan> GAS_PLANS = new HashMap<>();
     private static final Map<UUID, Long> LAST_SEND = new HashMap<>();
@@ -94,6 +98,11 @@ public final class WarehouseTaskExecutor {
         PAUSED_REPLAN_AT.keySet().retainAll(live);
         PAUSE_REASONS.keySet().retainAll(live);
         FLUID_REPLAN.retainAll(live);
+        for (UUID taskId : new ArrayList<>(BATCH_RESERVATIONS.keySet())) {
+            if (!live.contains(taskId)) {
+                releasePlanReservations(taskId);
+            }
+        }
         for (ServerLevel level : server.getAllLevels()) {
             WarehouseTaskSavedData data = WarehouseTaskSavedData.get(level);
             for (WarehouseTask task : data.all()) {
@@ -130,6 +139,7 @@ public final class WarehouseTaskExecutor {
             long now = level.getGameTime();
             long next = PAUSED_REPLAN_AT.getOrDefault(task.id(), 0L);
             if (now >= next) {
+                releasePlanReservations(task.id());
                 PLANS.remove(task.id());
                 FLUID_PLANS.remove(task.id());
                 GAS_PLANS.remove(task.id());
@@ -170,6 +180,7 @@ public final class WarehouseTaskExecutor {
                 CreateVaultLogistics.LOGGER.info("[tasks] {} planning took {} ms", task.id(), elapsedMs);
             }
             PLANS.put(task.id(), plan);
+            reservePlan(checkpoint, task.id(), plan);
             for (WarehouseRebalancePlanner.Batch batch : plan.batches()) {
                 int items = batch.contents().stream().mapToInt(ItemStack::getCount).sum();
                 CreateVaultLogistics.LOGGER.info(
@@ -230,6 +241,7 @@ public final class WarehouseTaskExecutor {
                 return;
             }
             data.updateState(task.id(), WarehouseTaskState.COMPLETED);
+            releasePlanReservations(task.id());
             PLANS.remove(task.id());
             FLUID_PLANS.remove(task.id());
             GAS_PLANS.remove(task.id());
@@ -253,6 +265,7 @@ public final class WarehouseTaskExecutor {
             if (!sendBatch(level, checkpoint, task, batch)) {
                 continue;
             }
+            markBatchSent(task.id(), batch);
             remaining.remove(batch);
             budget--;
             sent++;
@@ -600,6 +613,52 @@ public final class WarehouseTaskExecutor {
         return true;
     }
 
+
+    /** Reserve every planned target before any source package is sent. */
+    private static void reservePlan(InboundCheckpointBlockEntity checkpoint, UUID taskId,
+                                    WarehouseRebalancePlanner.Plan plan) {
+        Map<WarehouseRebalancePlanner.Batch, ReservationRef> refs = new IdentityHashMap<>();
+        for (WarehouseRebalancePlanner.Batch batch : plan.batches()) {
+            if (batch.targetAddress().isBlank()) {
+                continue;
+            }
+            long id = checkpoint.reserveRebalanceTarget(
+                batch.targetAddress(), batch.contents());
+            if (id >= 0) {
+                refs.put(batch, new ReservationRef(checkpoint, id));
+            }
+        }
+        if (!refs.isEmpty()) {
+            BATCH_RESERVATIONS.put(taskId, refs);
+        }
+    }
+
+    /**
+     * A sent batch keeps its reservation in the ledger until the target contents catch up
+     * or the TTL expires; it is no longer an unsent reservation that can be rolled back.
+     */
+    private static void markBatchSent(UUID taskId, WarehouseRebalancePlanner.Batch batch) {
+        Map<WarehouseRebalancePlanner.Batch, ReservationRef> refs =
+            BATCH_RESERVATIONS.get(taskId);
+        if (refs != null) {
+            refs.remove(batch);
+        }
+    }
+
+    /** Release reservations for batches that will never be sent (replan/cancel/delete). */
+    private static void releasePlanReservations(UUID taskId) {
+        Map<WarehouseRebalancePlanner.Batch, ReservationRef> refs =
+            BATCH_RESERVATIONS.remove(taskId);
+        if (refs == null) {
+            return;
+        }
+        for (ReservationRef ref : refs.values()) {
+            ref.checkpoint().releaseItemReservation(ref.id());
+        }
+    }
+
+    private record ReservationRef(InboundCheckpointBlockEntity checkpoint, long id) {
+    }
 
     private static List<ItemStack> extractExact(ServerLevel level, BlockPos sourcePos,
                                                 IItemHandler source, List<ItemStack> wanted) {

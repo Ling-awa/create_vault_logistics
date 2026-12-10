@@ -94,5 +94,37 @@ class ShipmentPlannerTest {
         assertEquals(1, plan.unassigned().size());
         assertEquals(64, plan.unassigned().get(0).getCount());
     }
+
+    @Test
+    void rebalanceContentsAreNotReservedTwiceAtStaging() {
+        WarehouseCandidate target = new WarehouseCandidate(
+            "A", 1, 0, ItemStack.EMPTY, List.of(), CapacitySnapshots.sturdy(400));
+        ItemStack taskStack = new ItemStack(Items.STONE, 64);
+        taskStack.set(io.github.Ling.create_vault_logistics.vault.registry.AllVaults
+            .REBALANCE_TARGET.get(), "A");
+
+        ShipmentPlan plan = ShipmentPlanner.plan(null, List.of(
+            taskStack, new ItemStack(Items.DIRT, 64)), List.of(target));
+
+        ShipmentPlan.PackagePlan pkg = plan.packagesByAddress().get("A").get(0);
+        assertEquals(2, pkg.contents().size());
+        assertEquals(1, pkg.unreservedContents().size(),
+            "only the normal stack still needs a staging reservation");
+        assertEquals(Items.DIRT, pkg.unreservedContents().get(0).getItem());
+    }
+
+    @Test
+    void allRebalancePackagesSkipStagingReservation() {
+        WarehouseCandidate target = new WarehouseCandidate(
+            "A", 1, 0, ItemStack.EMPTY, List.of(), CapacitySnapshots.sturdy(400));
+        ItemStack taskStack = new ItemStack(Items.STONE, 64);
+        taskStack.set(io.github.Ling.create_vault_logistics.vault.registry.AllVaults
+            .REBALANCE_TARGET.get(), "A");
+
+        ShipmentPlan plan = ShipmentPlanner.plan(null, List.of(taskStack), List.of(target));
+
+        ShipmentPlan.PackagePlan pkg = plan.packagesByAddress().get("A").get(0);
+        assertTrue(pkg.unreservedContents().isEmpty());
+    }
 }
 

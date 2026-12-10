@@ -1069,6 +1069,40 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     /**
+     * Promise capacity at {@code address} for a rebalance package that is about to leave
+     * its source warehouse. The package will pass through staging; its reservation is
+     * already counted when staging builds the next plan, so staging must not reserve the
+     * same contents twice.
+     */
+    public long reserveRebalanceTarget(String address, List<ItemStack> contents) {
+        if (address == null || address.isBlank() || contents.isEmpty()) {
+            return -1L;
+        }
+        long now = level == null ? 0L : level.getGameTime();
+        return reservations.reserve(address, contents, now,
+            ReservationLedger.DEFAULT_TTL_TICKS, stack -> itemCount(address, stack));
+    }
+
+    /** Release a reservation created by {@link #reserveRebalanceTarget}. */
+    public void releaseItemReservation(long id) {
+        if (id >= 0) {
+            reservations.release(id);
+        }
+    }
+
+    /**
+     * Item amounts already promised to this address by a previous dispatch but not visible
+     * in its current stock yet. The warehouse planner reserves this capacity before it
+     * assigns new destinations, so an arriving package cannot overfill a target that was
+     * planned for something else.
+     */
+    public List<ItemStack> outstandingItemReservations(String address,
+                                                       List<ItemStack> actualContents) {
+        long now = level == null ? 0L : level.getGameTime();
+        return reservations.outstanding(address, actualContents, now);
+    }
+
+    /**
      * Target's current amount of one item, used as the baseline for an item reservation.
      * Without it a delivered package and its reservation are both counted, making the
      * warehouse look full for the whole reservation TTL.
@@ -1125,9 +1159,14 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         List<Long> reservationIds = new ArrayList<>();
         for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
             for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
-                reservationIds.add(reservations.reserve(entry.getKey(), pkg.contents(), now,
-                    ReservationLedger.DEFAULT_TTL_TICKS,
-                    stack -> itemCount(entry.getKey(), stack)));
+                // Task packages already reserved their target when they left the source
+                // warehouse; only the normal part of a mixed package still needs a
+                // reservation here.
+                List<ItemStack> unreserved = pkg.unreservedContents();
+                reservationIds.add(unreserved.isEmpty() ? -1L
+                    : reservations.reserve(entry.getKey(), unreserved, now,
+                        ReservationLedger.DEFAULT_TTL_TICKS,
+                        stack -> itemCount(entry.getKey(), stack)));
             }
         }
 

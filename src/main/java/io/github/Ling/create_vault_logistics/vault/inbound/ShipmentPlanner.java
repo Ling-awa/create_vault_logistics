@@ -35,7 +35,7 @@ public final class ShipmentPlanner {
     }
 
     public static ShipmentPlan plan(Level level, List<ItemStack> incoming, List<WarehouseCandidate> candidates) {
-        Map<String, List<ItemStack>> accepted = new LinkedHashMap<>();
+        Map<String, List<Accepted>> accepted = new LinkedHashMap<>();
         List<ItemStack> unassigned = new ArrayList<>();
 
         for (ItemStack original : incoming) {
@@ -43,6 +43,7 @@ public final class ShipmentPlanner {
                 continue;
             }
             String forcedTarget = original.get(AllVaults.REBALANCE_TARGET.get());
+            boolean preReserved = forcedTarget != null && !forcedTarget.isBlank();
             ItemStack clean = original.copy();
             clean.remove(AllVaults.REBALANCE_TARGET.get());
             ItemStack remaining = clean.copy();
@@ -67,7 +68,7 @@ public final class ShipmentPlanner {
                     continue;
                 }
                 accepted.computeIfAbsent(candidate.address(), ignored -> new ArrayList<>())
-                    .add(remaining.copyWithCount((int) acceptedCount));
+                    .add(new Accepted(remaining.copyWithCount((int) acceptedCount), preReserved));
                 remaining.shrink((int) acceptedCount);
             }
             if (!remaining.isEmpty()) {
@@ -76,21 +77,28 @@ public final class ShipmentPlanner {
         }
 
         Map<String, List<ShipmentPlan.PackagePlan>> packages = new LinkedHashMap<>();
-        for (Map.Entry<String, List<ItemStack>> entry : accepted.entrySet()) {
+        for (Map.Entry<String, List<Accepted>> entry : accepted.entrySet()) {
             packages.put(entry.getKey(), pack(entry.getKey(), entry.getValue()));
         }
         return new ShipmentPlan(packages, List.copyOf(unassigned));
     }
 
+    /** One accepted slice plus whether the source package already reserved its target. */
+    private record Accepted(ItemStack stack, boolean preReserved) {
+    }
+
     /** 按 64 分堆，再按每包 9 格切包。 */
-    private static List<ShipmentPlan.PackagePlan> pack(String address, List<ItemStack> stacks) {
-        List<ItemStack> flat = new ArrayList<>();
-        for (ItemStack stack : stacks) {
+    private static List<ShipmentPlan.PackagePlan> pack(String address, List<Accepted> accepted) {
+        record Chunk(ItemStack stack, boolean preReserved) {
+        }
+        List<Chunk> flat = new ArrayList<>();
+        for (Accepted entry : accepted) {
+            ItemStack stack = entry.stack();
             int remaining = stack.getCount();
             int max = Math.max(1, stack.getMaxStackSize());
             while (remaining > 0) {
                 int count = Math.min(remaining, max);
-                flat.add(stack.copyWithCount(count));
+                flat.add(new Chunk(stack.copyWithCount(count), entry.preReserved()));
                 remaining -= count;
             }
         }
@@ -98,7 +106,17 @@ public final class ShipmentPlanner {
         List<ShipmentPlan.PackagePlan> packages = new ArrayList<>();
         for (int start = 0; start < flat.size(); start += PACKAGE_SLOTS) {
             int end = Math.min(start + PACKAGE_SLOTS, flat.size());
-            packages.add(new ShipmentPlan.PackagePlan(address, List.copyOf(flat.subList(start, end))));
+            List<ItemStack> contents = new ArrayList<>(end - start);
+            List<ItemStack> unreserved = new ArrayList<>();
+            for (int i = start; i < end; i++) {
+                Chunk chunk = flat.get(i);
+                contents.add(chunk.stack());
+                if (!chunk.preReserved()) {
+                    unreserved.add(chunk.stack());
+                }
+            }
+            packages.add(new ShipmentPlan.PackagePlan(
+                address, List.copyOf(contents), List.copyOf(unreserved)));
         }
         return packages;
     }

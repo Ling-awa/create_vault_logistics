@@ -29,4 +29,46 @@ class WarehouseStorageModelTest {
         // free space by one whole slot.
         assertEquals(162, model.freeFor(ten));
     }
+
+    @Test
+    void reservedItemsReduceFreeSpaceWithoutCountingAsStock() {
+        ItemStack ten = new ItemStack(Items.OAK_PLANKS, 10);
+        ItemStack twenty = new ItemStack(Items.OAK_PLANKS, 20);
+        WarehouseStorageModel model = WarehouseStorageModel.general(
+            List.of(ten, twenty), 3);
+
+        model.reserve(new ItemStack(Items.OAK_PLANKS, 30));
+
+        // 30 reserved planks fill the first partial slot (10 -> 40), so 24 remain there.
+        assertEquals(24 + 44 + 64, model.freeFor(ten));
+        assertEquals(30, model.amount(StockKey.of(ten)),
+            "reserved items must not appear as current stock");
+        assertEquals(2, model.slots().stream().filter(stack -> !stack.isEmpty()).count(),
+            "reserving must not change the real slot layout");
+    }
+
+    @Test
+    void sturdyReservationConsumesTheSharedBudget() {
+        WarehouseStorageModel model = WarehouseStorageModel.sturdy(100, List.of());
+        ItemStack stone = new ItemStack(Items.STONE, 60);
+
+        model.reserve(stone);
+
+        assertEquals(40, model.freeFor(stone));
+        assertEquals(0, model.amount(StockKey.of(stone)));
+    }
+
+    @Test
+    void brassReservationHoldsATypeSlotForThatItemOnly() {
+        WarehouseStorageModel model = WarehouseStorageModel.brass(1, List.of());
+        ItemStack stone = new ItemStack(Items.STONE, 64);
+        ItemStack dirt = new ItemStack(Items.DIRT, 64);
+
+        model.reserve(stone);
+
+        assertEquals(Integer.MAX_VALUE, model.freeFor(stone));
+        assertEquals(0, model.freeFor(dirt), "the only type slot is already promised");
+        assertEquals(0, model.insert(dirt), "an unrelated item cannot steal the type slot");
+        assertEquals(64, model.insert(stone), "the reserved item can still arrive");
+    }
 }

@@ -24,9 +24,9 @@ import net.neoforged.neoforge.items.IItemHandler;
  * 没有过滤接受者时才退回无过滤容器。在允许的范围内按全库总量选择坚固板 / 黄铜 /
  * 普通仓库。过滤容器拒绝的内容、被阈值判定放错位置的库存都必须离开原槽位。
  *
- * <p>规划器只读真实库存并在内存模型里预演：先把源槽位视为空，再分配目标，
- * 因此腾出的空间可以接住本轮其他物品。装不下的部分不指定目标地址，交给
- * staging 的普通入库分拣再次分配。
+ * <p>规划器只读真实库存并在内存模型里预演：先把源槽位视为空，再扣除检查站已经承诺给
+ * 目标的在途预留，最后分配目标，因此腾出的空间可以接住本轮其他物品，而不会被重复
+ * 承诺给两个包裹。装不下的部分不指定目标地址，交给 staging 的普通入库分拣再次分配。
  */
 public final class WarehouseRebalancePlanner {
 
@@ -175,14 +175,14 @@ public final class WarehouseRebalancePlanner {
             if (!(station.target() instanceof net.minecraft.world.level.block.entity.BlockEntity target)) {
                 continue;
             }
+            WarehouseStorageModel storage;
+            Kind containerKind = Kind.GENERAL;
             if (target instanceof VaultBlockEntity vault) {
                 VaultKind kind = vault.variant().kind();
                 if (kind == VaultKind.COPPER || kind == VaultKind.GAS) {
                     continue; // fluids/gases are planned separately
                 }
                 List<ItemStack> contents = station.stockContents();
-                WarehouseStorageModel storage;
-                Kind containerKind;
                 if (kind == VaultKind.STURDY) {
                     int budget = vaultParts(vault).stream()
                         .mapToInt(part -> part.variant().sturdyBudget()).sum();
@@ -198,17 +198,33 @@ public final class WarehouseRebalancePlanner {
                     if (storage == null) {
                         continue;
                     }
-                    containerKind = Kind.GENERAL;
                 }
-                result.add(new Container(address, station, settings, containerKind, storage));
             } else {
-                WarehouseStorageModel storage = general(station);
-                if (storage != null) {
-                    result.add(new Container(address, station, settings, Kind.GENERAL, storage));
+                storage = general(station);
+                if (storage == null) {
+                    continue;
                 }
             }
+            reserveIncoming(checkpoint, address, station, storage);
+            result.add(new Container(address, station, settings, containerKind, storage));
         }
         return result;
+    }
+
+    /**
+     * A previous dispatch may already have promised part of this container's capacity to
+     * packages that are still in flight. Remove that capacity before the evacuation planner
+     * assigns new destinations; otherwise two arriving packages can both be planned into
+     * the same free slot and the later one is rejected on arrival.
+     */
+    private static void reserveIncoming(InboundCheckpointBlockEntity checkpoint,
+                                        String address,
+                                        WarehouseStationBlockEntity station,
+                                        WarehouseStorageModel storage) {
+        for (ItemStack reserved : checkpoint.outstandingItemReservations(
+            address, station.stockContents())) {
+            storage.reserve(reserved);
+        }
     }
 
     private static List<VaultBlockEntity> vaultParts(VaultBlockEntity vault) {
@@ -308,6 +324,11 @@ public final class WarehouseRebalancePlanner {
 
         private boolean accepts(StockKey key) {
             return hasFilter && settings.accepts(station.getLevel(), key.prototype());
+        }
+
+        /** Test/support hook: treat part of this container's capacity as already promised. */
+        void reserve(ItemStack stack) {
+            storage.reserve(stack);
         }
     }
 

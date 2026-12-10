@@ -80,9 +80,43 @@ public final class ReservationLedger {
     public CapacitySnapshot adjust(String address, List<ItemStack> actualContents,
                                    CapacitySnapshot actual) {
         CapacitySnapshot adjusted = actual.copy();
+        for (Aggregate aggregate : aggregates(address, -1L)) {
+            long current = count(actualContents, aggregate.item);
+            long outstanding = aggregate.baseline + aggregate.amount - current;
+            if (outstanding > 0) {
+                adjusted.insert(aggregate.item.copyWithCount(
+                    (int) Math.min(Integer.MAX_VALUE, outstanding)));
+            }
+        }
+        return adjusted;
+    }
+
+    /**
+     * The amount of each item that is still in flight to this address and not visible in
+     * {@code actualContents} yet. This is the same baseline-aware calculation as
+     * {@link #adjust}, exposed for planners that build their own capacity model.
+     */
+    public List<ItemStack> outstanding(String address, List<ItemStack> actualContents,
+                                       long now) {
+        List<ItemStack> result = new ArrayList<>();
+        for (Aggregate aggregate : aggregates(address, now)) {
+            long current = count(actualContents, aggregate.item);
+            long outstanding = aggregate.baseline + aggregate.amount - current;
+            if (outstanding > 0) {
+                result.add(aggregate.item.copyWithCount(
+                    (int) Math.min(Integer.MAX_VALUE, outstanding)));
+            }
+        }
+        return result;
+    }
+
+    private List<Aggregate> aggregates(String address, long now) {
         List<Aggregate> aggregates = new ArrayList<>();
         for (Reservation reservation : reservations.values()) {
             if (!reservation.address().equals(address)) {
+                continue;
+            }
+            if (now >= 0 && reservation.expiresAt() <= now) {
                 continue;
             }
             for (ReservedStack reserved : reservation.contents()) {
@@ -96,15 +130,7 @@ public final class ReservationLedger {
                 }
             }
         }
-        for (Aggregate aggregate : aggregates) {
-            long current = count(actualContents, aggregate.item);
-            long outstanding = aggregate.baseline + aggregate.amount - current;
-            if (outstanding > 0) {
-                adjusted.insert(aggregate.item.copyWithCount(
-                    (int) Math.min(Integer.MAX_VALUE, outstanding)));
-            }
-        }
-        return adjusted;
+        return aggregates;
     }
 
     private static Aggregate findAggregate(List<Aggregate> aggregates, ItemStack item) {

@@ -89,6 +89,18 @@ class WarehouseEvacuationPlannerTest {
         assertTrue(plan.batches().isEmpty());
     }
 
+    @Test
+    void reservedCapacityCannotBePlannedTwice() {
+        WarehouseRebalancePlanner.Container sturdy = sturdy("sturdy", 10);
+        sturdy.reserve(stack(Items.OAK_PLANKS, 10));
+
+        WarehouseRebalancePlanner.Plan plan = plan(
+            general("general", 2, stack(Items.OAK_PLANKS, 10)), sturdy);
+
+        assertEquals(0, moved(plan, "general", "sturdy"));
+        assertEquals(10, moved(plan, "general", ""));
+    }
+
     private static WarehouseRebalancePlanner.Plan plan(
         WarehouseRebalancePlanner.Container... containers) {
         return planWithThresholds(20, 1280, containers);
