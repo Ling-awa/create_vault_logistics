@@ -1185,30 +1185,39 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
         int sent = 0;
         boolean failed = false;
-        Map<SendPortBlockEntity, Integer> enqueued = new HashMap<>();
+        List<List<ItemStack>> sentContents = new ArrayList<>();
+        List<Long> failedReservations = new ArrayList<>();
+        java.util.Iterator<Long> reservationIterator = reservationIds.iterator();
         for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
             List<SendPortBlockEntity> chosen = portsByAddress.get(entry.getKey());
             int index = 0;
             for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
+                long reservationId = reservationIterator.hasNext()
+                    ? reservationIterator.next() : -1L;
                 SendPortBlockEntity port = chosen.get(index++ % chosen.size());
                 if (port == null || !port.enqueue(entry.getKey(), pkg.contents())) {
+                    // A package that cannot be queued stays in staging; keep trying the
+                    // remaining packages instead of aborting the whole dispatch.
                     failed = true;
+                    if (reservationId >= 0) {
+                        failedReservations.add(reservationId);
+                    }
                     fail("send port enqueue failed for " + entry.getKey());
-                    break;
+                    continue;
                 }
-                enqueued.merge(port, 1, Integer::sum);
+                sentContents.add(pkg.contents());
                 sent++;
-            }
-            if (failed) {
-                break;
             }
         }
 
         if (failed) {
-            releaseReservations(reservationIds);
-            // Remove packages already queued this attempt before restoring the source
-            // boxes; otherwise a failed dispatch duplicates those contents.
-            enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
+            releaseReservations(failedReservations);
+            // Successful packages are already queued and their source contents are
+            // consumed. Remove exactly those contents, then restore only the packages
+            // that failed to enqueue.
+            for (List<ItemStack> contents : sentContents) {
+                removeContents(sourceStacks, contents);
+            }
             for (ItemStack stack : sourceStacks) {
                 ItemStack leftover = net.neoforged.neoforge.items.ItemHandlerHelper
                     .insertItemStacked(transit, stack, false);
@@ -1220,11 +1229,30 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.send_failed"), true);
-            return 0;
+            return sent;
         }
         message(player, Component.translatable(
             "create_vault_logistics.checkpoint.sent", sent), true);
         return sent;
+    }
+
+    private static void removeContents(List<ItemStack> source, List<ItemStack> consumed) {
+        for (ItemStack wanted : consumed) {
+            int remaining = wanted.getCount();
+            for (int i = 0; i < source.size() && remaining > 0; i++) {
+                ItemStack stack = source.get(i);
+                if (stack.isEmpty()
+                    || !ItemStack.isSameItemSameComponents(stack, wanted)) {
+                    continue;
+                }
+                int take = Math.min(remaining, stack.getCount());
+                stack.shrink(take);
+                remaining -= take;
+                if (stack.isEmpty()) {
+                    source.remove(i--);
+                }
+            }
+        }
     }
 
     /**
