@@ -42,6 +42,11 @@ public class VaultOccupancyDisplaySource extends PercentOrProgressBarDisplaySour
         BlockEntity target = threshold.getLevel().getBlockEntity(
             threshold.getBlockPos().relative(
                 ThresholdSwitchBlock.getTargetDirection(threshold.getBlockState())));
+        // The switch may point at an unloaded/removed block; Create's display link
+        // ticks even when its source has no valid target.
+        if (target == null) {
+            return null;
+        }
         if (target instanceof VaultBlockEntity vault) {
             return switch (vault.variant().kind()) {
                 // Sturdy has no meaningful slot count; use the original fill-level source.
