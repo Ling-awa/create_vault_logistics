@@ -273,6 +273,7 @@ create_vault_logistics:package_sequence
 ```text
 /vaultlogistics inbound [pos]            检查站分拣诊断：work/dispatchWhy/包裹分类/计划/端口/预留
 /vaultlogistics inbound force [pos]      无视排序阈值立即尝试一次分拣，并输出 done/sent/stagingWork
+/vaultlogistics inbound log start|stop|status [pos]  检查站诊断日志（权限 2）
 /vaultlogistics warehouse                 列出当前维度账本快照
 /vaultlogistics warehouse audit           强制审计当前维度所有站点
 /vaultlogistics warehouse packages        列出已加载锁链包裹
@@ -408,6 +409,22 @@ stagingAddress
 - 物品库/安山库继续使用 Create 的 `vaultCapacity`，不额外覆盖。
 - 配置只在**新放置的方块**上冻结到方块 NBT；已存在方块保留放置时的容量，改配置不会立即改变旧容器。
 
+### 7.9 检查站日志
+
+命令（权限 2）：
+
+```text
+/vaultlogistics inbound log start [pos]
+/vaultlogistics inbound log stop [pos]
+/vaultlogistics inbound log status [pos]
+```
+
+- 每份日志写到 `logs/create_vault_logistics/inbound/`，文件名包含维度、检查站坐标和启用时间；
+- 主文件按时间顺序记录：`SESSION`、`CONFIG`、`DISPATCH`、`ITEM`、`FLUID`、`GAS`、`TASK`、`RESERVE`、`WAREHOUSE`、`ERROR`；
+- 启用时额外生成同名 `.snapshot.log`，记录检查站配置、站点和保险库的初始物品/流体/气体，避免主日志被大体量初始库存淹没；
+- 检查站 NBT 保存日志文件名；服务器重启或区块重新加载会继续追加同一份文件，`stop` 后清空；
+- 普通运行时不会创建文件；只有显式 `start` 的检查站才写日志。
+
 ### 7.8 当前边界
 
 - 过滤规则已有规划器单测覆盖“接受/拒绝”之外的分支；带真实过滤物品的集成测试还需补。
@@ -470,3 +487,4 @@ stagingAddress
 - [ ] 包裹在 staging 被检查站分拣到目标；
 - [ ] 目标满/过滤变化时任务失败可回滚；
 - [ ] 锁链卸载再加载后不重复计数、不丢失。
+- [ ] 检查站日志命令在真实存档中的文件写入、停止和重启续写。

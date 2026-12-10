@@ -138,6 +138,9 @@ public final class WarehouseTaskSavedData extends SavedData {
             WarehouseTaskState.PLANNED);
         tasks.put(task.id(), task);
         setDirty(true);
+        checkpoint.log("TASK", "created id=" + task.id() + " mode=" + mergeMode.id()
+            + " sturdy=" + task.sturdyThreshold() + " brass=" + task.brassThreshold()
+            + " inFlight=" + task.maxInFlight() + " staging=" + task.stagingAddress());
         return task;
     }
 

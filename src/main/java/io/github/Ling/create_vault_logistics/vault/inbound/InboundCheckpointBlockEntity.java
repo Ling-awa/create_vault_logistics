@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.HashSet;
 import java.util.UUID;
+import java.io.IOException;
+import java.nio.file.Path;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
@@ -25,6 +27,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.network.chat.Component;
@@ -90,6 +93,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private int lastDispatchSent;
     /** 整理任务的中转仓库地址；空表示未配置。 */
     private String stagingAddress = "";
+    /** Active diagnostic file name under logs/create_vault_logistics/inbound/. */
+    private String logFileName = "";
 
     public InboundCheckpointBlockEntity(BlockPos pos, BlockState state) {
         super(AllVaults.INBOUND_CHECKPOINT_BE.get(), pos, state);
@@ -105,6 +110,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return;
         }
         addressConfigs.put(address, settings);
+        log("CONFIG", "address=" + address + " priority=" + settings.priority()
+            + " maxWorkers=" + settings.maxWorkers() + " enabled=" + settings.enabled()
+            + " order=" + settings.order() + " filter="
+            + (settings.filter().isEmpty() ? "<none>" : settings.filter().getHoverName().getString()));
         setChanged();
     }
 
@@ -157,6 +166,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         CheckpointAddressSettings old = addressSettings(address);
         addressConfigs.put(address, new CheckpointAddressSettings(
             old.priority(), old.maxWorkers(), filter, old.enabled(), old.order()));
+        log("CONFIG", "filter address=" + address + " -> "
+            + (filter == null || filter.isEmpty() ? "<none>" : filter.getHoverName().getString()));
         sync();
     }
 
@@ -170,6 +181,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         sortGroupsLower = Math.max(0, groupsLower);
         sortGroupsUpper = groupsUpper <= 0 ? 0 : Math.max(sortGroupsLower, groupsUpper);
         sortRetryAt = 0;
+        log("CONFIG", "sorting arrival=" + sortArrivalLower + ".." + sortArrivalUpper
+            + " packages=" + sortPackagesLower + ".." + sortPackagesUpper
+            + " groups=" + sortGroupsLower + ".." + sortGroupsUpper);
         setChanged();
     }
 
@@ -193,6 +207,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         taskBrassThreshold = Math.max(0, brassThreshold);
         taskMaxInFlight = Math.max(1,
             Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT, maxInFlight));
+        log("CONFIG", "task defaults mode=" + taskMergeMode.id()
+            + " sturdy=" + taskSturdyThreshold + " brass=" + taskBrassThreshold
+            + " inFlight=" + taskMaxInFlight);
         setChanged();
     }
 
@@ -221,7 +238,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (trimmed.equals(stagingAddress)) {
             return true;
         }
+        String previous = stagingAddress;
         stagingAddress = trimmed;
+        log("CONFIG", "staging '" + previous + "' -> '" + stagingAddress + "'");
         sync();
         return true;
     }
@@ -323,6 +342,61 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return lastFailure;
     }
 
+    public String logFileName() {
+        return logFileName;
+    }
+
+    public boolean isLogging() {
+        return level instanceof ServerLevel server
+            && CheckpointLogManager.isActive(server, worldPosition);
+    }
+
+    /** Start a fresh diagnostic file and persist its name for restart resume. */
+    public String startLogging() throws IOException {
+        if (!(level instanceof ServerLevel server)) {
+            throw new IOException("checkpoint level is not loaded");
+        }
+        logFileName = CheckpointLogManager.start(server, this);
+        setChanged();
+        return logFileName;
+    }
+
+    public void stopLogging() {
+        if (level instanceof ServerLevel server) {
+            CheckpointLogManager.stop(server, worldPosition);
+        }
+        if (!logFileName.isBlank()) {
+            logFileName = "";
+            setChanged();
+        }
+    }
+
+    public String loggingStatus() {
+        if (!(level instanceof ServerLevel server)) {
+            return "logging=unavailable";
+        }
+        if (!isLogging() && !logFileName.isBlank()) {
+            CheckpointLogManager.resume(server, this, logFileName);
+        }
+        if (!isLogging()) {
+            return "logging=off file=" + (logFileName.isBlank() ? "<none>" : logFileName);
+        }
+        Path file = CheckpointLogManager.currentFile(server, worldPosition);
+        return "logging=on file=" + file
+            + " lines=" + CheckpointLogManager.lineCount(server, worldPosition);
+    }
+
+    /** Central hook for all checkpoint/rebalance events; no-op unless logging is active. */
+    public void log(String category, String message) {
+        if (!(level instanceof ServerLevel server)) {
+            return;
+        }
+        if (!logFileName.isBlank() && !CheckpointLogManager.isActive(server, worldPosition)) {
+            CheckpointLogManager.resume(server, this, logFileName);
+        }
+        CheckpointLogManager.log(server, worldPosition, category, message);
+    }
+
     /**
      * Forward gas balloons in normal-first order. Rebalance balloons are only allowed
      * when no normal inbound work is waiting, matching the item/fluid gate.
@@ -350,6 +424,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (candidates.isEmpty()) {
             return TypeDispatch.NONE;
         }
+        log("GAS", "staging balloons=" + candidates.size());
         List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
         if (ports.isEmpty()) {
             fail("no send ports in network");
@@ -395,10 +470,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             sent++;
             // Reserve from the copied balloon: extracting the live slot may shrink it.
             reserveGas(target, balloon, now);
+            log("GAS", "sent target=" + target.address()
+                + " balloon=" + describeStacks(List.of(balloon)));
             CreateVaultLogistics.LOGGER.info(
                 "[gas] checkpoint {} forwarded a balloon to {}", worldPosition,
                 target.address());
         }
+        log("GAS", "done sent=" + sent);
         return new TypeDispatch(sent);
     }
 
@@ -421,6 +499,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return;
         }
         gasReservations.reserve(target.address(), gas, amount, gasCurrent(target, gas), now);
+        log("RESERVE", "gas target=" + target.address() + " "
+            + gas.getHoverName().getString() + " " + amount + " GU");
         setChanged();
     }
 
@@ -728,6 +808,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     CreateVaultLogistics.LOGGER.error(
                         "[inbound] gas-only dispatch failed at {}; keeping staging contents",
                         worldPosition, failure);
+                    log("ERROR", "gas-only dispatch exception: " + failure);
                 }
             }
             arrivalStart = 0;
@@ -754,6 +835,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             CreateVaultLogistics.LOGGER.error(
                 "[inbound] dispatch failed at {}; keeping staging contents for retry",
                 worldPosition, failure);
+            log("ERROR", "dispatch exception: " + failure);
             sortRetryAt = now + 200;
         }
     }
@@ -820,6 +902,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (sources.isEmpty()) {
             return TypeDispatch.NONE;
         }
+        log("FLUID", "staging packages=" + sources.size());
         List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
         if (ports.isEmpty()) {
             fail("no send ports in network");
@@ -900,8 +983,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 fluidReservations.reserve(chunk.address(), chunk.fluid(), chunk.amount(),
                     fluidAmount(station, chunk.fluid()), now);
                 setChanged();
+                log("FLUID", "sent target=" + chunk.address() + " "
+                    + chunk.fluid().getHoverName().getString() + " " + chunk.amount() + "mB");
             }
         }
+        log("FLUID", "done sent=" + sentPackages);
         return new TypeDispatch(sentPackages);
     }
 
@@ -1059,6 +1145,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         boolean rebalanceWork = hasRebalanceStagingWork();
         // Rebalance may only use the remaining bandwidth when normal inbound exists.
         boolean includeRebalance = !(normalWork && rebalanceWork);
+        log("DISPATCH", "start normalWork=" + normalWork + " rebalanceWork=" + rebalanceWork
+            + " includeRebalance=" + includeRebalance);
 
         TypeDispatch gas = dispatchGasPackages(includeRebalance);
         TypeDispatch fluid = dispatchFluidPackages(includeRebalance);
@@ -1068,6 +1156,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         // extracted only by its own path, so the others can still make progress.
         List<ItemStack> incoming = readInput(includeRebalance).incoming();
         if (!incoming.isEmpty()) {
+            log("ITEM", "staging incoming stacks=" + incoming.size()
+                + " contents=" + describeStacks(incoming));
             sent += dispatchItemPackages(player, includeRebalance);
         }
 
@@ -1076,6 +1166,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (workLeft && sent == 0 && lastFailure.isBlank()) {
             fail("nothing moved; inspect work/itemPlan/port lines");
         }
+        log("DISPATCH", "done sent=" + sent + " workLeft=" + workLeft
+            + " failure=" + (lastFailure.isBlank() ? "<none>" : lastFailure));
         return !workLeft;
     }
 
@@ -1092,6 +1184,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         long now = level == null ? 0L : level.getGameTime();
         long id = reservations.reserve(address, contents, now,
             ReservationLedger.DEFAULT_TTL_TICKS, stack -> itemCount(address, stack), false);
+        log("RESERVE", "item target=" + address + " id=" + id
+            + " contents=" + describeStacks(contents));
         setChanged();
         return id;
     }
@@ -1099,6 +1193,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     /** Mark a plan-time target reservation as actually sent, so it survives a restart. */
     public void markItemReservationSent(long id) {
         if (reservations.markSent(id)) {
+            log("RESERVE", "item sent id=" + id);
             setChanged();
         }
     }
@@ -1107,6 +1202,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     public void releaseItemReservation(long id) {
         if (id >= 0) {
             reservations.release(id);
+            log("RESERVE", "item release id=" + id);
             setChanged();
         }
     }
@@ -1120,7 +1216,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     public List<ItemStack> outstandingItemReservations(String address,
                                                        List<ItemStack> actualContents) {
         long now = level == null ? 0L : level.getGameTime();
-        if (reservations.releaseExpired(now) > 0) {
+        int expired = reservations.releaseExpired(now);
+        if (expired > 0) {
+            log("RESERVE", "item expired count=" + expired);
             setChanged();
         }
         return reservations.outstanding(address, actualContents, now);
@@ -1157,6 +1255,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 "create_vault_logistics.checkpoint.no_capacity"), true);
             return 0;
         }
+        log("ITEM", "plan packages=" + plan.packageCount()
+            + " addresses=" + plan.packagesByAddress().keySet());
         List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
         if (ports.isEmpty()) {
             fail("no send ports in network");
@@ -1179,7 +1279,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
         // P4: 鍏堜负鎵€鏈夊寘瑁归鐣欏閲忥紝鍐嶅厑璁告娊婧愬寘瑁?鍏ラ槦銆
         long now = level.getGameTime();
-        if (reservations.releaseExpired(now) > 0) {
+        int expired = reservations.releaseExpired(now);
+        if (expired > 0) {
+            log("RESERVE", "item expired count=" + expired);
             setChanged();
         }
         List<Long> reservationIds = new ArrayList<>();
@@ -1271,6 +1373,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     continue;
                 }
                 sentContents.add(pkg.contents());
+                log("ITEM", "queue target=" + entry.getKey()
+                    + " contents=" + describeStacks(pkg.contents()));
                 sent++;
             }
         }
@@ -1299,6 +1403,20 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         message(player, Component.translatable(
             "create_vault_logistics.checkpoint.sent", sent), true);
         return sent;
+    }
+
+    private static String describeStacks(List<ItemStack> stacks) {
+        StringBuilder text = new StringBuilder();
+        for (ItemStack stack : stacks) {
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (text.length() > 0) {
+                text.append(", ");
+            }
+            text.append(stack.getHoverName().getString()).append(" x").append(stack.getCount());
+        }
+        return text.length() == 0 ? "<empty>" : text.toString();
     }
 
     private static void removeContents(List<ItemStack> source, List<ItemStack> consumed) {
@@ -1578,6 +1696,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (reason == null || reason.isBlank()) {
             return;
         }
+        log("ERROR", reason);
         if (lastFailure.isBlank()) {
             lastFailure = reason;
         } else if (!lastFailure.contains(reason)) {
@@ -2046,6 +2165,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             tag.putString("Target", targetDirection.getName());
         }
         tag.putString("StagingAddress", stagingAddress);
+        tag.putString("LogFile", logFileName);
         tag.putInt("SortArrivalLower", sortArrivalLower);
         tag.putInt("SortArrivalUpper", sortArrivalUpper);
         tag.putInt("SortPackagesLower", sortPackagesLower);
@@ -2087,6 +2207,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         frequency = tag.hasUUID("Freq") ? tag.getUUID("Freq") : null;
         targetDirection = tag.contains("Target") ? Direction.byName(tag.getString("Target")) : null;
         stagingAddress = tag.getString("StagingAddress");
+        logFileName = tag.getString("LogFile");
         sortArrivalLower = tag.getInt("SortArrivalLower");
         sortArrivalUpper = tag.getInt("SortArrivalUpper");
         sortPackagesLower = tag.getInt("SortPackagesLower");
@@ -2142,6 +2263,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 long now = level.getGameTime();
                 fluidReservations.releaseExpired(now);
                 gasReservations.releaseExpired(now);
+            }
+            if (!logFileName.isBlank() && level instanceof ServerLevel server) {
+                CheckpointLogManager.resume(server, this, logFileName);
             }
         }
         rebuildClientCategories();

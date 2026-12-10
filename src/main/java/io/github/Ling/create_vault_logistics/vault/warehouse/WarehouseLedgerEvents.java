@@ -2,6 +2,7 @@ package io.github.Ling.create_vault_logistics.vault.warehouse;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointLogManager;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -27,6 +28,7 @@ public final class WarehouseLedgerEvents {
     static void onServerStopped(ServerStoppedEvent event) {
         WarehouseLedger.clearCursors();
         ChainPackageIndex.clearAll();
+        CheckpointLogManager.stopAll();
     }
 
     /**

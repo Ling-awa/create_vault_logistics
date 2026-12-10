@@ -99,6 +99,10 @@ public final class WarehouseTaskExecutor {
                     tickTask(level, data, task);
                 } catch (RuntimeException failure) {
                     CreateVaultLogistics.LOGGER.error("[tasks] task {} failed", task.id(), failure);
+                    if (level.getBlockEntity(task.checkpointPos())
+                        instanceof InboundCheckpointBlockEntity checkpoint) {
+                        checkpoint.log("ERROR", "task exception: " + failure);
+                    }
                     data.updateState(task.id(), WarehouseTaskState.FAILED);
                 }
             }
@@ -172,6 +176,8 @@ public final class WarehouseTaskExecutor {
             }
             PLANS.put(task.id(), plan);
             reservePlan(checkpoint, task.id(), plan);
+            checkpoint.log("TASK", "planned itemBatches=" + plan.batches().size()
+                + " unresolved=" + plan.unresolved().size());
             for (WarehouseRebalancePlanner.Batch batch : plan.batches()) {
                 int items = batch.contents().stream().mapToInt(ItemStack::getCount).sum();
                 CreateVaultLogistics.LOGGER.info(
@@ -187,6 +193,8 @@ public final class WarehouseTaskExecutor {
         if (fluidPlan == null) {
             fluidPlan = WarehouseFluidPlanner.plan(level, checkpoint, task);
             FLUID_PLANS.put(task.id(), fluidPlan);
+            checkpoint.log("TASK", "planned fluidBatches=" + fluidPlan.batches().size()
+                + " unresolved=" + fluidPlan.unresolved().size());
             for (WarehouseFluidPlanner.FluidBatch batch : fluidPlan.batches()) {
                 CreateVaultLogistics.LOGGER.info(
                     "[tasks] {} fluid plan {} -> {}: {} {} mB",
@@ -200,6 +208,8 @@ public final class WarehouseTaskExecutor {
             gasPlan = WarehouseGasPlanner.plan(GasCompatLoader.snapshotGasStations(
                 level, checkpoint, task.stagingAddress()), task.mergeMode());
             GAS_PLANS.put(task.id(), gasPlan);
+            checkpoint.log("TASK", "planned gasBatches=" + gasPlan.batches().size()
+                + " unresolved=" + gasPlan.unresolved().size());
             for (WarehouseGasPlanner.Batch batch : gasPlan.batches()) {
                 CreateVaultLogistics.LOGGER.info(
                     "[tasks] {} gas plan {} -> {}: {} x{}",
@@ -217,6 +227,7 @@ public final class WarehouseTaskExecutor {
                     reason += " | " + gasFilters;
                 }
                 data.updatePauseReason(task.id(), reason);
+                checkpoint.log("TASK", "paused: " + reason);
                 if (!wasPaused) {
                     CreateVaultLogistics.LOGGER.warn(
                         "[tasks] {} blocked: {} item, {} fluid, {} gas type(s) have no legal destination ({})",
@@ -232,6 +243,8 @@ public final class WarehouseTaskExecutor {
                 return;
             }
             data.updateState(task.id(), WarehouseTaskState.COMPLETED);
+            checkpoint.log("TASK", "completed after " + plan.batches().size()
+                + " pending item batch(es)");
             releasePlanReservations(task.id());
             PLANS.remove(task.id());
             FLUID_PLANS.remove(task.id());
@@ -253,8 +266,14 @@ public final class WarehouseTaskExecutor {
                 break;
             }
             if (!sendBatch(level, checkpoint, task, batch)) {
+                checkpoint.log("TASK", "item batch failed source=" + batch.sourceAddress()
+                    + " target=" + batch.targetAddress());
                 continue;
             }
+            checkpoint.log("TASK", "item batch sent source=" + batch.sourceAddress()
+                + " target=" + batch.targetAddress() + " stacks=" + batch.contents().size()
+                + " items=" + batch.contents().stream().mapToInt(ItemStack::getCount).sum()
+                + " contents=" + contentSummary(batch.contents()));
             markBatchSent(task.id(), batch);
             remaining.remove(batch);
             budget--;
@@ -265,8 +284,14 @@ public final class WarehouseTaskExecutor {
                 break;
             }
             if (!sendFluidBatch(level, checkpoint, task, batch)) {
+                checkpoint.log("TASK", "fluid batch failed source=" + batch.sourceAddress()
+                    + " target=" + batch.targetAddress());
                 continue;
             }
+            checkpoint.log("TASK", "fluid batch sent source=" + batch.sourceAddress()
+                + " target=" + batch.targetAddress() + " "
+                + batch.fluid().getHoverName().getString() + " "
+                + batch.fluid().getAmount() + "mB");
             remainingFluids.remove(batch);
             budget--;
             sent++;
@@ -276,8 +301,13 @@ public final class WarehouseTaskExecutor {
                 break;
             }
             if (!sendGasBatch(level, checkpoint, task, batch)) {
+                checkpoint.log("TASK", "gas batch failed source=" + batch.sourceAddress()
+                    + " target=" + batch.targetAddress());
                 continue;
             }
+            checkpoint.log("TASK", "gas batch sent source=" + batch.sourceAddress()
+                + " target=" + batch.targetAddress() + " "
+                + batch.gas().getHoverName().getString() + " " + batch.amount() + " GU");
             remainingGases.remove(batch);
             budget--;
             sent++;
@@ -301,6 +331,8 @@ public final class WarehouseTaskExecutor {
             CreateVaultLogistics.LOGGER.info(
                 "[tasks] {} sent {} package(s), {} item + {} fluid + {} gas remaining",
                 task.id(), sent, remaining.size(), remainingFluids.size(), remainingGases.size());
+            checkpoint.log("TASK", "cycle sent=" + sent + " remaining item=" + remaining.size()
+                + " fluid=" + remainingFluids.size() + " gas=" + remainingGases.size());
         }
     }
 
@@ -452,6 +484,7 @@ public final class WarehouseTaskExecutor {
         String reason = "staging stuck after " + IN_FLIGHT_TIMEOUT_TICKS + " ticks"
             + (failure.isBlank() ? "" : ": " + failure);
         data.updatePauseReason(task.id(), reason);
+        checkpoint.log("TASK", "paused: " + reason);
         CreateVaultLogistics.LOGGER.warn(
             "[tasks] {} staging still has rebalance work after {} ticks; pausing until it drains ({})",
             task.id(), IN_FLIGHT_TIMEOUT_TICKS, reason);
@@ -652,6 +685,20 @@ public final class WarehouseTaskExecutor {
     }
 
     private record ReservationRef(InboundCheckpointBlockEntity checkpoint, long id) {
+    }
+
+    private static String contentSummary(List<ItemStack> stacks) {
+        StringBuilder text = new StringBuilder();
+        for (ItemStack stack : stacks) {
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (text.length() > 0) {
+                text.append(", ");
+            }
+            text.append(stack.getHoverName().getString()).append(" x").append(stack.getCount());
+        }
+        return text.length() == 0 ? "<empty>" : text.toString();
     }
 
     private static List<ItemStack> extractExact(ServerLevel level, BlockPos sourcePos,

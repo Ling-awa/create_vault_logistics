@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointLogManager;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
 
@@ -110,6 +111,20 @@ public final class WarehouseLedger {
             next = raw.withVersion(previous.version() + 1, now, present);
         } else {
             next = previous.refreshed(now, present);
+        }
+
+        if (previous == null) {
+            CheckpointLogManager.logNetwork(level, station.frequency(), "WAREHOUSE",
+                "new address=" + station.address() + " version=" + next.version()
+                    + " items=" + next.totalItems() + " fluids=" + next.totalFluidAmount()
+                    + " gases=" + next.totalGasAmount());
+        } else if (previous.version() != next.version()) {
+            CheckpointLogManager.logNetwork(level, station.frequency(), "WAREHOUSE",
+                "changed address=" + station.address() + " version="
+                    + previous.version() + "->" + next.version()
+                    + " items=" + previous.totalItems() + "->" + next.totalItems()
+                    + " fluids=" + previous.totalFluidAmount() + "->" + next.totalFluidAmount()
+                    + " gases=" + previous.totalGasAmount() + "->" + next.totalGasAmount());
         }
 
         store.put(key, next);

@@ -58,6 +58,9 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
  * /vaultlogistics records delete &lt;uuid&gt;     明确删除一条记录（权限 2）
  * /vaultlogistics records restore &lt;uuid&gt; &lt;variant&gt;  在脚下放一个带内容的新保险库（权限 2）
  * /vaultlogistics records gc [days] [force] 清理候选孤儿：默认只删空记录，force 才删有内容的（权限 2）
+ * /vaultlogistics inbound [pos]            检查站分拣诊断
+ * /vaultlogistics inbound force [pos]      强制分拣一次
+ * /vaultlogistics inbound log start|stop|status [pos]  启用/停止/查看检查站日志（权限 2）
  * </pre>
  *
  * <p><b>安全边界</b>：装置实体在区块里 → 能被扫描到（标 mounted，不动）；但"装配矿车物品"放在箱子/背包里时，
@@ -85,6 +88,23 @@ public final class VaultRecordsCommand {
                     .then(Commands.argument("pos", BlockPosArgument.blockPos())
                         .executes(ctx -> forceInbound(ctx.getSource(),
                             BlockPosArgument.getLoadedBlockPos(ctx, "pos")))))
+                .then(Commands.literal("log")
+                    .requires(source -> source.hasPermission(2))
+                    .then(Commands.literal("start")
+                        .executes(ctx -> startInboundLog(ctx.getSource(), null))
+                        .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                            .executes(ctx -> startInboundLog(ctx.getSource(),
+                                BlockPosArgument.getLoadedBlockPos(ctx, "pos")))))
+                    .then(Commands.literal("stop")
+                        .executes(ctx -> stopInboundLog(ctx.getSource(), null))
+                        .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                            .executes(ctx -> stopInboundLog(ctx.getSource(),
+                                BlockPosArgument.getLoadedBlockPos(ctx, "pos")))))
+                    .then(Commands.literal("status")
+                        .executes(ctx -> inboundLogStatus(ctx.getSource(), null))
+                        .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                            .executes(ctx -> inboundLogStatus(ctx.getSource(),
+                                BlockPosArgument.getLoadedBlockPos(ctx, "pos"))))))
                 .then(Commands.argument("pos", BlockPosArgument.blockPos())
                     .executes(ctx -> debugInbound(ctx.getSource(),
                         BlockPosArgument.getLoadedBlockPos(ctx, "pos")))))
@@ -174,6 +194,56 @@ public final class VaultRecordsCommand {
                     + "' to see dispatchWhy/work/plan/ports."), false);
         }
         return done ? 1 : 0;
+    }
+
+    private static int startInboundLog(CommandSourceStack source,
+                                       @javax.annotation.Nullable BlockPos pos)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerLevel level = source.getLevel();
+        BlockPos target = checkpointTarget(source, pos);
+        if (!(level.getBlockEntity(target) instanceof InboundCheckpointBlockEntity checkpoint)) {
+            source.sendFailure(Component.literal("No inbound checkpoint at " + target));
+            return 0;
+        }
+        try {
+            checkpoint.startLogging();
+            source.sendSuccess(() -> Component.literal(
+                "Checkpoint log started at " + target + ": " + checkpoint.loggingStatus()), false);
+            return 1;
+        } catch (java.io.IOException failure) {
+            source.sendFailure(Component.literal("Could not start checkpoint log: " + failure));
+            return 0;
+        }
+    }
+
+    private static int stopInboundLog(CommandSourceStack source,
+                                      @javax.annotation.Nullable BlockPos pos)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerLevel level = source.getLevel();
+        BlockPos target = checkpointTarget(source, pos);
+        if (!(level.getBlockEntity(target) instanceof InboundCheckpointBlockEntity checkpoint)) {
+            source.sendFailure(Component.literal("No inbound checkpoint at " + target));
+            return 0;
+        }
+        String file = checkpoint.logFileName();
+        checkpoint.stopLogging();
+        source.sendSuccess(() -> Component.literal(
+            "Checkpoint log stopped at " + target + (file.isBlank() ? "" : ": " + file)), false);
+        return 1;
+    }
+
+    private static int inboundLogStatus(CommandSourceStack source,
+                                        @javax.annotation.Nullable BlockPos pos)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerLevel level = source.getLevel();
+        BlockPos target = checkpointTarget(source, pos);
+        if (!(level.getBlockEntity(target) instanceof InboundCheckpointBlockEntity checkpoint)) {
+            source.sendFailure(Component.literal("No inbound checkpoint at " + target));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(
+            target + ": " + checkpoint.loggingStatus()), false);
+        return 1;
     }
 
     /** Resolve an explicit pos, or raycast up to 8 blocks from the executing player. */

@@ -55,6 +55,16 @@ public class InboundCheckpointBlock extends StockTickerBlock {
     }
 
     @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState,
+                         boolean isMoving) {
+        if (level instanceof net.minecraft.server.level.ServerLevel server
+            && state.getBlock() != newState.getBlock()) {
+            CheckpointLogManager.stop(server, pos);
+        }
+        super.onRemove(state, level, pos, newState, isMoving);
+    }
+
+    @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
                                                Player player, InteractionHand hand, BlockHitResult hitResult) {
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint) {
