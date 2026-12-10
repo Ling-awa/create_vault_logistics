@@ -2196,7 +2196,7 @@ public final class VaultSelfTest {
             8, "frogport_test", 1,
             io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.PLANNED);
         var plannerPlan = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseRebalancePlanner
-            .plan(level, checkpoint, plannerTask);
+            .planEvacuation(level, checkpoint, plannerTask);
         int planksMoved = 0;
         for (var batch : plannerPlan.batches()) {
             if (!batch.sourceAddress().equals("ledger_test")

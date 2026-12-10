@@ -76,7 +76,7 @@
   "create_vault_logistics.task.limit": "每个检查站只能有一个任务；请先删除现有任务",
   "create_vault_logistics.task.list": "任务列表",
   "create_vault_logistics.task.max_in_flight": "最大在途包裹",
-  "create_vault_logistics.task.mode": "合并模式",
+  "create_vault_logistics.task.mode": "流体/气体合并",
   "create_vault_logistics.task.mode.strong": "强合并",
   "create_vault_logistics.task.mode.weak": "弱合并",
   "create_vault_logistics.task.more": "还有 %s 个",

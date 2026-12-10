@@ -27,8 +27,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /**
  * 仓储管理员的统一整理任务界面。
  *
- * <p>一次任务同时完成过滤归位、坚固板/黄铜分类和弱/强合并，所以这里只有合并模式、两个阈值、
- * 最大在途包裹数和 staging 地址，不再有“任务类型”下拉。
+ * <p>物品整理固定按“过滤域 + 坚固板/黄铜阈值”执行；界面上的合并模式只控制铜流体和
+ * 气体的归并强度。其余参数是两个物品阈值、最大在途包裹数和 staging 地址，不再有
+ * “任务类型”下拉。
  */
 public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTaskMenu> {
 

@@ -51,11 +51,55 @@ class WarehouseEvacuationPlannerTest {
         assertTrue(plan.batches().isEmpty());
     }
 
+    @Test
+    void generalContainersAreNotShuffled() {
+        WarehouseRebalancePlanner.Plan plan = plan(
+            general("a", 2, stack(Items.OAK_PLANKS, 10)),
+            general("b", 2, stack(Items.OAK_PLANKS, 20)));
+
+        assertTrue(plan.batches().isEmpty());
+    }
+
+    @Test
+    void nonStackableItemsGoToSturdy() {
+        WarehouseRebalancePlanner.Plan plan = plan(
+            general("general", 4, stack(Items.IRON_SWORD, 3)),
+            sturdy("sturdy", 100),
+            brass("brass", 5));
+
+        assertEquals(3, moved(plan, "general", "sturdy"));
+        assertEquals(0, moved(plan, "general", "brass"));
+    }
+
+    @Test
+    void overflowWithoutTargetGoesToStaging() {
+        WarehouseRebalancePlanner.Plan plan = plan(
+            sturdy("sturdy", 100, stack(Items.OAK_PLANKS, 30)),
+            general("general", 0));
+
+        assertEquals(30, moved(plan, "sturdy", ""));
+    }
+
+    @Test
+    void zeroThresholdsDisableClassification() {
+        WarehouseRebalancePlanner.Plan plan = planWithThresholds(0, 0,
+            general("general", 2, stack(Items.OAK_PLANKS, 2000)),
+            sturdy("sturdy", 100));
+
+        assertTrue(plan.batches().isEmpty());
+    }
+
     private static WarehouseRebalancePlanner.Plan plan(
         WarehouseRebalancePlanner.Container... containers) {
+        return planWithThresholds(20, 1280, containers);
+    }
+
+    private static WarehouseRebalancePlanner.Plan planWithThresholds(
+        int sturdyThreshold, int brassThreshold,
+        WarehouseRebalancePlanner.Container... containers) {
         WarehouseTask task = new WarehouseTask(UUID.randomUUID(), UUID.randomUUID(),
-            BlockPos.ZERO, WarehouseMergeMode.WEAK, 20, 1280, 8, "staging", 1,
-            WarehouseTaskState.PLANNED);
+            BlockPos.ZERO, WarehouseMergeMode.WEAK, sturdyThreshold, brassThreshold, 8,
+            "staging", 1, WarehouseTaskState.PLANNED);
         return WarehouseRebalancePlanner.planEvacuationWithContainers(
             List.of(containers), task);
     }

@@ -76,7 +76,7 @@
   "create_vault_logistics.task.limit": "Only one task is allowed per checkpoint; delete the existing task first",
   "create_vault_logistics.task.list": "Tasks",
   "create_vault_logistics.task.max_in_flight": "Max in-flight packages",
-  "create_vault_logistics.task.mode": "Merge mode",
+  "create_vault_logistics.task.mode": "Fluid/gas merge",
   "create_vault_logistics.task.mode.strong": "Strong merge",
   "create_vault_logistics.task.mode.weak": "Weak merge",
   "create_vault_logistics.task.more": "+%s more",
