@@ -147,22 +147,33 @@ public final class WarehouseTaskExecutor {
         Long waitingSince = WAITING_FOR_STAGING.get(task.id());
         if (waitingSince != null) {
             if (checkpoint.hasStagingWork()) {
-                drainStaging(level, checkpoint, data, task);
-                return;
+                if (!checkpoint.hasItemStagingWork()) {
+                    // Gas/fluid-only leftovers are buffered in staging. The checkpoint
+                    // keeps retrying them; they must not stop the item/fluid task.
+                    WAITING_FOR_STAGING.remove(task.id());
+                    STAGING_STUCK_SINCE.remove(task.id());
+                    checkpoint.log("TASK",
+                        "staging has only gas/fluid work; continuing item/fluid task");
+                } else {
+                    drainStaging(level, checkpoint, data, task);
+                    return;
+                }
+            } else {
+                if (level.getGameTime() - waitingSince < IN_FLIGHT_TIMEOUT_TICKS) {
+                    return;
+                }
+                WAITING_FOR_STAGING.remove(task.id());
+                CreateVaultLogistics.LOGGER.warn(
+                    "[tasks] {} timed out waiting for staging after {} ticks; continuing",
+                    task.id(), IN_FLIGHT_TIMEOUT_TICKS);
             }
-            if (level.getGameTime() - waitingSince < IN_FLIGHT_TIMEOUT_TICKS) {
-                return;
-            }
-            WAITING_FOR_STAGING.remove(task.id());
-            CreateVaultLogistics.LOGGER.warn(
-                "[tasks] {} timed out waiting for staging after {} ticks; continuing",
-                task.id(), IN_FLIGHT_TIMEOUT_TICKS);
         }
 
-        // Drain what has arrived before sending the next batch. A package type that
-        // cannot be routed is retried; if it still cannot drain after the timeout the
-        // task pauses rather than sending more on top of an undeliverable staging.
-        if (!drainStaging(level, checkpoint, data, task)) {
+        // Drain item work before sending the next batch. Gas/fluid-only leftovers are
+        // deliberately left to the checkpoint tick so one stuck balloon cannot block
+        // the rest of the warehouse.
+        if (checkpoint.hasItemStagingWork()
+            && !drainStaging(level, checkpoint, data, task)) {
             return;
         }
 
@@ -598,7 +609,9 @@ public final class WarehouseTaskExecutor {
             return false;
         }
         PackageItem.addAddress(box, task.stagingAddress());
-        box.set(AllVaults.REBALANCE_TARGET.get(), batch.targetAddress());
+        if (!batch.targetAddress().isBlank()) {
+            box.set(AllVaults.REBALANCE_TARGET.get(), batch.targetAddress());
+        }
         packager.queuedExitingPackages.add(new BigItemStack(box, 1));
         packager.notifyUpdate();
         return true;

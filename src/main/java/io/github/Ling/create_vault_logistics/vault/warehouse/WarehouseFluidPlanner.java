@@ -183,14 +183,53 @@ public final class WarehouseFluidPlanner {
                 }
             }
         }
+        moves = WarehouseDependencyOrder.order(moves,
+            move -> new WarehouseDependencyOrder.Slot(move.source, move.sourceTank),
+            move -> new WarehouseDependencyOrder.Slot(move.target, move.targetTank));
+        // Filter-rejected fluid must leave even when every target is full. The leftover
+        // goes to staging with no target hint, so it cannot block normal item/fluid work.
+        Map<String, Long> movedFromTank = new HashMap<>();
+        for (Move move : moves) {
+            movedFromTank.merge(move.source + "\u0000" + move.sourceTank,
+                (long) move.fluid.getAmount(), Long::sum);
+        }
+        Map<FluidKey, Long> stagedForced = new LinkedHashMap<>();
+        for (Station station : stations) {
+            if (!station.filtered) {
+                continue;
+            }
+            for (Tank tank : station.tanks) {
+                if (tank.fluid.isEmpty()) {
+                    continue;
+                }
+                FluidKey key = FluidKey.of(tank.fluid);
+                if (station.accepts(key)) {
+                    continue;
+                }
+                long moved = movedFromTank.getOrDefault(
+                    station.address + "\u0000" + tank.slot(), 0L);
+                long leftover = tank.fluid.getAmount() - moved;
+                if (leftover > 0) {
+                    moves.add(new Move(station.address, "",
+                        key.prototype().copyWithAmount((int) Math.min(leftover, Integer.MAX_VALUE)),
+                        tank.slot(), -1));
+                    stagedForced.merge(key, leftover, Long::sum);
+                }
+            }
+        }
+        for (Map.Entry<FluidKey, Long> entry : stagedForced.entrySet()) {
+            long remaining = unresolved.getOrDefault(entry.getKey(), 0L) - entry.getValue();
+            if (remaining > 0) {
+                unresolved.put(entry.getKey(), remaining);
+            } else {
+                unresolved.remove(entry.getKey());
+            }
+        }
         List<FluidStack> unresolvedStacks = new ArrayList<>();
         for (Map.Entry<FluidKey, Long> entry : unresolved.entrySet()) {
             unresolvedStacks.add(entry.getKey().prototype().copyWithAmount(
                 (int) Math.min(entry.getValue(), Integer.MAX_VALUE)));
         }
-        moves = WarehouseDependencyOrder.order(moves,
-            move -> new WarehouseDependencyOrder.Slot(move.source, move.sourceTank),
-            move -> new WarehouseDependencyOrder.Slot(move.target, move.targetTank));
         return batches(moves, unresolvedStacks);
     }
 

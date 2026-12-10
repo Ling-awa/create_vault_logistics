@@ -37,8 +37,9 @@ class WarehouseGasPlannerTest {
 
         WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(List.of(source, target));
 
-        assertTrue(plan.batches().isEmpty());
-        assertFalse(plan.unresolved().isEmpty());
+        assertEquals(1, plan.batches().size());
+        assertEquals("", plan.batches().get(0).targetAddress());
+        assertTrue(plan.unresolved().isEmpty());
     }
 
     @Test
@@ -183,7 +184,7 @@ class WarehouseGasPlannerTest {
     }
 
     @Test
-    void filteredAirVaultWithoutDestinationLeavesGasUnresolved() {
+    void filteredAirVaultWithoutDestinationSendsGasToStaging() {
         WarehouseGasPlanner.Station h = new WarehouseGasPlanner.Station("H", true,
             List.of(
                 new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10),
@@ -193,8 +194,9 @@ class WarehouseGasPlannerTest {
         WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
             List.of(h), WarehouseMergeMode.WEAK);
 
-        assertTrue(plan.batches().isEmpty());
-        assertFalse(plan.unresolved().isEmpty());
+        assertEquals(1, plan.batches().size());
+        assertEquals("", plan.batches().get(0).targetAddress());
+        assertTrue(plan.unresolved().isEmpty());
     }
 
     @Test
@@ -225,7 +227,8 @@ class WarehouseGasPlannerTest {
 
         WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(List.of(source, target));
 
-        assertTrue(plan.batches().isEmpty());
-        assertFalse(plan.unresolved().isEmpty());
+        assertEquals(1, plan.batches().size());
+        assertEquals("", plan.batches().get(0).targetAddress());
+        assertTrue(plan.unresolved().isEmpty());
     }
 }

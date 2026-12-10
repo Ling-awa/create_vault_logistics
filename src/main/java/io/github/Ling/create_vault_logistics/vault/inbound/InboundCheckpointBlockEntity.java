@@ -334,6 +334,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return false;
     }
 
+    /** True when staging still has item contents (not only a gas/fluid package). */
+    public boolean hasItemStagingWork() {
+        return !readInput().incoming().isEmpty();
+    }
+
     /** Packages moved by the last {@link #dispatch(Player)}; 0 means no progress. */
     public int lastDispatchSent() {
         return lastDispatchSent;

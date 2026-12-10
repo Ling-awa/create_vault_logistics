@@ -193,7 +193,7 @@ class WarehouseFluidPlannerTest {
     }
 
     @Test
-    void fluidRejectedByItsCurrentFilterWithoutTargetIsUnresolved() {
+    void fluidRejectedByItsCurrentFilterWithoutTargetGoesToStaging() {
         WarehouseFluidPlanner.Station current = new WarehouseFluidPlanner.Station(
             "H", true, List.of(
                 new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))),
@@ -202,8 +202,9 @@ class WarehouseFluidPlannerTest {
         WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
             List.of(current), WarehouseMergeMode.WEAK);
 
-        assertTrue(plan.batches().isEmpty());
-        assertFalse(plan.unresolved().isEmpty());
+        assertEquals(1, plan.batches().size());
+        assertEquals("", plan.batches().get(0).targetAddress());
+        assertTrue(plan.unresolved().isEmpty());
     }
 
     @Test

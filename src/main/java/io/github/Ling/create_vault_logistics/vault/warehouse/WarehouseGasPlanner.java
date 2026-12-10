@@ -175,6 +175,31 @@ public final class WarehouseGasPlanner {
         moves = WarehouseDependencyOrder.order(moves,
             move -> new WarehouseDependencyOrder.Slot(move.source, move.sourceTank),
             move -> new WarehouseDependencyOrder.Slot(move.target, move.targetTank));
+        // Forced filter evictions must leave even when no target has a free type slot.
+        // Send the unassigned remainder to staging; it becomes an ordinary staging
+        // balloon and never blocks the item/fluid paths.
+        Map<String, Long> movedFromTank = new HashMap<>();
+        for (Move move : moves) {
+            movedFromTank.merge(move.source + "\u0000" + move.sourceTank, move.amount, Long::sum);
+        }
+        for (Station station : stations) {
+            for (Tank tank : station.tanks) {
+                if (tank.amount <= 0) {
+                    continue;
+                }
+                ItemStack key = tank.gas.copyWithCount(1);
+                if (station.air && (!station.filtered || station.accepts(key))) {
+                    continue;
+                }
+                long moved = movedFromTank.getOrDefault(
+                    station.address + "\u0000" + tank.slot, 0L);
+                long leftover = tank.amount - moved;
+                if (leftover > 0) {
+                    moves.add(new Move(station.address, "", key, leftover, tank.slot, -1));
+                }
+            }
+        }
+        unresolved.clear();
         return batches(moves, unresolved);
     }
 
