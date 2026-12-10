@@ -238,12 +238,26 @@ public final class WarehouseTaskExecutor {
                     reason += " | " + gasFilters;
                 }
                 data.updatePauseReason(task.id(), reason);
-                checkpoint.log("TASK", "paused: " + reason);
                 if (!wasPaused) {
+                    checkpoint.log("TASK", "paused: " + reason);
                     CreateVaultLogistics.LOGGER.warn(
                         "[tasks] {} blocked: {} item, {} fluid, {} gas type(s) have no legal destination ({})",
                         task.id(), plan.unresolved().size(), fluidPlan.unresolved().size(),
                         gasPlan.unresolved().size(), reason);
+                }
+                data.updateState(task.id(), WarehouseTaskState.PAUSED);
+                return;
+            }
+            if (checkpoint.hasStagingWork()) {
+                // A rejected gas/fluid balloon can be buffered after the vault-side
+                // plans are empty. Keep the task PAUSED instead of reporting COMPLETED
+                // while staging still contains work; the checkpoint keeps retrying it.
+                String reason = "staging still has an unroutable gas/fluid package";
+                data.updatePauseReason(task.id(), reason);
+                if (!wasPaused) {
+                    checkpoint.log("TASK", "paused: " + reason);
+                    CreateVaultLogistics.LOGGER.warn(
+                        "[tasks] {} paused: {}", task.id(), reason);
                 }
                 data.updateState(task.id(), WarehouseTaskState.PAUSED);
                 return;

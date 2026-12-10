@@ -231,7 +231,11 @@ public final class CheckpointLogManager {
                 }
                 writer.write("station " + address + " pos=" + station.getBlockPos().toShortString()
                     + " target=" + (station.target() == null ? "<none>"
-                    : station.target().getClass().getSimpleName()) + "\n");
+                    : station.target().getClass().getSimpleName()));
+                CheckpointAddressSettings settings = checkpoint.addressSettings(address);
+                writer.write(" enabled=" + settings.enabled()
+                    + " filter=" + (settings.filter().isEmpty() ? "<none>"
+                    : settings.filter().getHoverName().getString()) + "\n");
                 for (ItemStack stack : station.stockContents()) {
                     if (!stack.isEmpty()) {
                         writer.write("  item " + describe(stack) + "\n");
