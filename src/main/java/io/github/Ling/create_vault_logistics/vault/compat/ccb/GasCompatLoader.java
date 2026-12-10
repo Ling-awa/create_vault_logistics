@@ -143,6 +143,19 @@ public final class GasCompatLoader {
         }
     }
 
+    public static int gasOccupiedTanksAt(Level level, BlockPos pos) {
+        if (!available()) {
+            return 0;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("gasOccupiedTanksAt",
+                Level.class, BlockPos.class);
+            return (int) method.invoke(null, level, pos);
+        } catch (ReflectiveOperationException failure) {
+            return 0;
+        }
+    }
+
     @SuppressWarnings("unchecked")
     public static List<GasContent> gasVirtualContentsAt(Level level, BlockPos pos) {
         if (!available()) {

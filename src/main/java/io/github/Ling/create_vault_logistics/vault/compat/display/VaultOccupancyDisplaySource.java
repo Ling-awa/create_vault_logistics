@@ -129,7 +129,7 @@ public class VaultOccupancyDisplaySource extends PercentOrProgressBarDisplaySour
             return null;
         }
         int occupied = io.github.Ling.create_vault_logistics.vault.compat.ccb
-            .GasCompatLoader.gasVirtualContentsAt(vault.getLevel(), vault.getBlockPos()).size();
+            .GasCompatLoader.gasOccupiedTanksAt(vault.getLevel(), vault.getBlockPos());
         return ratio(occupied, tanks);
     }
 

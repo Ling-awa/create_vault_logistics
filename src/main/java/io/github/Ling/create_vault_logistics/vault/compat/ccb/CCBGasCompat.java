@@ -168,6 +168,24 @@ public final class CCBGasCompat {
         return handler == null ? 0 : Math.max(0, handler.getTanks());
     }
 
+    /** Number of physically occupied gas tanks at a block position. */
+    public static int gasOccupiedTanksAt(Level level, BlockPos pos) {
+        if (level == null || pos == null) {
+            return 0;
+        }
+        GasHandler handler = level.getCapability(GasCapabilities.BLOCK, pos, null);
+        if (handler == null) {
+            return 0;
+        }
+        int occupied = 0;
+        for (int tank = 0; tank < handler.getTanks(); tank++) {
+            if (!handler.getGasInTank(tank).isEmpty()) {
+                occupied++;
+            }
+        }
+        return occupied;
+    }
+
     public static List<GasContent> gasVirtualContents(WarehouseStationBlockEntity station) {        List<GasContent> result = new ArrayList<>();
         GasHandler handler = gasHandler(station);
         if (handler == null) {
