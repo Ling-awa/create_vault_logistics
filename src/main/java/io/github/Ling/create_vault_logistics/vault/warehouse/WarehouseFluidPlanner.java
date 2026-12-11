@@ -103,6 +103,12 @@ public final class WarehouseFluidPlanner {
                 }
             }
             boolean forced = mustMove > 0;
+            if (!forced) {
+                // Weak merge only: whole-tank top-ups already happened in weakMerge().
+                // Redistributing fluid between two partial tanks would not free a slot,
+                // so it is pure churn (and a pointless staging round trip).
+                continue;
+            }
             List<Candidate> candidates = new ArrayList<>();
             for (Station station : stations) {
                 if (!station.targetable || !station.accepts(key)) {
@@ -137,10 +143,9 @@ public final class WarehouseFluidPlanner {
                     remaining -= desired;
                 }
             }
-            if (remaining > 0 && forced) {
-                // Only fluid that has to leave (filter rejection / a filtered acceptor
-                // wants it) counts as unresolved. Fluid already sitting in a legal tank
-                // is not a problem just because weak merge declines to move it.
+            if (remaining > 0) {
+                // Only forced fluid (filter rejection / a filtered acceptor wants it)
+                // reaches this point; it is the part that has nowhere to go.
                 unresolved.put(key, Math.min(remaining, mustMove));
             }
         }

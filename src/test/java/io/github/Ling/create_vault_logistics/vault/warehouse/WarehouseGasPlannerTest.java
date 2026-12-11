@@ -43,6 +43,21 @@ class WarehouseGasPlannerTest {
     }
 
     @Test
+    void partialTanksThatCannotBeMergedAreLeftAlone() {
+        // Two airtight blocks hold the same gas but neither can absorb the other whole;
+        // weak merge must not shuffle gas between two occupied slots.
+        WarehouseGasPlanner.Station station = new WarehouseGasPlanner.Station("A", true,
+            List.of(
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 60),
+                new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 60)));
+
+        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(List.of(station));
+
+        assertTrue(plan.batches().isEmpty());
+        assertTrue(plan.unresolved().isEmpty());
+    }
+
+    @Test
     void weakMergeDoesNotClaimAnEmptyTankForAFullTank() {
         WarehouseGasPlanner.Station station = new WarehouseGasPlanner.Station("A", true,
             List.of(

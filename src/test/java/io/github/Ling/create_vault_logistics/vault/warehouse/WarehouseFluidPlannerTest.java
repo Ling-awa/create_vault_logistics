@@ -256,6 +256,20 @@ class WarehouseFluidPlannerTest {
     }
 
     @Test
+    void partialTanksThatCannotBeMergedAreLeftAlone() {
+        // Two blocks hold the same fluid but neither can absorb the other whole; moving
+        // fluid between them would not free a slot, so weak merge leaves them alone.
+        WarehouseFluidPlanner.Station station = new WarehouseFluidPlanner.Station("A", true, List.of(
+            new WarehouseFluidPlanner.Tank(100_000, fluid(Fluids.WATER, 60_000)),
+            new WarehouseFluidPlanner.Tank(100_000, fluid(Fluids.WATER, 60_000))));
+
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(List.of(station));
+
+        assertTrue(plan.batches().isEmpty());
+        assertTrue(plan.unresolved().isEmpty());
+    }
+
+    @Test
     void weakMergeDoesNotClaimAnEmptyTankForFullTanks() {
         WarehouseFluidPlanner.Station station = new WarehouseFluidPlanner.Station("A", true, List.of(
             new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 20_000)),

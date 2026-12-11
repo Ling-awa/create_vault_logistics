@@ -86,9 +86,14 @@ public final class WarehouseGasPlanner {
                 }
             }
             boolean forced = mustMove > 0;
+            if (!forced) {
+                // Weak merge only: weakMerge() above already handles whole-tank top-ups.
+                // Shuffling gas between two partial tanks would not free a slot.
+                continue;
+            }
             // Best-fit by slot size: choose the largest eligible tanks first, then
-            // progressively smaller ones. This minimises the number of occupied slots
-            // and consolidates gas out of small tanks when a larger tank can hold it.
+            // progressively smaller ones. Forced evictions still pack into as few slots
+            // as possible.
             List<Candidate> candidates = new ArrayList<>();
             for (Station station : stations) {
                 if (!station.air || !station.accepts(key)) {
@@ -124,7 +129,7 @@ public final class WarehouseGasPlanner {
                 assigned.put(tank, key);
                 remaining -= desired;
             }
-            if (remaining > 0 && forced) {
+            if (remaining > 0) {
                 merge(unresolved, key, Math.min(remaining, mustMove));
             }
         }
