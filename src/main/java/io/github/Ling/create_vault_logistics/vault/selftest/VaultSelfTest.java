@@ -345,7 +345,12 @@ public final class VaultSelfTest {
             return false;
         }
 
-        // ---- 24. 收尾：不污染世界
+        // ---- 24. 分拣仓库地址：检查站声明的地址允许重复，存储地址仍唯一
+        if (!checkStagingAddressRegistry(level, pos)) {
+            return false;
+        }
+
+        // ---- 25. 收尾：不污染世界
         level.removeBlock(pos, false);
         itemsNear(level, pos, stack -> true).forEach(ItemEntity::discard);
         return true;
@@ -409,6 +414,72 @@ public final class VaultSelfTest {
 
         clearRegion(level, container.offset(-3, -3, -3), container.offset(3, 3, 3));
         itemsNear(level, container, stack -> true).forEach(ItemEntity::discard);
+        return true;
+    }
+
+    /**
+     * 检查站声明的 staging 地址就是“分拣仓库”标记：该地址下允许任意多个站点；
+     * 普通存储地址仍然只能有一个站点。
+     */
+    private static boolean checkStagingAddressRegistry(ServerLevel level, BlockPos origin) {
+        BlockPos firstPos = origin.offset(60, 10, 60);
+        BlockPos secondPos = origin.offset(62, 10, 60);
+        clearRegion(level, firstPos.offset(-2, -2, -2), secondPos.offset(2, 2, 2));
+        var stationBlock = AllVaults.WAREHOUSE_STATION.get();
+        var state = stationBlock.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR);
+        level.setBlockAndUpdate(firstPos, state);
+        level.setBlockAndUpdate(secondPos, state);
+        if (!(level.getBlockEntity(firstPos)
+            instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity first)
+            || !(level.getBlockEntity(secondPos)
+                instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity second)) {
+            return fail("no warehouse station block entities for the staging address check");
+        }
+
+        UUID network = UUID.randomUUID();
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.registerStagingAddress(
+            level, network, "staging_test");
+        CompoundTag stagingTag = new CompoundTag();
+        stagingTag.putUUID("Freq", network);
+        stagingTag.putString("Address", "staging_test");
+        first.loadWithComponents(stagingTag, level.registryAccess());
+        second.loadWithComponents(stagingTag, level.registryAccess());
+        if (!io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(first)) {
+            return fail("first staging warehouse was rejected");
+        }
+        if (!io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(second)) {
+            return fail("a second warehouse with the staging address was rejected");
+        }
+        if (io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork
+            .stagingStations(level, network, "staging_test").size() != 2) {
+            return fail("staging address did not expose both warehouses");
+        }
+
+        // A normal storage address still rejects duplicates.
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(first);
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(second);
+        CompoundTag storageTag = new CompoundTag();
+        storageTag.putUUID("Freq", network);
+        storageTag.putString("Address", "storage_test");
+        first.loadWithComponents(storageTag, level.registryAccess());
+        second.loadWithComponents(storageTag, level.registryAccess());
+        if (!io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(first)) {
+            return fail("first storage station was rejected");
+        }
+        if (io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(second)) {
+            return fail("duplicate storage address was accepted");
+        }
+
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(first);
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregisterStagingAddress(
+            level, network, "staging_test");
+        clearRegion(level, firstPos.offset(-2, -2, -2), secondPos.offset(2, 2, 2));
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] staging address: duplicates allowed, storage address stays unique");
         return true;
     }
 

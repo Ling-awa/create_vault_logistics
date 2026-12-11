@@ -126,8 +126,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return List.copyOf(clientStations);
         }
         List<String> result = new ArrayList<>();
+        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
         for (WarehouseStationBlockEntity station : InboundNetwork.stations(level, frequency)) {
-            if (!station.address().isBlank()) {
+            if (!station.address().isBlank() && !station.address().equals(stagingAddress)
+                && seen.add(station.address())) {
                 result.add(station.address());
             }
         }
@@ -235,9 +237,25 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
         String previous = stagingAddress;
         stagingAddress = trimmed;
+        if (level instanceof ServerLevel serverLevel && frequency != null) {
+            if (!previous.isBlank()) {
+                InboundNetwork.unregisterStagingAddress(serverLevel, frequency, previous);
+            }
+            if (!stagingAddress.isBlank()) {
+                InboundNetwork.registerStagingAddress(serverLevel, frequency, stagingAddress);
+            }
+        }
         log("CONFIG", "staging '" + previous + "' -> '" + stagingAddress + "'");
         sync();
         return true;
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        if (level instanceof ServerLevel serverLevel && frequency != null && !stagingAddress.isBlank()) {
+            InboundNetwork.registerStagingAddress(serverLevel, frequency, stagingAddress);
+        }
     }
 
     public void sync() {
@@ -255,6 +273,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     @Override
     public void destroy() {
         if (level != null && !level.isClientSide) {
+            if (level instanceof ServerLevel serverLevel && frequency != null
+                && !stagingAddress.isBlank()) {
+                InboundNetwork.unregisterStagingAddress(serverLevel, frequency, stagingAddress);
+            }
             for (CheckpointAddressSettings settings : addressConfigs.values()) {
                 ItemStack filter = settings.filter();
                 if (filter.isEmpty()) {
@@ -316,6 +338,64 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return worldPosition.relative(inputDirection());
     }
 
+    /** 分拣仓库：地址等于检查站 staging 地址的站点。它们不是存储仓库。 */
+    public List<WarehouseStationBlockEntity> stagingWarehouses() {
+        if (level == null || level.isClientSide || frequency == null || stagingAddress.isBlank()) {
+            return List.of();
+        }
+        List<WarehouseStationBlockEntity> result = new ArrayList<>();
+        for (WarehouseStationBlockEntity station
+            : InboundNetwork.stagingStations(level, frequency, stagingAddress)) {
+            if (station != null && !station.isRemoved()) {
+                result.add(station);
+            }
+        }
+        return result;
+    }
+
+    /** 除检查站背后容器之外的分拣仓库来源；每个仓库自带自己的打包机。 */
+    private List<StagingSource> stagingWarehouseSources() {
+        if (level == null || level.isClientSide) {
+            return List.of();
+        }
+        List<StagingSource> sources = new ArrayList<>();
+        Set<BlockPos> seen = new HashSet<>();
+        for (WarehouseStationBlockEntity station : stagingWarehouses()) {
+            BlockPos pos = station.targetPos();
+            if (!seen.add(pos)) {
+                continue;
+            }
+            IItemHandler handler = station.itemHandler();
+            if (handler == null) {
+                continue;
+            }
+            List<PackagerBlockEntity> ports = SendPorts.find(level, pos);
+            ports.removeIf(port -> !SendPorts.isUsable(port));
+            sources.add(new StagingSource(pos, handler, ports));
+        }
+        return sources;
+    }
+
+    /** 所有输入来源：检查站背后的容器 + 每个分拣仓库。 */
+    private List<IItemHandler> inputHandlers() {
+        List<IItemHandler> handlers = new ArrayList<>();
+        Set<BlockPos> seen = new HashSet<>();
+        IItemHandler back = inputHandler();
+        if (back != null && seen.add(stagingAnchor())) {
+            handlers.add(back);
+        }
+        for (StagingSource source : stagingWarehouseSources()) {
+            if (seen.add(source.container())) {
+                handlers.add(source.handler());
+            }
+        }
+        return handlers;
+    }
+
+    private record StagingSource(BlockPos container, IItemHandler handler,
+                                 List<PackagerBlockEntity> ports) {
+    }
+
     private IItemHandler handlerAt(Direction direction) {
         if (level == null) {
             return null;
@@ -345,15 +425,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return snapshot.incoming();
     }
 
-    /** 整理任务执行器用：中转仓里是否还有待分拣的东西。 */
+    /** 整理任务执行器用：中转仓（含分拣仓库）里是否还有待分拣的东西。 */
     public boolean hasStagingWork() {
-        IItemHandler handler = inputHandler();
-        if (handler == null) {
-            return false;
-        }
-        for (int slot = 0; slot < handler.getSlots(); slot++) {
-            if (!handler.getStackInSlot(slot).isEmpty()) {
-                return true;
+        for (IItemHandler handler : inputHandlers()) {
+            for (int slot = 0; slot < handler.getSlots(); slot++) {
+                if (!handler.getStackInSlot(slot).isEmpty()) {
+                    return true;
+                }
             }
         }
         return false;
@@ -639,42 +717,38 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     public boolean hasNormalStagingWork() {
-        IItemHandler handler = inputHandler();
-        if (handler == null) {
-            return false;
-        }
-        for (int slot = 0; slot < handler.getSlots(); slot++) {
-            ItemStack stack = handler.getStackInSlot(slot);
-            if (stack.isEmpty()) {
-                continue;
-            }
-            if (PackageItem.isPackage(stack)) {
-                if (!packageHasRebalanceTarget(stack)) {
+        for (IItemHandler handler : inputHandlers()) {
+            for (int slot = 0; slot < handler.getSlots(); slot++) {
+                ItemStack stack = handler.getStackInSlot(slot);
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                if (PackageItem.isPackage(stack)) {
+                    if (!packageHasRebalanceTarget(stack)) {
+                        return true;
+                    }
+                } else if (!stack.has(AllVaults.REBALANCE_TARGET.get())) {
                     return true;
                 }
-            } else if (!stack.has(AllVaults.REBALANCE_TARGET.get())) {
-                return true;
             }
         }
         return false;
     }
 
     public boolean hasRebalanceStagingWork() {
-        IItemHandler handler = inputHandler();
-        if (handler == null) {
-            return false;
-        }
-        for (int slot = 0; slot < handler.getSlots(); slot++) {
-            ItemStack stack = handler.getStackInSlot(slot);
-            if (stack.isEmpty()) {
-                continue;
-            }
-            if (PackageItem.isPackage(stack)) {
-                if (packageHasRebalanceTarget(stack)) {
+        for (IItemHandler handler : inputHandlers()) {
+            for (int slot = 0; slot < handler.getSlots(); slot++) {
+                ItemStack stack = handler.getStackInSlot(slot);
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                if (PackageItem.isPackage(stack)) {
+                    if (packageHasRebalanceTarget(stack)) {
+                        return true;
+                    }
+                } else if (stack.has(AllVaults.REBALANCE_TARGET.get())) {
                     return true;
                 }
-            } else if (stack.has(AllVaults.REBALANCE_TARGET.get())) {
-                return true;
             }
         }
         return false;
@@ -700,12 +774,29 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return readInput(true);
     }
 
+    /** 所有来源的合并快照：阈值判断、诊断、任务执行器共用。 */
     private InputSnapshot readInput(boolean includeRebalance) {
         List<ItemStack> packages = new ArrayList<>();
         List<ItemStack> loose = new ArrayList<>();
         List<ItemStack> fluidPackages = new ArrayList<>();
         List<ItemStack> incoming = new ArrayList<>();
-        IItemHandler handler = inputHandler();
+        for (IItemHandler handler : inputHandlers()) {
+            InputSnapshot part = readInput(handler, includeRebalance);
+            packages.addAll(part.packages());
+            loose.addAll(part.loose());
+            fluidPackages.addAll(part.fluidPackages());
+            incoming.addAll(part.incoming());
+        }
+        return new InputSnapshot(List.copyOf(packages), List.copyOf(loose),
+            List.copyOf(fluidPackages), List.copyOf(incoming));
+    }
+
+    /** 单个来源的快照；分拣按来源分别规划，不混装。 */
+    private InputSnapshot readInput(IItemHandler handler, boolean includeRebalance) {
+        List<ItemStack> packages = new ArrayList<>();
+        List<ItemStack> loose = new ArrayList<>();
+        List<ItemStack> fluidPackages = new ArrayList<>();
+        List<ItemStack> incoming = new ArrayList<>();
         if (handler == null) {
             return new InputSnapshot(List.copyOf(packages), List.copyOf(loose),
                 List.copyOf(fluidPackages), List.copyOf(incoming));
@@ -1200,11 +1291,33 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
         // One unroutable fluid/gas package must not stop item sorting. Each type is
         // extracted only by its own path, so the others can still make progress.
-        List<ItemStack> incoming = readInput(includeRebalance).incoming();
-        if (!incoming.isEmpty()) {
-            log("ITEM", "staging incoming stacks=" + incoming.size()
-                + " contents=" + describeStacks(incoming));
-            sent += dispatchItemPackages(player, includeRebalance);
+        //
+        // Items are planned per source: a packager may only pack the inventory it is
+        // attached to, so the back container and each staging warehouse dispatch
+        // separately. They share the worker budget and the reservation ledger.
+        Map<String, Integer> workerBudget = new HashMap<>();
+        InputSnapshot backInput = readInput(inputHandler(), includeRebalance);
+        if (!backInput.incoming().isEmpty()) {
+            log("ITEM", "staging incoming stacks=" + backInput.incoming().size()
+                + " contents=" + describeStacks(backInput.incoming()));
+            sent += dispatchItemPackages(player, includeRebalance, inputHandler(),
+                sendPorts(), worldPosition, workerBudget, true);
+        }
+        for (StagingSource source : stagingWarehouseSources()) {
+            // A station may point at the same container as the checkpoint's back face;
+            // never dispatch that inventory twice in one cycle.
+            if (source.container().equals(stagingAnchor())) {
+                continue;
+            }
+            InputSnapshot stationInput = readInput(source.handler(), includeRebalance);
+            if (stationInput.incoming().isEmpty()) {
+                continue;
+            }
+            log("ITEM", "staging warehouse " + source.container() + " incoming stacks="
+                + stationInput.incoming().size() + " contents="
+                + describeStacks(stationInput.incoming()));
+            sent += dispatchItemPackages(player, includeRebalance, source.handler(),
+                source.ports(), source.container(), workerBudget, false);
         }
 
         lastDispatchSent = sent;
@@ -1289,25 +1402,40 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return (int) Math.min(Integer.MAX_VALUE, total);
     }
 
-    private int dispatchItemPackages(Player player, boolean includeRebalance) {
-        ShipmentPlan plan = buildPlan(player, includeRebalance);
+    private int dispatchItemPackages(Player player, boolean includeRebalance,
+                                     IItemHandler source, List<PackagerBlockEntity> ports,
+                                     BlockPos dropPos, Map<String, Integer> workerBudget,
+                                     boolean report) {
+        if (source == null) {
+            return 0;
+        }
+        ShipmentPlan plan = buildPlan(player, includeRebalance, source);
         if (plan == null) {
             fail("item plan unavailable (frequency/stations)");
             return 0;
         }
         if (!plan.unassigned().isEmpty()) {
-            fail("item destination rejected " + plan.unassigned().size() + " stack(s)");
-            message(player, Component.translatable(
-                "create_vault_logistics.checkpoint.no_capacity"), true);
-            return 0;
+            if (report) {
+                // The back staging container is atomic: never leave part of it behind
+                // without the player knowing why.
+                fail("item destination rejected " + plan.unassigned().size() + " stack(s)");
+                message(player, Component.translatable(
+                    "create_vault_logistics.checkpoint.no_capacity"), true);
+                return 0;
+            }
+            // A staging warehouse is a real inventory: sort what fits and leave the rest
+            // where it is instead of refusing to drain the whole warehouse.
+            log("ITEM", "staging warehouse partial: "
+                + plan.unassigned().size() + " stack(s) stay");
         }
         log("ITEM", "plan packages=" + plan.packageCount()
             + " addresses=" + plan.packagesByAddress().keySet());
-        List<PackagerBlockEntity> ports = sendPorts();
         if (ports.isEmpty()) {
             fail("no send ports: no plain packager on the staging container");
-            message(player, Component.translatable(
-                "create_vault_logistics.checkpoint.no_send_ports"), true);
+            if (report) {
+                message(player, Component.translatable(
+                    "create_vault_logistics.checkpoint.no_send_ports"), true);
+            }
             return 0;
         }
         int packages = plan.packageCount();
@@ -1318,8 +1446,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
         if (freeSlots < packages) {
             fail("send ports full: need " + packages + ", free " + freeSlots);
-            message(player, Component.translatable(
-                "create_vault_logistics.checkpoint.no_send_space"), true);
+            if (report) {
+                message(player, Component.translatable(
+                    "create_vault_logistics.checkpoint.no_send_space"), true);
+            }
             return 0;
         }
 
@@ -1348,10 +1478,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         Map<String, List<PackagerBlockEntity>> portsByAddress = new HashMap<>();
         Set<PackagerBlockEntity> usedPorts = new HashSet<>();
         for (String address : plan.packagesByAddress().keySet()) {
+            // The worker budget is shared across all staging warehouses: maxWorkers
+            // counts every packager on every source, not per warehouse.
             int maxWorkers = addressSettings(address).maxWorkers();
+            int allowed = Math.max(0, maxWorkers - workerBudget.getOrDefault(address, 0));
             List<PackagerBlockEntity> chosen = new ArrayList<>();
             for (PackagerBlockEntity port : ports) {
-                if (chosen.size() >= maxWorkers) {
+                if (chosen.size() >= allowed) {
                     break;
                 }
                 if (usedPorts.contains(port)) {
@@ -1364,7 +1497,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 }
             }
             for (PackagerBlockEntity port : ports) {
-                if (chosen.size() >= maxWorkers) {
+                if (chosen.size() >= allowed) {
                     break;
                 }
                 if (usedPorts.contains(port)) {
@@ -1377,15 +1510,19 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
             if (chosen.isEmpty()) {
                 releaseReservations(reservationIds);
-                fail("no send port for address " + address);
-                message(player, Component.translatable(
-                    "create_vault_logistics.checkpoint.no_send_space"), true);
+                fail("no send port for address " + address + " (worker budget "
+                    + workerBudget.getOrDefault(address, 0) + "/" + maxWorkers + ")");
+                if (report) {
+                    message(player, Component.translatable(
+                        "create_vault_logistics.checkpoint.no_send_space"), true);
+                }
                 return 0;
             }
+            workerBudget.merge(address, chosen.size(), Integer::sum);
             portsByAddress.put(address, chosen);
         }
 
-        IItemHandler transit = inputHandler();
+        IItemHandler transit = source;
         if (transit == null) {
             fail("staging item handler missing");
             message(player, Component.translatable(
@@ -1428,27 +1565,34 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
         if (failed) {
             releaseReservations(failedReservations);
-            // Successful packages are already queued and their source contents are
-            // consumed. Remove exactly those contents, then restore only the packages
-            // that failed to enqueue.
-            for (List<ItemStack> contents : sentContents) {
-                removeContents(sourceStacks, contents);
+        }
+        // Successful packages are already queued and their source contents are
+        // consumed. Remove exactly those contents, then put everything else (failed
+        // packages, or unassigned stacks in a staging warehouse) back where it came
+        // from.
+        for (List<ItemStack> contents : sentContents) {
+            removeContents(sourceStacks, contents);
+        }
+        for (ItemStack stack : sourceStacks) {
+            ItemStack leftover = net.neoforged.neoforge.items.ItemHandlerHelper
+                .insertItemStacked(transit, stack, false);
+            if (!leftover.isEmpty()) {
+                net.minecraft.world.Containers.dropItemStack(level,
+                    dropPos.getX() + 0.5, dropPos.getY() + 0.5,
+                    dropPos.getZ() + 0.5, leftover);
             }
-            for (ItemStack stack : sourceStacks) {
-                ItemStack leftover = net.neoforged.neoforge.items.ItemHandlerHelper
-                    .insertItemStacked(transit, stack, false);
-                if (!leftover.isEmpty()) {
-                    net.minecraft.world.Containers.dropItemStack(level,
-                        worldPosition.getX() + 0.5, worldPosition.getY() + 0.5,
-                        worldPosition.getZ() + 0.5, leftover);
-                }
+        }
+        if (failed) {
+            if (report) {
+                message(player, Component.translatable(
+                    "create_vault_logistics.checkpoint.send_failed"), true);
             }
-            message(player, Component.translatable(
-                "create_vault_logistics.checkpoint.send_failed"), true);
             return sent;
         }
-        message(player, Component.translatable(
-            "create_vault_logistics.checkpoint.sent", sent), true);
+        if (report) {
+            message(player, Component.translatable(
+                "create_vault_logistics.checkpoint.sent", sent), true);
+        }
         return sent;
     }
 
@@ -1771,13 +1915,17 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     private ShipmentPlan buildPlan(Player player, boolean includeRebalance) {
+        return buildPlan(player, includeRebalance, inputHandler());
+    }
+
+    private ShipmentPlan buildPlan(Player player, boolean includeRebalance, IItemHandler source) {
         if (frequency == null) {
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_frequency"), true);
             return null;
         }
         List<ItemStack> incoming = InboundOrdering.normalFirst(
-            readInput(includeRebalance).incoming(),
+            readInput(source, includeRebalance).incoming(),
             stack -> stack.has(AllVaults.REBALANCE_TARGET.get()));
         if (incoming.isEmpty()) {
             message(player, Component.translatable(
@@ -1791,10 +1939,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         List<WarehouseStationBlockEntity> stations = InboundNetwork.stations(level, frequency);
         stations.sort(Comparator.comparing(WarehouseStationBlockEntity::address));
         List<WarehouseCandidate> candidates = new ArrayList<>();
+        Set<String> seenAddresses = new HashSet<>();
         int order = 0;
         for (WarehouseStationBlockEntity station : stations) {
             String address = station.address();
-            if (address.isBlank() || station.isRemoved() || address.equals(stagingAddress)) {
+            if (address.isBlank() || station.isRemoved() || address.equals(stagingAddress)
+                || !seenAddresses.add(address)) {
                 continue;
             }
             CheckpointAddressSettings settings = addressConfigs.get(address);
