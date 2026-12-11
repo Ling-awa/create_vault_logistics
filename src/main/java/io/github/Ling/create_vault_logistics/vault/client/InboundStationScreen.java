@@ -59,11 +59,13 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
         graphics.drawString(font, title, leftPos + 96 - font.width(title) / 2, topPos - 1, 0x3D3C48, false);
 
         ItemStack icon = menu.icon();
+        // The stock keeper category editor puts its icon slot at menu coords (16, 24);
+        // drawing one pixel further right/down made the block item look off-centre.
         graphics.renderItem(icon.isEmpty()
                 ? new ItemStack(io.github.Ling.create_vault_logistics.vault.registry.AllVaults
                     .WAREHOUSE_STATION_ITEM.get())
                 : icon,
-            leftPos + 17, topPos + 25);
+            leftPos + 16, topPos + 24);
     }
 
     @Override
