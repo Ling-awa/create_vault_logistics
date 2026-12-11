@@ -1,4 +1,5 @@
 {
+  "format_version": "26.3",
   "credit": "Made with Blockbench",
   "textures": {
     "4": "create_vault_logistics:block/inbound_checkpoint/contraption_controls_frame",
@@ -390,6 +391,226 @@
           "texture": "#1_7"
         }
       }
+    },
+    {
+      "from": [
+        12,
+        11.3,
+        8.4
+      ],
+      "to": [
+        14,
+        13.3,
+        14.4
+      ],
+      "rotation": {
+        "angle": -22.5,
+        "axis": "x",
+        "origin": [
+          12,
+          11.3,
+          8.4
+        ]
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            5,
+            13,
+            7,
+            15
+          ],
+          "texture": "#1_7"
+        },
+        "east": {
+          "uv": [
+            1,
+            13,
+            7,
+            15
+          ],
+          "texture": "#1_7"
+        },
+        "south": {
+          "uv": [
+            1,
+            13,
+            3,
+            15
+          ],
+          "texture": "#1_7"
+        },
+        "west": {
+          "uv": [
+            1,
+            13,
+            7,
+            15
+          ],
+          "texture": "#1_7"
+        },
+        "up": {
+          "uv": [
+            1,
+            13,
+            7,
+            15
+          ],
+          "rotation": 90,
+          "texture": "#1_7"
+        },
+        "down": {
+          "uv": [
+            1,
+            13,
+            7,
+            15
+          ],
+          "rotation": 90,
+          "texture": "#1_7"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        11.3,
+        8.4
+      ],
+      "to": [
+        4,
+        13.3,
+        14.4
+      ],
+      "rotation": {
+        "angle": -22.5,
+        "axis": "x",
+        "origin": [
+          2,
+          11.3,
+          8.4
+        ]
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            5,
+            13,
+            7,
+            15
+          ],
+          "texture": "#1_7"
+        },
+        "east": {
+          "uv": [
+            1,
+            13,
+            7,
+            15
+          ],
+          "texture": "#1_7"
+        },
+        "south": {
+          "uv": [
+            1,
+            13,
+            3,
+            15
+          ],
+          "texture": "#1_7"
+        },
+        "west": {
+          "uv": [
+            1,
+            13,
+            7,
+            15
+          ],
+          "texture": "#1_7"
+        },
+        "up": {
+          "uv": [
+            1,
+            13,
+            7,
+            15
+          ],
+          "rotation": 90,
+          "texture": "#1_7"
+        },
+        "down": {
+          "uv": [
+            1,
+            13,
+            7,
+            15
+          ],
+          "rotation": 90,
+          "texture": "#1_7"
+        }
+      }
+    },
+    {
+      "from": [
+        4.5,
+        2,
+        6
+      ],
+      "to": [
+        11.5,
+        6,
+        8
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            12.5,
+            2,
+            16,
+            3
+          ],
+          "texture": "#1_7"
+        },
+        "east": {
+          "uv": [
+            12.5,
+            2,
+            11.5,
+            0
+          ],
+          "rotation": 90,
+          "texture": "#1_7"
+        },
+        "up": {
+          "uv": [
+            12.5,
+            2,
+            16,
+            3
+          ],
+          "texture": "#1_7"
+        },
+        "west": {
+          "uv": [
+            12.5,
+            0,
+            11.5,
+            2
+          ],
+          "rotation": 90,
+          "texture": "#1_7"
+        },
+        "north": {
+          "uv": [
+            12.5,
+            0,
+            16,
+            2
+          ],
+          "rotation": 180,
+          "texture": "#1_7"
+        }
+      }
     }
   ],
   "display": {
@@ -442,7 +663,7 @@
     "firstperson_lefthand": {
       "rotation": [
         0,
-        225,
+        -135,
         0
       ],
       "scale": [
@@ -466,7 +687,7 @@
     "gui": {
       "rotation": [
         30,
-        225,
+        -135,
         0
       ],
       "translation": [
