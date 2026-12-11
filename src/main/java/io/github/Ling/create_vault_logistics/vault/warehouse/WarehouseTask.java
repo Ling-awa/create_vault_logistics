@@ -9,14 +9,16 @@ import net.minecraft.nbt.CompoundTag;
  * 一条仓库整理任务。
  *
  * <p>统一任务不再区分“同类归并 / 低数量 / 高数量”类型：一次任务完成物品的过滤归位和
- * 坚固板/黄铜分类，并顺带整理流体/气体。任务只保存玩家意图（流体/气体合并模式、两个
- * 物品阈值、在途上限、staging），真正的移动计划由规划器从实时库存重新计算。
+ * 坚固板/黄铜分类，并顺带整理流体/气体。任务只保存玩家意图（两个物品阈值、在途上限、
+ * staging），真正的移动计划由规划器从实时库存重新计算。
+ *
+ * <p>流体/气体固定使用弱合并：只把同种资源并进已经装着它的槽，不为了“合并”主动占用
+ * 空槽；只有过滤器拒绝的内容可以强制占用空槽，否则它没有地方可去。
  *
  * <p>{@code lastSentAt} 和 {@code pauseReason} 是跨重启需要的少量运行状态：前者避免
  * 重启后把仍有包裹在途的任务立刻标成完成，后者让 PAUSED 的诊断原因不会因重启消失。
  */
 public record WarehouseTask(UUID id, UUID network, BlockPos checkpointPos,
-                            WarehouseMergeMode mergeMode,
                             int sturdyThreshold, int brassThreshold, int maxInFlight,
                             String stagingAddress, long createdAt, WarehouseTaskState state,
                             long lastSentAt, String pauseReason) {
@@ -27,7 +29,6 @@ public record WarehouseTask(UUID id, UUID network, BlockPos checkpointPos,
     public static final int MAX_IN_FLIGHT_LIMIT = 64;
 
     public WarehouseTask {
-        mergeMode = mergeMode == null ? WarehouseMergeMode.WEAK : mergeMode;
         sturdyThreshold = Math.max(0, sturdyThreshold);
         brassThreshold = Math.max(0, brassThreshold);
         maxInFlight = Math.max(1, Math.min(MAX_IN_FLIGHT_LIMIT, maxInFlight));
@@ -39,27 +40,26 @@ public record WarehouseTask(UUID id, UUID network, BlockPos checkpointPos,
 
     /** Backwards-compatible constructor for new tasks and older call sites. */
     public WarehouseTask(UUID id, UUID network, BlockPos checkpointPos,
-                         WarehouseMergeMode mergeMode,
                          int sturdyThreshold, int brassThreshold, int maxInFlight,
                          String stagingAddress, long createdAt, WarehouseTaskState state) {
-        this(id, network, checkpointPos, mergeMode, sturdyThreshold, brassThreshold,
+        this(id, network, checkpointPos, sturdyThreshold, brassThreshold,
             maxInFlight, stagingAddress, createdAt, state, 0L, "");
     }
 
     public WarehouseTask withState(WarehouseTaskState next) {
-        return new WarehouseTask(id, network, checkpointPos, mergeMode,
+        return new WarehouseTask(id, network, checkpointPos,
             sturdyThreshold, brassThreshold, maxInFlight, stagingAddress, createdAt, next,
             lastSentAt, pauseReason);
     }
 
     public WarehouseTask withLastSentAt(long tick) {
-        return new WarehouseTask(id, network, checkpointPos, mergeMode,
+        return new WarehouseTask(id, network, checkpointPos,
             sturdyThreshold, brassThreshold, maxInFlight, stagingAddress, createdAt, state,
             tick, pauseReason);
     }
 
     public WarehouseTask withPauseReason(String reason) {
-        return new WarehouseTask(id, network, checkpointPos, mergeMode,
+        return new WarehouseTask(id, network, checkpointPos,
             sturdyThreshold, brassThreshold, maxInFlight, stagingAddress, createdAt, state,
             lastSentAt, reason);
     }
@@ -71,7 +71,6 @@ public record WarehouseTask(UUID id, UUID network, BlockPos checkpointPos,
         tag.putInt("CheckpointX", checkpointPos.getX());
         tag.putInt("CheckpointY", checkpointPos.getY());
         tag.putInt("CheckpointZ", checkpointPos.getZ());
-        tag.putString("MergeMode", mergeMode.id());
         tag.putInt("SturdyThreshold", sturdyThreshold);
         tag.putInt("BrassThreshold", brassThreshold);
         tag.putInt("MaxInFlight", maxInFlight);
@@ -89,22 +88,20 @@ public record WarehouseTask(UUID id, UUID network, BlockPos checkpointPos,
         }
         BlockPos checkpoint = new BlockPos(
             tag.getInt("CheckpointX"), tag.getInt("CheckpointY"), tag.getInt("CheckpointZ"));
-        WarehouseTask task;
-        if (tag.contains("MergeMode")) {
-            task = new WarehouseTask(
+        // Tasks saved before the unified task format only have the old Type/Threshold
+        // fields. MergeMode is no longer read; fluid/gas always use weak merge.
+        WarehouseTask task = tag.contains("SturdyThreshold") || tag.contains("MaxInFlight")
+            ? new WarehouseTask(
                 tag.getUUID("Id"),
                 tag.getUUID("Network"),
                 checkpoint,
-                WarehouseMergeMode.byId(tag.getString("MergeMode")).orElse(WarehouseMergeMode.WEAK),
                 tag.getInt("SturdyThreshold"),
                 tag.getInt("BrassThreshold"),
                 tag.getInt("MaxInFlight"),
                 tag.getString("Staging"),
                 tag.getLong("CreatedAt"),
-                WarehouseTaskState.byName(tag.getString("State")));
-        } else {
-            task = loadLegacy(tag, checkpoint);
-        }
+                WarehouseTaskState.byName(tag.getString("State")))
+            : loadLegacy(tag, checkpoint);
         if (task == null) {
             return null;
         }
@@ -113,14 +110,12 @@ public record WarehouseTask(UUID id, UUID network, BlockPos checkpointPos,
     }
 
     /**
-     * P5 的旧任务没有合并模式/双阈值。按旧类型给出一组能继续工作的默认值：
-     * 同类归并视为强合并；低数量/高数量把旧 threshold 放到对应一侧。
+     * P5 的旧任务没有双阈值。按旧类型给出一组能继续工作的默认值：
+     * 低数量/高数量把旧 threshold 放到对应一侧。
      */
     private static WarehouseTask loadLegacy(CompoundTag tag, BlockPos checkpoint) {
         String legacyType = tag.getString("Type");
         int legacyThreshold = Math.max(0, tag.getInt("Threshold"));
-        WarehouseMergeMode mode = "consolidate".equals(legacyType)
-            ? WarehouseMergeMode.STRONG : WarehouseMergeMode.WEAK;
         int sturdy = DEFAULT_STURDY_THRESHOLD;
         int brass = DEFAULT_BRASS_THRESHOLD;
         if (legacyThreshold > 0) {
@@ -134,7 +129,6 @@ public record WarehouseTask(UUID id, UUID network, BlockPos checkpointPos,
             tag.getUUID("Id"),
             tag.getUUID("Network"),
             checkpoint,
-            mode,
             sturdy,
             brass,
             DEFAULT_MAX_IN_FLIGHT,

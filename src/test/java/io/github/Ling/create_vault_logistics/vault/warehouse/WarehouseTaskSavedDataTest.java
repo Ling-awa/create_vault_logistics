@@ -25,7 +25,6 @@ class WarehouseTaskSavedDataTest {
             UUID.randomUUID(),
             UUID.randomUUID(),
             new BlockPos(10, 64, -20),
-            WarehouseMergeMode.STRONG,
             64,
             1024,
             8,
@@ -41,7 +40,6 @@ class WarehouseTaskSavedDataTest {
         assertNotNull(restored);
         assertEquals(task.network(), restored.network());
         assertEquals(task.checkpointPos(), restored.checkpointPos());
-        assertEquals(task.mergeMode(), restored.mergeMode());
         assertEquals(64, restored.sturdyThreshold());
         assertEquals(1024, restored.brassThreshold());
         assertEquals(8, restored.maxInFlight());
@@ -56,7 +54,7 @@ class WarehouseTaskSavedDataTest {
         WarehouseTaskSavedData data = new WarehouseTaskSavedData();
         WarehouseTask task = new WarehouseTask(
             UUID.randomUUID(), UUID.randomUUID(), new BlockPos(1, 2, 3),
-            WarehouseMergeMode.WEAK, 20, 1280, 8, "staging", 10,
+            20, 1280, 8, "staging", 10,
             WarehouseTaskState.RUNNING)
             .withLastSentAt(4321)
             .withPauseReason("staging stuck");
@@ -76,7 +74,7 @@ class WarehouseTaskSavedDataTest {
         WarehouseTaskSavedData data = new WarehouseTaskSavedData();
         WarehouseTask task = new WarehouseTask(
             UUID.randomUUID(), UUID.randomUUID(), new BlockPos(1, 2, 3),
-            WarehouseMergeMode.WEAK, 20, 1280, 8, "staging", 10,
+            20, 1280, 8, "staging", 10,
             WarehouseTaskState.PAUSED);
         data.put(task);
 
@@ -96,7 +94,7 @@ class WarehouseTaskSavedDataTest {
         BlockPos checkpoint = new BlockPos(1, 2, 3);
         WarehouseTask task = new WarehouseTask(
             UUID.randomUUID(), UUID.randomUUID(), checkpoint,
-            WarehouseMergeMode.WEAK, 64, 1024, 8, "staging", 1,
+            64, 1024, 8, "staging", 1,
             WarehouseTaskState.PLANNED);
         data.put(task);
 
@@ -111,11 +109,11 @@ class WarehouseTaskSavedDataTest {
         BlockPos checkpoint = new BlockPos(7, 8, 9);
         WarehouseTask completed = new WarehouseTask(
             UUID.randomUUID(), UUID.randomUUID(), checkpoint,
-            WarehouseMergeMode.WEAK, 20, 1280, 8, "staging", 1,
+            20, 1280, 8, "staging", 1,
             WarehouseTaskState.COMPLETED);
         WarehouseTask running = new WarehouseTask(
             UUID.randomUUID(), UUID.randomUUID(), checkpoint,
-            WarehouseMergeMode.STRONG, 20, 1280, 8, "staging", 2,
+            20, 1280, 8, "staging", 2,
             WarehouseTaskState.RUNNING);
         data.put(completed);
         data.put(running);
@@ -143,7 +141,6 @@ class WarehouseTaskSavedDataTest {
         WarehouseTask task = WarehouseTask.load(legacy);
 
         assertNotNull(task);
-        assertEquals(WarehouseMergeMode.WEAK, task.mergeMode());
         assertEquals(WarehouseTask.DEFAULT_STURDY_THRESHOLD, task.sturdyThreshold());
         assertEquals(128, task.brassThreshold());
         assertEquals(WarehouseTask.DEFAULT_MAX_IN_FLIGHT, task.maxInFlight());
@@ -156,11 +153,11 @@ class WarehouseTaskSavedDataTest {
         BlockPos checkpoint = new BlockPos(4, 5, 6);
         WarehouseTask older = new WarehouseTask(
             UUID.randomUUID(), UUID.randomUUID(), checkpoint,
-            WarehouseMergeMode.WEAK, 64, 1024, 8, "old", 10,
+            64, 1024, 8, "old", 10,
             WarehouseTaskState.PLANNED);
         WarehouseTask newer = new WarehouseTask(
             UUID.randomUUID(), UUID.randomUUID(), checkpoint,
-            WarehouseMergeMode.STRONG, 64, 128, 4, "new", 20,
+            64, 128, 4, "new", 20,
             WarehouseTaskState.PLANNED);
         data.put(older);
         data.put(newer);

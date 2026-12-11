@@ -2186,24 +2186,21 @@ public final class VaultSelfTest {
         if (!"frogport_test".equals(updateTag.getString("StagingAddress"))) {
             return fail("staging address is missing from the checkpoint update tag");
         }
-        checkpoint.setTaskDefaults("strong", 20, 1280, 8);
+        checkpoint.setTaskDefaults(20, 1280, 8);
         CompoundTag savedCheckpoint = checkpoint.saveWithoutMetadata(level.registryAccess());
         checkpoint.setStagingAddress("");
-        checkpoint.setTaskDefaults("weak", 1, 2, 3);
+        checkpoint.setTaskDefaults(1, 2, 3);
         checkpoint.loadWithComponents(savedCheckpoint, level.registryAccess());
         if (!"frogport_test".equals(checkpoint.stagingAddress())) {
             return fail("staging address did not survive the checkpoint NBT round trip");
         }
-        if (checkpoint.taskMergeMode()
-            != io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode.STRONG
-            || checkpoint.taskSturdyThreshold() != 20
+        if (checkpoint.taskSturdyThreshold() != 20
             || checkpoint.taskBrassThreshold() != 1280
             || checkpoint.taskMaxInFlight() != 8) {
             return fail("task defaults did not survive the checkpoint NBT round trip");
         }
         var taskData = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskSavedData.get(level);
         var task = taskData.create(level, checkpoint,
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode.STRONG,
             io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_STURDY_THRESHOLD,
             io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_BRASS_THRESHOLD,
             io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_MAX_IN_FLIGHT);
@@ -2215,7 +2212,6 @@ public final class VaultSelfTest {
         taskData.updateState(task.id(),
             io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.COMPLETED);
         var replacement = taskData.create(level, checkpoint,
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode.WEAK,
             io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_STURDY_THRESHOLD,
             io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_BRASS_THRESHOLD,
             io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_MAX_IN_FLIGHT);
@@ -2258,7 +2254,6 @@ public final class VaultSelfTest {
 
         var plannerTask = new io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask(
             UUID.randomUUID(), network, checkpointPos,
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode.WEAK,
             io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_STURDY_THRESHOLD,
             io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_BRASS_THRESHOLD,
             8, "frogport_test", 1,

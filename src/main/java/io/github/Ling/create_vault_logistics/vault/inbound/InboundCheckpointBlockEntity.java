@@ -16,7 +16,6 @@ import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
-import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode;
 import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask;
 import io.github.Ling.create_vault_logistics.vault.warehouse.StockKey;
 
@@ -77,7 +76,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private long sortRetryAt;
 
     /** Last task settings, persisted so the task screen does not reset every time. */
-    private WarehouseMergeMode taskMergeMode = WarehouseMergeMode.WEAK;
     private int taskSturdyThreshold = WarehouseTask.DEFAULT_STURDY_THRESHOLD;
     private int taskBrassThreshold = WarehouseTask.DEFAULT_BRASS_THRESHOLD;
     private int taskMaxInFlight = WarehouseTask.DEFAULT_MAX_IN_FLIGHT;
@@ -195,22 +193,18 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     public int sortGroupsLower() { return sortGroupsLower; }
     public int sortGroupsUpper() { return sortGroupsUpper; }
 
-    public WarehouseMergeMode taskMergeMode() { return taskMergeMode; }
     public int taskSturdyThreshold() { return taskSturdyThreshold; }
     public int taskBrassThreshold() { return taskBrassThreshold; }
     public int taskMaxInFlight() { return taskMaxInFlight; }
 
     /** Remember the task-screen values so reopening it shows the last used numbers. */
-    public void setTaskDefaults(String modeId, int sturdyThreshold, int brassThreshold,
-                                int maxInFlight) {
-        taskMergeMode = WarehouseMergeMode.byId(modeId).orElse(WarehouseMergeMode.WEAK);
+    public void setTaskDefaults(int sturdyThreshold, int brassThreshold, int maxInFlight) {
         taskSturdyThreshold = Math.max(0, sturdyThreshold);
         taskBrassThreshold = Math.max(0, brassThreshold);
         taskMaxInFlight = Math.max(1,
             Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT, maxInFlight));
-        log("CONFIG", "task defaults mode=" + taskMergeMode.id()
-            + " sturdy=" + taskSturdyThreshold + " brass=" + taskBrassThreshold
-            + " inFlight=" + taskMaxInFlight);
+        log("CONFIG", "task defaults sturdy=" + taskSturdyThreshold
+            + " brass=" + taskBrassThreshold + " inFlight=" + taskMaxInFlight);
         setChanged();
     }
 
@@ -2292,7 +2286,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         tag.putInt("SortGroupsUpper", sortGroupsUpper);
         tag.putLong("SortArrivalStart", arrivalStart);
         tag.putLong("SortRetryAt", sortRetryAt);
-        tag.putString("TaskMode", taskMergeMode.id());
         tag.putInt("TaskSturdy", taskSturdyThreshold);
         tag.putInt("TaskBrass", taskBrassThreshold);
         tag.putInt("TaskMaxInFlight", taskMaxInFlight);
@@ -2334,8 +2327,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         sortGroupsUpper = tag.getInt("SortGroupsUpper");
         arrivalStart = tag.getLong("SortArrivalStart");
         sortRetryAt = tag.getLong("SortRetryAt");
-        taskMergeMode = WarehouseMergeMode.byId(tag.getString("TaskMode"))
-            .orElse(WarehouseMergeMode.WEAK);
         taskSturdyThreshold = tag.contains("TaskSturdy")
             ? Math.max(0, tag.getInt("TaskSturdy")) : WarehouseTask.DEFAULT_STURDY_THRESHOLD;
         taskBrassThreshold = tag.contains("TaskBrass")

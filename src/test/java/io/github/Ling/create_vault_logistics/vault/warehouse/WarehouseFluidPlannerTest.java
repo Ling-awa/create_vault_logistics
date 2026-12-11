@@ -18,22 +18,26 @@ class WarehouseFluidPlannerTest {
         WarehouseFluidPlanner.Station shared = new WarehouseFluidPlanner.Station(
             "S", false, List.of(
                 new WarehouseFluidPlanner.Tank(40_000, FluidStack.EMPTY)), true, true);
+        // The filter rejects the water, so it must leave; the shared tank may not take it.
         WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station(
             "D", false, List.of(
-                new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))));
+                new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))),
+            false, false, true, fluid -> false);
 
         WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
             List.of(source, shared));
 
-        assertTrue(plan.batches().isEmpty());
-        assertFalse(plan.unresolved().isEmpty());
+        assertEquals(1, plan.batches().size());
+        assertEquals("", plan.batches().get(0).targetAddress());
+        assertTrue(plan.unresolved().isEmpty());
     }
 
     @Test
     void sharedMultiFluidTankCanStillBeAReorderSource() {
         WarehouseFluidPlanner.Station shared = new WarehouseFluidPlanner.Station(
             "S", false, List.of(
-                new WarehouseFluidPlanner.Tank(40_000, fluid(Fluids.WATER, 10_000))), false, true);
+                new WarehouseFluidPlanner.Tank(40_000, fluid(Fluids.WATER, 10_000))),
+            false, true, true, fluid -> false);
         WarehouseFluidPlanner.Station target = new WarehouseFluidPlanner.Station(
             "C", true, List.of(
                 new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)));
@@ -54,7 +58,8 @@ class WarehouseFluidPlannerTest {
                 new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)), true, false);
         WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station(
             "D", false, List.of(
-                new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))));
+                new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 10_000))),
+            false, false, true, fluid -> false);
 
         WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
             List.of(source, target));
@@ -73,7 +78,7 @@ class WarehouseFluidPlannerTest {
                 new WarehouseFluidPlanner.Tank(100_000, fluid(Fluids.WATER, 10_000))));
 
         WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
-            List.of(station), WarehouseMergeMode.WEAK);
+            List.of(station));
 
         assertFalse(plan.batches().isEmpty());
         assertEquals("A", plan.batches().get(0).sourceAddress());
@@ -95,9 +100,10 @@ class WarehouseFluidPlannerTest {
                 new WarehouseFluidPlanner.Tank(100_000, FluidStack.EMPTY)));
 
         WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
-            List.of(source, empty), WarehouseMergeMode.WEAK);
+            List.of(source, empty));
 
         assertTrue(plan.batches().isEmpty());
+        assertTrue(plan.unresolved().isEmpty());
     }
 
     @Test
@@ -110,7 +116,7 @@ class WarehouseFluidPlannerTest {
             List.of(new WarehouseFluidPlanner.Tank(100_000, FluidStack.EMPTY)));
 
         WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
-            List.of(source, same, empty), WarehouseMergeMode.STRONG);
+            List.of(source, same, empty));
 
         assertEquals(1, plan.batches().size());
         assertEquals("H", plan.batches().get(0).targetAddress());
@@ -129,7 +135,7 @@ class WarehouseFluidPlannerTest {
             true, false, true, fluid -> fluid.getFluid() == Fluids.WATER);
 
         WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
-            List.of(source, filtered), WarehouseMergeMode.WEAK);
+            List.of(source, filtered));
 
         assertEquals(1, plan.batches().size());
         assertEquals("H", plan.batches().get(0).sourceAddress());
@@ -153,7 +159,7 @@ class WarehouseFluidPlannerTest {
                 new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)));
 
         WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
-            List.of(source, filtered, unfiltered), WarehouseMergeMode.STRONG);
+            List.of(source, filtered, unfiltered));
 
         assertFalse(plan.batches().isEmpty());
         assertEquals("F", plan.batches().get(0).targetAddress());
@@ -171,7 +177,7 @@ class WarehouseFluidPlannerTest {
                 new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)));
 
         WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
-            List.of(current, target), WarehouseMergeMode.WEAK);
+            List.of(current, target));
 
         assertTrue(plan.unresolved().isEmpty());
         assertEquals(10_000, plan.batches().stream()
@@ -188,7 +194,7 @@ class WarehouseFluidPlannerTest {
             true, false, true, fluid -> false);
 
         WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
-            List.of(current), WarehouseMergeMode.WEAK);
+            List.of(current));
 
         assertEquals(1, plan.batches().size());
         assertEquals("", plan.batches().get(0).targetAddress());
@@ -200,7 +206,8 @@ class WarehouseFluidPlannerTest {
         WarehouseFluidPlanner.Station full = new WarehouseFluidPlanner.Station("F", true, List.of(
             new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER)),
             new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.LAVA)),
-            new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.FLOWING_WATER))));
+            new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.FLOWING_WATER))),
+            true, false, true, fluid -> true);
         WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station("D", false, List.of(
             new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.FLOWING_LAVA))));
 
@@ -216,7 +223,8 @@ class WarehouseFluidPlannerTest {
         WarehouseFluidPlanner.Station target = new WarehouseFluidPlanner.Station("F", true, List.of(
             new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER)),
             new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.LAVA)),
-            new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)));
+            new WarehouseFluidPlanner.Tank(20_000, FluidStack.EMPTY)),
+            true, false, true, fluid -> true);
         WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station("D", false, List.of(
             new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.FLOWING_WATER)),
             new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.FLOWING_LAVA))));
@@ -234,7 +242,8 @@ class WarehouseFluidPlannerTest {
             new WarehouseFluidPlanner.Tank(100_000, FluidStack.EMPTY),
             new WarehouseFluidPlanner.Tank(40_000, FluidStack.EMPTY)));
         WarehouseFluidPlanner.Station source = new WarehouseFluidPlanner.Station("D", false, List.of(
-            new WarehouseFluidPlanner.Tank(200_000, new FluidStack(Fluids.WATER, 120_000))));
+            new WarehouseFluidPlanner.Tank(200_000, new FluidStack(Fluids.WATER, 120_000))),
+            false, false, true, fluid -> false);
 
         WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
             List.of(source, target));
@@ -247,20 +256,17 @@ class WarehouseFluidPlannerTest {
     }
 
     @Test
-    void strongMergeMovesTwoSmallTanksIntoOneLargerTank() {
+    void weakMergeDoesNotClaimAnEmptyTankForFullTanks() {
         WarehouseFluidPlanner.Station station = new WarehouseFluidPlanner.Station("A", true, List.of(
             new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 20_000)),
             new WarehouseFluidPlanner.Tank(20_000, fluid(Fluids.WATER, 20_000)),
             new WarehouseFluidPlanner.Tank(40_000, FluidStack.EMPTY)));
-        List<WarehouseFluidPlanner.Station> stations = List.of(station);
 
-        assertTrue(WarehouseFluidPlanner.planWithStations(
-            stations, WarehouseMergeMode.WEAK).batches().isEmpty());
+        WarehouseFluidPlanner.Plan plan = WarehouseFluidPlanner.planWithStations(
+            List.of(station));
 
-        WarehouseFluidPlanner.Plan strong = WarehouseFluidPlanner.planWithStations(
-            stations, WarehouseMergeMode.STRONG);
-        assertEquals(40_000, strong.batches().stream()
-            .mapToInt(batch -> batch.fluid().getAmount()).sum());
+        assertTrue(plan.batches().isEmpty());
+        assertTrue(plan.unresolved().isEmpty());
     }
 
     private static FluidStack fluid(net.minecraft.world.level.material.Fluid fluid) {

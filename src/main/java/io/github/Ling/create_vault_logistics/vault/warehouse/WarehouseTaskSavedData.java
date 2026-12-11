@@ -114,10 +114,8 @@ public final class WarehouseTaskSavedData extends SavedData {
     }
 
     public WarehouseTask create(ServerLevel level, InboundCheckpointBlockEntity checkpoint,
-                                WarehouseMergeMode mergeMode, int sturdyThreshold,
-                                int brassThreshold, int maxInFlight) {
-        if (mergeMode == null || checkpoint.frequency() == null
-            || checkpoint.stagingAddress().isBlank()) {
+                                int sturdyThreshold, int brassThreshold, int maxInFlight) {
+        if (checkpoint.frequency() == null || checkpoint.stagingAddress().isBlank()) {
             return null;
         }
         // A finished task must not block the next one; creating a new task closes it.
@@ -129,7 +127,6 @@ public final class WarehouseTaskSavedData extends SavedData {
             UUID.randomUUID(),
             checkpoint.frequency(),
             checkpoint.getBlockPos(),
-            mergeMode,
             Math.max(0, sturdyThreshold),
             Math.max(0, brassThreshold),
             Math.max(1, Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT, maxInFlight)),
@@ -138,7 +135,7 @@ public final class WarehouseTaskSavedData extends SavedData {
             WarehouseTaskState.PLANNED);
         tasks.put(task.id(), task);
         setDirty(true);
-        checkpoint.log("TASK", "created id=" + task.id() + " mode=" + mergeMode.id()
+        checkpoint.log("TASK", "created id=" + task.id()
             + " sturdy=" + task.sturdyThreshold() + " brass=" + task.brassThreshold()
             + " inFlight=" + task.maxInFlight() + " staging=" + task.stagingAddress());
         return task;

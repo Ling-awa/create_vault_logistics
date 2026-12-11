@@ -368,8 +368,8 @@ public final class VaultRecordsCommand {
                 break;
             }
             source.sendSuccess(() -> Component.literal(String.format(
-                "%s mode=%s state=%s checkpoint=%s sturdy<%d brass>%d inFlight=%d staging=%s",
-                shortId(task.id()), task.mergeMode().id(), task.state(),
+                "%s state=%s checkpoint=%s sturdy<%d brass>%d inFlight=%d staging=%s",
+                shortId(task.id()), task.state(),
                 task.checkpointPos().toShortString(), task.sturdyThreshold(),
                 task.brassThreshold(), task.maxInFlight(),
                 task.stagingAddress().isBlank() ? "<unset>" : task.stagingAddress())), false);
@@ -411,8 +411,8 @@ public final class VaultRecordsCommand {
         var fluid = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseFluidPlanner
             .plan(level, checkpoint, task);
         source.sendSuccess(() -> Component.literal(String.format(
-            "simulate %s mode=%s itemBatches=%d itemUnresolved=%d fluidBatches=%d fluidUnresolved=%d",
-            shortId(task.id()), task.mergeMode().id(), item.batches().size(),
+            "simulate %s itemBatches=%d itemUnresolved=%d fluidBatches=%d fluidUnresolved=%d",
+            shortId(task.id()), item.batches().size(),
             item.unresolved().size(), fluid.batches().size(), fluid.unresolved().size())), false);
         source.sendSuccess(() -> Component.literal(
             "Simulation only: no packages were sent, no items/fluids were moved."), false);

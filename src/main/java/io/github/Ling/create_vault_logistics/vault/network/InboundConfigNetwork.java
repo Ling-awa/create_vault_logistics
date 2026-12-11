@@ -5,7 +5,6 @@ import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBloc
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointMenu;
 import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointAddressSettings;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
-import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode;
 import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask;
 import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskSavedData;
 
@@ -170,7 +169,7 @@ public final class InboundConfigNetwork {
             if (!(level.getBlockEntity(payload.pos()) instanceof InboundCheckpointBlockEntity checkpoint)) {
                 return;
             }
-            checkpoint.setTaskDefaults(payload.modeId(), payload.sturdyThreshold(),
+            checkpoint.setTaskDefaults(payload.sturdyThreshold(),
                 payload.brassThreshold(), payload.maxInFlight());
         });
     }
@@ -195,22 +194,17 @@ public final class InboundConfigNetwork {
                 checkpoint.sync();
                 return;
             }
-            WarehouseMergeMode mode = WarehouseMergeMode.byId(payload.modeId()).orElse(null);
-            if (mode == null) {
-                return;
-            }
-            checkpoint.setTaskDefaults(payload.modeId(), payload.sturdyThreshold(),
+            checkpoint.setTaskDefaults(payload.sturdyThreshold(),
                 payload.brassThreshold(), payload.maxInFlight());
             var task = WarehouseTaskSavedData.get(level).create(
-                level, checkpoint, mode, payload.sturdyThreshold(),
+                level, checkpoint, payload.sturdyThreshold(),
                 payload.brassThreshold(), payload.maxInFlight());
             if (task == null) {
                 player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                     "create_vault_logistics.task.limit"), true);
             } else {
                 player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
-                    "create_vault_logistics.task.created",
-                    net.minecraft.network.chat.Component.translatable(mode.translationKey())), true);
+                    "create_vault_logistics.task.created"), true);
             }
             checkpoint.sync();
             player.closeContainer();
@@ -261,7 +255,6 @@ public final class InboundConfigNetwork {
         for (WarehouseTask task : WarehouseTaskSavedData.get(level).tasksAt(pos)) {
             CompoundTag entry = new CompoundTag();
             entry.putUUID("Id", task.id());
-            entry.putString("Mode", task.mergeMode().id());
             entry.putInt("Sturdy", task.sturdyThreshold());
             entry.putInt("Brass", task.brassThreshold());
             entry.putInt("Max", task.maxInFlight());
@@ -347,7 +340,7 @@ public final class InboundConfigNetwork {
         }
     }
 
-    public record WarehouseTaskSettingsPayload(BlockPos pos, String modeId, int sturdyThreshold,
+    public record WarehouseTaskSettingsPayload(BlockPos pos, int sturdyThreshold,
                                                int brassThreshold, int maxInFlight)
         implements CustomPacketPayload {
         public static final Type<WarehouseTaskSettingsPayload> TYPE =
@@ -355,7 +348,6 @@ public final class InboundConfigNetwork {
         public static final StreamCodec<RegistryFriendlyByteBuf, WarehouseTaskSettingsPayload> STREAM_CODEC =
             StreamCodec.composite(
                 BlockPos.STREAM_CODEC, WarehouseTaskSettingsPayload::pos,
-                ByteBufCodecs.STRING_UTF8, WarehouseTaskSettingsPayload::modeId,
                 ByteBufCodecs.VAR_INT, WarehouseTaskSettingsPayload::sturdyThreshold,
                 ByteBufCodecs.VAR_INT, WarehouseTaskSettingsPayload::brassThreshold,
                 ByteBufCodecs.VAR_INT, WarehouseTaskSettingsPayload::maxInFlight,
@@ -368,7 +360,7 @@ public final class InboundConfigNetwork {
         }
     }
 
-    public record CreateWarehouseTaskPayload(BlockPos pos, String modeId, int sturdyThreshold,
+    public record CreateWarehouseTaskPayload(BlockPos pos, int sturdyThreshold,
                                              int brassThreshold, int maxInFlight,
                                              String stagingAddress) implements CustomPacketPayload {
         public static final Type<CreateWarehouseTaskPayload> TYPE =
@@ -376,7 +368,6 @@ public final class InboundConfigNetwork {
         public static final StreamCodec<RegistryFriendlyByteBuf, CreateWarehouseTaskPayload> STREAM_CODEC =
             StreamCodec.composite(
                 BlockPos.STREAM_CODEC, CreateWarehouseTaskPayload::pos,
-                ByteBufCodecs.STRING_UTF8, CreateWarehouseTaskPayload::modeId,
                 ByteBufCodecs.VAR_INT, CreateWarehouseTaskPayload::sturdyThreshold,
                 ByteBufCodecs.VAR_INT, CreateWarehouseTaskPayload::brassThreshold,
                 ByteBufCodecs.VAR_INT, CreateWarehouseTaskPayload::maxInFlight,

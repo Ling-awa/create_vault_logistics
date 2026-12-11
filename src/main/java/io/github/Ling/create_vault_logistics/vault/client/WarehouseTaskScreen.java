@@ -9,7 +9,6 @@ import com.simibubi.create.foundation.gui.widget.IconButton;
 
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseTaskMenu;
 import io.github.Ling.create_vault_logistics.vault.network.InboundConfigNetwork;
-import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseMergeMode;
 import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask;
 
 import net.minecraft.client.gui.GuiGraphics;
@@ -27,8 +26,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /**
  * 仓储管理员的统一整理任务界面。
  *
- * <p>物品整理固定按“过滤域 + 坚固板/黄铜阈值”执行；界面上的合并模式只控制铜流体和
- * 气体的归并强度。其余参数是两个物品阈值、最大在途包裹数和 staging 地址，不再有
+ * <p>物品整理固定按“过滤域 + 坚固板/黄铜阈值”执行；流体/气体固定弱合并，界面不再
+ * 提供合并模式。其余参数是两个物品阈值、最大在途包裹数和 staging 地址，不再有
  * “任务类型”下拉。
  */
 public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTaskMenu> {
@@ -36,12 +35,10 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
     private static final int VISIBLE_TASKS = 1;
 
     private final List<WarehouseTaskMenu.TaskView> tasks;
-    private WarehouseMergeMode selectedMode = WarehouseMergeMode.WEAK;
     private EditBox stagingBox;
     private EditBox sturdyBox;
     private EditBox brassBox;
     private EditBox inFlightBox;
-    private Button modeButton;
     private Button createButton;
     private String lastSentStaging;
     private int stagingIdleTicks;
@@ -50,18 +47,12 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
     public WarehouseTaskScreen(WarehouseTaskMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
         tasks = new ArrayList<>(menu.tasks);
-        selectedMode = WarehouseMergeMode.byId(menu.mergeModeId)
-            .orElse(WarehouseMergeMode.WEAK);
-        if (!tasks.isEmpty() && isActive(tasks.get(0).state())) {
-            selectedMode = WarehouseMergeMode.byId(tasks.get(0).modeId())
-                .orElse(selectedMode);
-        }
         lastSentStaging = menu.stagingAddress;
     }
 
     @Override
     protected void init() {
-        setWindowSize(232, 284);
+        setWindowSize(232, 260);
         super.init();
         clearWidgets();
 
@@ -74,34 +65,27 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
             Component.translatable("create_vault_logistics.gui.staging_hint")));
         addRenderableWidget(stagingBox);
 
-        modeButton = Button.builder(modeLabel(), button -> {
-            selectedMode = selectedMode == WarehouseMergeMode.WEAK
-                ? WarehouseMergeMode.STRONG : WarehouseMergeMode.WEAK;
-            button.setMessage(modeLabel());
-        }).bounds(leftPos + 92, topPos + 54, 128, 20).build();
-        addRenderableWidget(modeButton);
-
         WarehouseTaskMenu.TaskView current = tasks.isEmpty() ? null : tasks.get(0);
         boolean useTask = current != null && isActive(current.state());
         int sturdy = useTask ? current.sturdyThreshold() : menu.sturdyThreshold;
         int brass = useTask ? current.brassThreshold() : menu.brassThreshold;
         int inFlight = useTask ? current.maxInFlight() : menu.maxInFlight;
 
-        sturdyBox = numberBox(92, 78, String.valueOf(sturdy),
+        sturdyBox = numberBox(92, 54, String.valueOf(sturdy),
             "create_vault_logistics.task.sturdy_threshold");
         addRenderableWidget(sturdyBox);
 
-        brassBox = numberBox(92, 102, String.valueOf(brass),
+        brassBox = numberBox(92, 78, String.valueOf(brass),
             "create_vault_logistics.task.brass_threshold");
         addRenderableWidget(brassBox);
 
-        inFlightBox = numberBox(92, 126, String.valueOf(inFlight),
+        inFlightBox = numberBox(92, 102, String.valueOf(inFlight),
             "create_vault_logistics.task.max_in_flight");
         addRenderableWidget(inFlightBox);
 
         createButton = Button.builder(Component.translatable("create_vault_logistics.task.create"),
                 button -> createTask())
-            .bounds(leftPos + 92, topPos + 150, 128, 20)
+            .bounds(leftPos + 92, topPos + 126, 128, 20)
             .build();
         createButton.active = !hasActiveTask();
         addRenderableWidget(createButton);
@@ -109,7 +93,7 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         for (int i = 0; i < Math.min(VISIBLE_TASKS, tasks.size()); i++) {
             WarehouseTaskMenu.TaskView task = tasks.get(i);
             Button delete = Button.builder(Component.literal("×"), button -> deleteTask(task))
-                .bounds(leftPos + 199, topPos + 190 + i * 20, 18, 16)
+                .bounds(leftPos + 199, topPos + 166 + i * 20, 18, 16)
                 .build();
             addRenderableWidget(delete);
         }
@@ -128,10 +112,6 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         box.setTextColor(0xEEEEEE);
         box.setTooltip(Tooltip.create(Component.translatable(hintKey)));
         return box;
-    }
-
-    private Component modeLabel() {
-        return Component.translatable(selectedMode.translationKey());
     }
 
     @Override
@@ -172,7 +152,6 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
             CompoundTag entry = list.getCompound(i);
             updated.add(new WarehouseTaskMenu.TaskView(
                 entry.getUUID("Id"),
-                entry.getString("Mode"),
                 entry.getInt("Sturdy"),
                 entry.getInt("Brass"),
                 entry.getInt("Max"),
@@ -229,7 +208,7 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         int inFlight = Math.max(1, Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT,
             parse(inFlightBox, WarehouseTask.DEFAULT_MAX_IN_FLIGHT)));
         PacketDistributor.sendToServer(new InboundConfigNetwork.WarehouseTaskSettingsPayload(
-            menu.checkpointPos, selectedMode.id(), sturdy, brass, inFlight));
+            menu.checkpointPos, sturdy, brass, inFlight));
     }
 
     private void createTask() {
@@ -241,7 +220,7 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         int maxInFlight = Math.max(1, Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT,
             parse(inFlightBox, WarehouseTask.DEFAULT_MAX_IN_FLIGHT)));
         PacketDistributor.sendToServer(new InboundConfigNetwork.CreateWarehouseTaskPayload(
-            menu.checkpointPos, selectedMode.id(), sturdy, brass, maxInFlight,
+            menu.checkpointPos, sturdy, brass, maxInFlight,
             stagingBox.getValue().trim()));
         lastSentStaging = stagingBox.getValue().trim();
         menu.stagingAddress = lastSentStaging;
@@ -284,21 +263,20 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         graphics.drawString(font, Component.translatable("create_vault_logistics.gui.staging_saved", saved),
             leftPos + 92, topPos + 48, 0x6B5B4D, false);
 
-        drawLabel(graphics, "create_vault_logistics.task.mode", 58);
-        drawLabel(graphics, "create_vault_logistics.task.sturdy_threshold", 82);
-        drawLabel(graphics, "create_vault_logistics.task.brass_threshold", 106);
-        drawLabel(graphics, "create_vault_logistics.task.max_in_flight", 130);
+        drawLabel(graphics, "create_vault_logistics.task.sturdy_threshold", 58);
+        drawLabel(graphics, "create_vault_logistics.task.brass_threshold", 82);
+        drawLabel(graphics, "create_vault_logistics.task.max_in_flight", 106);
 
         Component listTitle = Component.translatable("create_vault_logistics.task.list");
-        graphics.drawString(font, listTitle, leftPos + 12, topPos + 176, 0x3D3C48, false);
+        graphics.drawString(font, listTitle, leftPos + 12, topPos + 152, 0x3D3C48, false);
         graphics.drawString(font, Component.literal(tasks.size() + "/"
                 + io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskSavedData
                     .MAX_TASKS_PER_CHECKPOINT),
-            leftPos + 92, topPos + 176, 0x6B5B4D, false);
+            leftPos + 92, topPos + 152, 0x6B5B4D, false);
 
         if (tasks.isEmpty()) {
             graphics.drawString(font, Component.translatable("create_vault_logistics.task.none"),
-                leftPos + 12, topPos + 198, 0x6B5B4D, false);
+                leftPos + 12, topPos + 174, 0x6B5B4D, false);
             return;
         }
         for (int i = 0; i < Math.min(VISIBLE_TASKS, tasks.size()); i++) {
@@ -307,23 +285,19 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         if (tasks.size() > VISIBLE_TASKS) {
             graphics.drawString(font, Component.translatable("create_vault_logistics.task.more",
                     tasks.size() - VISIBLE_TASKS),
-                leftPos + 12, topPos + 232, 0x6B5B4D, false);
+                leftPos + 12, topPos + 208, 0x6B5B4D, false);
         }
     }
 
     private void renderTask(GuiGraphics graphics, WarehouseTaskMenu.TaskView task, int index) {
-        int y = topPos + 190 + index * 36;
+        int y = topPos + 166 + index * 36;
         graphics.fill(leftPos + 10, y, leftPos + 199, y + 30, 0x20FFFFFF);
-        WarehouseMergeMode mode = WarehouseMergeMode.byId(task.modeId())
-            .orElse(WarehouseMergeMode.WEAK);
-        graphics.drawString(font, Component.translatable(mode.translationKey()),
-            leftPos + 12, y + 4, 0x3D3C48, false);
         graphics.drawString(font, Component.literal("坚固<" + task.sturdyThreshold()
                 + "  黄铜>" + task.brassThreshold() + "  在途" + task.maxInFlight()),
-            leftPos + 12, y + 16, 0x6B5B4D, false);
+            leftPos + 12, y + 4, 0x3D3C48, false);
         graphics.drawString(font, Component.translatable(
                 "create_vault_logistics.task.state." + task.state().toLowerCase(java.util.Locale.ROOT)),
-            leftPos + 155, y + 4, 0x2E7D32, false);
+            leftPos + 155, y + 16, 0x2E7D32, false);
     }
 
     private void drawLabel(GuiGraphics graphics, String key, int y) {

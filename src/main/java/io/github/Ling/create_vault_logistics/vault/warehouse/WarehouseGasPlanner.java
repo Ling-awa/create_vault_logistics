@@ -24,21 +24,14 @@ public final class WarehouseGasPlanner {
     }
 
     public static Plan plan(List<Station> stations) {
-        return plan(stations, WarehouseMergeMode.STRONG);
-    }
-
-    public static Plan plan(List<Station> stations, WarehouseMergeMode mergeMode) {
         if (stations.isEmpty()) {
             return Plan.EMPTY;
         }
-        boolean strong = mergeMode == WarehouseMergeMode.STRONG;
         // Gas handlers drain in tank order. Weak merge first empties the first matching
         // tank into another existing tank of the same gas; this is what actually frees a
         // type slot, instead of relying on a later aggregate allocation.
         List<Move> moves = new ArrayList<>();
-        if (!strong) {
-            weakMerge(stations, moves);
-        }
+        weakMerge(stations, moves);
         Map<ItemStack, Long> totals = new LinkedHashMap<>();
         for (Station station : stations) {
             for (Tank tank : station.tanks) {
@@ -71,11 +64,10 @@ public final class WarehouseGasPlanner {
                     break;
                 }
             }
-            // A filter mismatch is a forced eviction: even WEAK merge may use an
-            // empty tank for it, otherwise the rejected gas has no way out. An
-            // unfiltered tank also releases its gas when an explicit filtered
-            // acceptor exists; this is what frees a type slot for the normal
-            // staging route without doing an explicit swap.
+            // A filter mismatch is a forced eviction: it may use an empty tank,
+            // otherwise the rejected gas has no way out. An unfiltered tank also
+            // releases its gas when an explicit filtered acceptor exists; this is what
+            // frees a type slot for the normal staging route without an explicit swap.
             long mustMove = 0;
             for (Station station : stations) {
                 long amount = station.amount(key);
@@ -104,7 +96,7 @@ public final class WarehouseGasPlanner {
                 }
                 for (Tank tank : station.tanks) {
                     if ((tank.matches(key) && tank.free() > 0)
-                        || ((strong || forced) && tank.isEmpty()
+                        || (forced && tank.isEmpty()
                             && !assigned.containsKey(tank))) {
                         candidates.add(new Candidate(station, tank));
                     }

@@ -43,7 +43,7 @@ class WarehouseGasPlannerTest {
     }
 
     @Test
-    void consolidatesGasIntoTheLargestTankFirst() {
+    void weakMergeDoesNotClaimAnEmptyTankForAFullTank() {
         WarehouseGasPlanner.Station station = new WarehouseGasPlanner.Station("A", true,
             List.of(
                 new WarehouseGasPlanner.Tank(20, new ItemStack(Items.STONE), 20),
@@ -51,28 +51,8 @@ class WarehouseGasPlannerTest {
 
         WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(List.of(station));
 
-        assertEquals(1, plan.batches().size());
-        assertEquals(20, plan.batches().get(0).amount());
-        assertEquals("A", plan.batches().get(0).sourceAddress());
-        assertEquals("A", plan.batches().get(0).targetAddress());
+        assertTrue(plan.batches().isEmpty());
         assertTrue(plan.unresolved().isEmpty());
-    }
-
-    @Test
-    void strongMergeMovesTwoSmallTanksIntoOneLargerTank() {
-        WarehouseGasPlanner.Station station = new WarehouseGasPlanner.Station("A", true,
-            List.of(
-                new WarehouseGasPlanner.Tank(20, new ItemStack(Items.STONE), 20),
-                new WarehouseGasPlanner.Tank(20, new ItemStack(Items.STONE), 20),
-                new WarehouseGasPlanner.Tank(40, ItemStack.EMPTY, 0)));
-        List<WarehouseGasPlanner.Station> stations = List.of(station);
-
-        assertTrue(WarehouseGasPlanner.plan(stations, WarehouseMergeMode.WEAK).batches().isEmpty());
-
-        WarehouseGasPlanner.Plan strong = WarehouseGasPlanner.plan(
-            stations, WarehouseMergeMode.STRONG);
-        assertEquals(40, strong.batches().stream().mapToLong(WarehouseGasPlanner.Batch::amount).sum());
-        assertFalse(strong.batches().isEmpty());
     }
 
     @Test
@@ -82,8 +62,7 @@ class WarehouseGasPlannerTest {
                 new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 20),
                 new WarehouseGasPlanner.Tank(100, new ItemStack(Items.STONE), 10)));
 
-        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
-            List.of(station), WarehouseMergeMode.WEAK);
+        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(List.of(station));
 
         assertFalse(plan.batches().isEmpty());
         assertEquals("A", plan.batches().get(0).sourceAddress());
@@ -103,9 +82,10 @@ class WarehouseGasPlannerTest {
             List.of(new WarehouseGasPlanner.Tank(100, ItemStack.EMPTY, 0)));
 
         WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
-            List.of(source, empty), WarehouseMergeMode.WEAK);
+            List.of(source, empty));
 
         assertTrue(plan.batches().isEmpty());
+        assertTrue(plan.unresolved().isEmpty());
     }
 
     @Test
@@ -124,7 +104,7 @@ class WarehouseGasPlannerTest {
                 new WarehouseGasPlanner.Tank(100, ItemStack.EMPTY, 0)));
 
         WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
-            List.of(h, i), WarehouseMergeMode.WEAK);
+            List.of(h, i));
 
         assertTrue(plan.unresolved().isEmpty());
         assertEquals(20, plan.batches().stream()
@@ -141,8 +121,7 @@ class WarehouseGasPlannerTest {
                 new WarehouseGasPlanner.Tank(100, new ItemStack(Items.DIRT), 10)),
             key -> key.is(Items.STONE), true);
 
-        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
-            List.of(h), WarehouseMergeMode.WEAK);
+        WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(List.of(h));
 
         assertEquals(1, plan.batches().size());
         assertEquals("", plan.batches().get(0).targetAddress());
@@ -159,7 +138,7 @@ class WarehouseGasPlannerTest {
             List.of(new WarehouseGasPlanner.Tank(1_000, ItemStack.EMPTY, 0)));
 
         WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
-            List.of(source, same, empty), WarehouseMergeMode.STRONG);
+            List.of(source, same, empty));
 
         assertEquals(1, plan.batches().size());
         assertEquals("H", plan.batches().get(0).targetAddress());
@@ -175,7 +154,7 @@ class WarehouseGasPlannerTest {
             key -> key.is(Items.STONE), true);
 
         WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
-            List.of(source, filtered), WarehouseMergeMode.WEAK);
+            List.of(source, filtered));
 
         assertEquals(1, plan.batches().size());
         assertEquals("H", plan.batches().get(0).sourceAddress());
@@ -195,7 +174,7 @@ class WarehouseGasPlannerTest {
             List.of(new WarehouseGasPlanner.Tank(100, ItemStack.EMPTY, 0)));
 
         WarehouseGasPlanner.Plan plan = WarehouseGasPlanner.plan(
-            List.of(source, filtered, unfiltered), WarehouseMergeMode.STRONG);
+            List.of(source, filtered, unfiltered));
 
         assertEquals(1, plan.batches().size());
         assertEquals("H", plan.batches().get(0).targetAddress());

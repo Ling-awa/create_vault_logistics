@@ -217,7 +217,7 @@ public final class WarehouseTaskExecutor {
         WarehouseGasPlanner.Plan gasPlan = GAS_PLANS.get(task.id());
         if (gasPlan == null) {
             gasPlan = WarehouseGasPlanner.plan(GasCompatLoader.snapshotGasStations(
-                level, checkpoint, task.stagingAddress()), task.mergeMode());
+                level, checkpoint, task.stagingAddress()));
             GAS_PLANS.put(task.id(), gasPlan);
             checkpoint.log("TASK", "planned gasBatches=" + gasPlan.batches().size()
                 + " unresolved=" + gasPlan.unresolved().size());

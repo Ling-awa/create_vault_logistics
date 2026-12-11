@@ -44,20 +44,14 @@ public final class WarehouseFluidPlanner {
         if (!FluidPackageCompat.available()) {
             return Plan.EMPTY;
         }
-        return planWithStations(readStations(level, checkpoint, task.stagingAddress()),
-            task.mergeMode());
+        return planWithStations(readStations(level, checkpoint, task.stagingAddress()));
     }
 
     /** Pure tank-level allocation entry point; also used by unit tests. */
     static Plan planWithStations(List<Station> stations) {
-        return planWithStations(stations, WarehouseMergeMode.STRONG);
-    }
-
-    static Plan planWithStations(List<Station> stations, WarehouseMergeMode mergeMode) {
         if (stations.isEmpty()) {
             return Plan.EMPTY;
         }
-        boolean strong = mergeMode == WarehouseMergeMode.STRONG;
         Map<FluidKey, Long> totals = new LinkedHashMap<>();
         for (Station station : stations) {
             for (Tank tank : station.tanks) {
@@ -70,13 +64,11 @@ public final class WarehouseFluidPlanner {
         // Weak merge first: it only moves a whole first-matching tank into an existing
         // same-fluid partial, so the source tank becomes empty and a slot is released.
         List<Move> moves = new ArrayList<>();
-        if (!strong) {
-            weakMerge(stations, moves);
-        }
+        weakMerge(stations, moves);
 
-        // Weak merge only top-ups existing same-fluid tanks. Strong merge also claims
-        // empty tanks and sorts all eligible slots by capacity so it can free small
-        // slots for future fluid types.
+        // Fluid/gas always use weak merge: only top up tanks that already hold the same
+        // resource; empty tanks are claimed only for a forced eviction (filter mismatch),
+        // because that resource has nowhere else to go.
         Map<Tank, FluidKey> assigned = new HashMap<>();
         Map<FluidKey, Long> unresolved = new LinkedHashMap<>();
         List<FluidKey> fluids = new ArrayList<>(totals.keySet());
@@ -93,11 +85,11 @@ public final class WarehouseFluidPlanner {
                     break;
                 }
             }
-            // Filter mismatches are forced evictions. Even in WEAK mode they may
-            // claim an empty tank; otherwise the resource could never leave a
-            // filtered container when the only alternatives are empty. An unfiltered
-            // tank also releases its fluid when a filtered acceptor exists, so the
-            // normal staging route can free the slot without an explicit swap.
+            // Filter mismatches are forced evictions: they may claim an empty tank;
+            // otherwise the resource could never leave a filtered container when the
+            // only alternatives are empty. An unfiltered tank also releases its fluid
+            // when a filtered acceptor exists, so the normal staging route can free the
+            // slot without an explicit swap.
             long mustMove = 0;
             for (Station station : stations) {
                 if (!station.filtered) {
@@ -118,7 +110,7 @@ public final class WarehouseFluidPlanner {
                 }
                 for (Tank tank : station.tanks) {
                     if ((tank.matches(key) && tank.free() > 0)
-                        || ((strong || forced) && tank.fluid.isEmpty()
+                        || (forced && tank.fluid.isEmpty()
                             && !assigned.containsKey(tank))) {
                         candidates.add(new Candidate(station, tank));
                     }
@@ -145,8 +137,11 @@ public final class WarehouseFluidPlanner {
                     remaining -= desired;
                 }
             }
-            if (remaining > 0) {
-                unresolved.put(key, remaining);
+            if (remaining > 0 && forced) {
+                // Only fluid that has to leave (filter rejection / a filtered acceptor
+                // wants it) counts as unresolved. Fluid already sitting in a legal tank
+                // is not a problem just because weak merge declines to move it.
+                unresolved.put(key, Math.min(remaining, mustMove));
             }
         }
 

@@ -123,7 +123,7 @@ class WarehouseEvacuationPlannerTest {
         int sturdyThreshold, int brassThreshold,
         WarehouseRebalancePlanner.Container... containers) {
         WarehouseTask task = new WarehouseTask(UUID.randomUUID(), UUID.randomUUID(),
-            BlockPos.ZERO, WarehouseMergeMode.WEAK, sturdyThreshold, brassThreshold, 8,
+            BlockPos.ZERO, sturdyThreshold, brassThreshold, 8,
             "staging", 1, WarehouseTaskState.PLANNED);
         return WarehouseRebalancePlanner.planEvacuationWithContainers(
             List.of(containers), task);

@@ -92,7 +92,6 @@ public final class InboundMenus {
             public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
                 buffer.writeBlockPos(checkpoint.getBlockPos());
                 buffer.writeUtf(checkpoint.stagingAddress());
-                buffer.writeUtf(checkpoint.taskMergeMode().id());
                 buffer.writeVarInt(checkpoint.taskSturdyThreshold());
                 buffer.writeVarInt(checkpoint.taskBrassThreshold());
                 buffer.writeVarInt(checkpoint.taskMaxInFlight());
@@ -105,7 +104,6 @@ public final class InboundMenus {
                 buffer.writeVarInt(tasks.size());
                 for (var task : tasks) {
                     buffer.writeUUID(task.id());
-                    buffer.writeUtf(task.mergeMode().id());
                     buffer.writeVarInt(task.sturdyThreshold());
                     buffer.writeVarInt(task.brassThreshold());
                     buffer.writeVarInt(task.maxInFlight());
