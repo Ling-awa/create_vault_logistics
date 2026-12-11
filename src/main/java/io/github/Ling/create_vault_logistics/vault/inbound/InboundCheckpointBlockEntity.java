@@ -1557,7 +1557,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         // Unpack every item-path package/loose stack into plain contents. The plan and
         // the rollback both work in contents, so a package wrapper can never be
         // restored while its payload was already re-packed for a destination.
-        List<ItemStack> sourceStacks = extractStagingContents(transit, includeRebalance);
+        List<StagedStack> sourceStacks = extractStagingContents(transit, includeRebalance);
 
         int sent = 0;
         boolean failed = false;
@@ -1629,11 +1629,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return text.length() == 0 ? "<empty>" : text.toString();
     }
 
-    private static void removeContents(List<ItemStack> source, List<ItemStack> consumed) {
+    private static void removeContents(List<StagedStack> source, List<ItemStack> consumed) {
         for (ItemStack wanted : consumed) {
             int remaining = wanted.getCount();
             for (int i = 0; i < source.size() && remaining > 0; i++) {
-                ItemStack stack = source.get(i);
+                StagedStack staged = source.get(i);
+                ItemStack stack = staged.stack();
                 if (stack.isEmpty()
                     || !ItemStack.isSameItemSameComponents(stack, wanted)) {
                     continue;
@@ -1717,8 +1718,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
      * contents so a sent wrapper can never be restored with its payload duplicated.
      * Gas balloons, fluid packages and (when excluded) rebalance packages stay in staging.
      */
-    private List<ItemStack> extractStagingContents(IItemHandler transit, boolean includeRebalance) {
-        List<ItemStack> contents = new ArrayList<>();
+    private List<StagedStack> extractStagingContents(IItemHandler transit, boolean includeRebalance) {
+        List<StagedStack> contents = new ArrayList<>();
         int slot = 0;
         while (slot < transit.getSlots()) {
             ItemStack stack = transit.getStackInSlot(slot);
@@ -1755,15 +1756,17 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 continue;
             }
             if (PackageItem.isPackage(extracted)) {
+                String address = PackageItem.getAddress(extracted);
+                String hint = address == null ? "" : address;
                 ItemStackHandler inner = PackageItem.getContents(extracted);
                 for (int i = 0; i < inner.getSlots(); i++) {
                     ItemStack item = inner.getStackInSlot(i);
                     if (!item.isEmpty()) {
-                        contents.add(item.copy());
+                        contents.add(new StagedStack(hint, item.copy()));
                     }
                 }
             } else {
-                contents.add(extracted);
+                contents.add(new StagedStack("", extracted));
             }
             // Slots shift after a removal; do not increment yet.
         }
@@ -1771,23 +1774,47 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     /**
-     * Put leftover contents back into staging. They are packed again so a vault whose
-     * slots were mostly occupied by packages does not overflow when the payload is
-     * flattened into individual stacks.
+     * Put leftover contents back into staging. Stacks that came out of a package keep
+     * that package's address, so a partial dispatch never leaves address-less packages
+     * behind. Loose stacks are put back loose and only packed if the vault has no room.
      */
-    private void restoreStagingContents(IItemHandler transit, BlockPos dropPos, List<ItemStack> contents) {
-        List<ItemStack> pending = new ArrayList<>();
-        for (ItemStack stack : contents) {
-            if (!stack.isEmpty()) {
-                pending.add(stack.copy());
+    private void restoreStagingContents(IItemHandler transit, BlockPos dropPos,
+                                        List<StagedStack> source) {
+        Map<String, List<ItemStack>> byAddress = new LinkedHashMap<>();
+        for (StagedStack staged : source) {
+            if (staged.stack().isEmpty()) {
+                continue;
             }
+            byAddress.computeIfAbsent(staged.address(), ignored -> new ArrayList<>())
+                .add(staged.stack().copy());
         }
+        for (Map.Entry<String, List<ItemStack>> entry : byAddress.entrySet()) {
+            String address = entry.getKey();
+            if (address.isBlank()) {
+                List<ItemStack> overflow = new ArrayList<>();
+                for (ItemStack stack : entry.getValue()) {
+                    ItemStack leftover = net.neoforged.neoforge.items.ItemHandlerHelper
+                        .insertItemStacked(transit, stack, false);
+                    if (!leftover.isEmpty()) {
+                        overflow.add(leftover);
+                    }
+                }
+                packAndInsert(transit, dropPos, overflow, "");
+                continue;
+            }
+            packAndInsert(transit, dropPos, entry.getValue(), address);
+        }
+    }
+
+    /** Pack contents into packages (9 stacks each) and insert them into the staging. */
+    private void packAndInsert(IItemHandler transit, BlockPos dropPos,
+                               List<ItemStack> contents, String address) {
         int index = 0;
-        while (index < pending.size()) {
+        while (index < contents.size()) {
             ItemStackHandler handler = new ItemStackHandler(PackageItem.SLOTS);
             int packageSlot = 0;
-            while (index < pending.size() && packageSlot < PackageItem.SLOTS) {
-                ItemStack stack = pending.get(index);
+            while (index < contents.size() && packageSlot < PackageItem.SLOTS) {
+                ItemStack stack = contents.get(index);
                 int move = Math.min(stack.getCount(), stack.getMaxStackSize());
                 handler.setStackInSlot(packageSlot++, stack.copyWithCount(move));
                 stack.shrink(move);
@@ -1799,6 +1826,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 break;
             }
             ItemStack box = PackageItem.containing(handler);
+            if (!address.isBlank()) {
+                PackageItem.addAddress(box, address);
+            }
             ItemStack leftover = net.neoforged.neoforge.items.ItemHandlerHelper
                 .insertItemStacked(transit, box, false);
             if (!leftover.isEmpty()) {
@@ -1807,6 +1837,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     dropPos.getZ() + 0.5, leftover);
             }
         }
+    }
+
+    /** Contents taken out of staging plus the package address they came from. */
+    private record StagedStack(String address, ItemStack stack) {
     }
 
     public List<String> debugLines() {
