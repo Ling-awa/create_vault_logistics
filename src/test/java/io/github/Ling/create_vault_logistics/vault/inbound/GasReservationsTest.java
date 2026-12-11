@@ -81,12 +81,12 @@ class GasReservationsTest {
             new ItemStack(Items.DIRT),
             new ItemStack(Items.APPLE));
 
-        assertTrue(GasReservations.acceptsType(3, installed, reserved,
+        assertTrue(GasReservations.acceptsType(3, 0, installed, reserved,
             new ItemStack(Items.STONE)));
-        assertTrue(GasReservations.acceptsType(3, installed, reserved,
+        assertTrue(GasReservations.acceptsType(3, 0, installed, reserved,
             new ItemStack(Items.APPLE)));
         assertFalse(GasReservations.acceptsType(
-            3, installed, reserved, new ItemStack(Items.STICK)));
+            3, 0, installed, reserved, new ItemStack(Items.STICK)));
     }
 
     @Test
@@ -98,9 +98,24 @@ class GasReservationsTest {
 
         // Duplicate stone reservations are one type; dirt is the second, so a third
         // type does not fit a two-slot vault.
-        assertTrue(GasReservations.acceptsType(2, List.of(), reserved,
+        assertTrue(GasReservations.acceptsType(2, 0, List.of(), reserved,
             new ItemStack(Items.STONE)));
         assertFalse(GasReservations.acceptsType(
-            2, List.of(), reserved, new ItemStack(Items.APPLE)));
+            2, 0, List.of(), reserved, new ItemStack(Items.APPLE)));
+    }
+
+    @Test
+    void duplicateInstalledGasConsumesTwoTankSlots() {
+        // Two blocks hold the same gas, so only one block is free. The old distinct-type
+        // count saw one used type and wrongly allowed a second new gas.
+        List<ItemStack> installed = List.of(new ItemStack(Items.STONE));
+
+        assertTrue(GasReservations.acceptsType(3, 2, installed, List.of(),
+            new ItemStack(Items.DIRT)));
+        assertFalse(GasReservations.acceptsType(3, 2, installed,
+            List.of(new ItemStack(Items.DIRT)), new ItemStack(Items.APPLE)));
+        // Topping up the duplicated gas never needs a new slot.
+        assertTrue(GasReservations.acceptsType(3, 2, installed,
+            List.of(new ItemStack(Items.DIRT)), new ItemStack(Items.STONE)));
     }
 }

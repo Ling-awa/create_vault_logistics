@@ -194,29 +194,47 @@ final class GasReservations {
     }
 
     /**
-     * Pure type-slot rule: a vault with {@code tankCount} blocks holds at most that many
-     * distinct gases. The same gas may always be topped up. Duplicate entries in the
-     * installed/reserved lists are counted once, so two balloons of the same gas never
-     * consume two type slots.
+     * Pure slot rule: a vault with {@code tankCount} blocks has that many type slots, and
+     * {@code occupiedTanks} counts the blocks that already hold any gas. Two blocks
+     * holding the same gas therefore consume two slots (the old distinct-type count
+     * treated them as one and could oversell different gases into the same free block).
+     *
+     * <p>The same gas may always be topped up; a different gas needs a free slot beyond
+     * the new types already claimed by in-flight balloons.
      */
-    static boolean acceptsType(int tankCount, List<ItemStack> installed,
+    static boolean acceptsType(int tankCount, int occupiedTanks, List<ItemStack> installed,
                                List<ItemStack> reserved, ItemStack requested) {
         if (tankCount <= 0) {
             return true;
         }
-        List<ItemStack> types = new ArrayList<>();
+        List<ItemStack> installedTypes = new ArrayList<>();
         for (ItemStack stack : installed) {
-            addType(types, stack);
+            addType(installedTypes, stack);
         }
+        List<ItemStack> reservedTypes = new ArrayList<>();
         for (ItemStack stack : reserved) {
-            addType(types, stack);
+            addType(reservedTypes, stack);
         }
+        if (containsType(installedTypes, requested) || containsType(reservedTypes, requested)) {
+            return true;
+        }
+        int claimedNewTypes = 0;
+        for (ItemStack type : reservedTypes) {
+            if (!containsType(installedTypes, type)) {
+                claimedNewTypes++;
+            }
+        }
+        int occupied = Math.max(occupiedTanks, installedTypes.size());
+        return occupied + claimedNewTypes < tankCount;
+    }
+
+    private static boolean containsType(List<ItemStack> types, ItemStack gas) {
         for (ItemStack type : types) {
-            if (sameGas(type, requested)) {
+            if (sameGas(type, gas)) {
                 return true;
             }
         }
-        return types.size() < tankCount;
+        return false;
     }
 
     private static void addType(List<ItemStack> types, ItemStack gas) {

@@ -585,8 +585,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
     /**
      * A gas vault with N blocks has N type slots. Per-balloon capacity checks alone let
-     * six different gases claim the same three empty tanks before any package arrives;
+     * several different gases claim the same empty tanks before any package arrives;
      * reserve both the type and the in-flight amount until the target actually changes.
+     * Occupied slots are counted physically, so two blocks holding the same gas are two
+     * occupied slots rather than one.
      */
     private boolean gasTargetAccepts(WarehouseStationBlockEntity station, ItemStack balloon) {
         ItemStack gas = GasCompatLoader.gasVirtual(balloon);
@@ -606,6 +608,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (tankCount <= 0) {
             return true;
         }
+        // Count occupied physical slots, not distinct gas types: two blocks holding the
+        // same gas occupy two slots and must not leave a third new gas thinking it has
+        // a free block.
+        int occupiedTanks = GasCompatLoader.gasOccupiedTanksAt(level, station.targetPos());
         List<ItemStack> installed = new ArrayList<>();
         for (var content : GasCompatLoader.gasVirtualContents(station)) {
             installed.add(content.stack());
@@ -615,7 +621,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (gasReservations.consumeChanged()) {
             setChanged();
         }
-        return GasReservations.acceptsType(tankCount, installed, reserved, gas);
+        return GasReservations.acceptsType(tankCount, occupiedTanks, installed, reserved, gas);
     }
 
     private long gasCurrent(WarehouseStationBlockEntity station, ItemStack gas) {
