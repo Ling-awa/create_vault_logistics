@@ -1438,20 +1438,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
             return 0;
         }
-        int packages = plan.packageCount();
-        int freeSlots = 0;
-        for (PackagerBlockEntity port : ports) {
-            freeSlots += Math.max(0, SendPorts.QUEUE_LIMIT - port.queuedExitingPackages.size()
-                - (port.heldBox.isEmpty() ? 0 : 1));
-        }
-        if (freeSlots < packages) {
-            fail("send ports full: need " + packages + ", free " + freeSlots);
-            if (report) {
-                message(player, Component.translatable(
-                    "create_vault_logistics.checkpoint.no_send_space"), true);
-            }
-            return 0;
-        }
+        // Ports are allocated per address below. Do not require every planned
+        // address to get a port: with more addresses than packagers one address
+        // must wait, and aborting the whole dispatch would stall the backlog.
+
 
         // P4: 鍏堜负鎵€鏈夊寘瑁归鐣欏閲忥紝鍐嶅厑璁告娊婧愬寘瑁?鍏ラ槦銆
         long now = level.getGameTime();
@@ -1460,24 +1450,34 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             log("RESERVE", "item expired count=" + expired);
             setChanged();
         }
-        List<Long> reservationIds = new ArrayList<>();
+        Map<String, List<Long>> reservationsByAddress = new HashMap<>();
         for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
+            List<Long> ids = new ArrayList<>();
             for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
                 // Task packages already reserved their target when they left the source
                 // warehouse; only the normal part of a mixed package still needs a
                 // reservation here.
                 List<ItemStack> unreserved = pkg.unreservedContents();
-                reservationIds.add(unreserved.isEmpty() ? -1L
+                ids.add(unreserved.isEmpty() ? -1L
                     : reservations.reserve(entry.getKey(), unreserved, now,
                         ReservationLedger.DEFAULT_TTL_TICKS,
                         stack -> itemCount(entry.getKey(), stack)));
             }
+            reservationsByAddress.put(entry.getKey(), ids);
         }
 
         // 姣忎釜鍦板潃鏈€澶氬垎閰?settings.maxWorkers 涓彂閫佺鍙ｏ紱宸叉湁鍚屽湴鍧€宸ヤ綔鐨勭鍙ｄ紭鍏堛€?        // 鍏抽敭锛氱鍙ｅ湪鏁翠釜璋冨害鎵规鍐呬笉鑳藉悓鏃跺垎閰嶇粰涓や釜鍦板潃锛屽惁鍒欑浜屼釜鍦板潃浼?enqueue 澶辫触銆
         Map<String, List<PackagerBlockEntity>> portsByAddress = new HashMap<>();
         Set<PackagerBlockEntity> usedPorts = new HashSet<>();
-        for (String address : plan.packagesByAddress().keySet()) {
+        List<String> addressOrder = new ArrayList<>(plan.packagesByAddress().keySet());
+        if (addressOrder.size() > 1) {
+            // Rotate so the address that loses the port race changes every cycle;
+            // otherwise the same last address would starve forever.
+            java.util.Collections.rotate(addressOrder,
+                (int) (level.getGameTime() / 100 % addressOrder.size()));
+        }
+        Map<String, List<ShipmentPlan.PackagePlan>> sendPlans = new LinkedHashMap<>();
+        for (String address : addressOrder) {
             // The worker budget is shared across all staging warehouses: maxWorkers
             // counts every packager on every source, not per warehouse.
             int maxWorkers = addressSettings(address).maxWorkers();
@@ -1508,18 +1508,43 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     usedPorts.add(port);
                 }
             }
+            List<Long> ids = reservationsByAddress.getOrDefault(address, List.of());
             if (chosen.isEmpty()) {
-                releaseReservations(reservationIds);
-                fail("no send port for address " + address + " (worker budget "
+                // One address without a free packager must not block the others. Its
+                // packages stay in staging for a later cycle.
+                log("ITEM", "skip address " + address + " (no free send port; worker budget "
                     + workerBudget.getOrDefault(address, 0) + "/" + maxWorkers + ")");
-                if (report) {
-                    message(player, Component.translatable(
-                        "create_vault_logistics.checkpoint.no_send_space"), true);
-                }
-                return 0;
+                releaseReservations(ids);
+                continue;
+            }
+            int capacity = 0;
+            for (PackagerBlockEntity port : chosen) {
+                capacity += Math.max(0, SendPorts.QUEUE_LIMIT
+                    - port.queuedExitingPackages.size()
+                    - (port.heldBox.isEmpty() ? 0 : 1));
+            }
+            List<ShipmentPlan.PackagePlan> planned = plan.packagesByAddress().get(address);
+            int sendable = Math.min(capacity, planned.size());
+            if (sendable <= 0) {
+                releaseReservations(ids);
+                continue;
+            }
+            if (sendable < ids.size()) {
+                releaseReservations(ids.subList(sendable, ids.size()));
             }
             workerBudget.merge(address, chosen.size(), Integer::sum);
             portsByAddress.put(address, chosen);
+            sendPlans.put(address, planned.subList(0, sendable));
+        }
+        if (portsByAddress.isEmpty()) {
+            // Every address was either starved of ports or had no free queue room;
+            // per-address reservations above were already released.
+            fail("no send port for any planned address");
+            if (report) {
+                message(player, Component.translatable(
+                    "create_vault_logistics.checkpoint.no_send_space"), true);
+            }
+            return 0;
         }
 
         IItemHandler transit = source;
@@ -1529,23 +1554,23 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 "create_vault_logistics.checkpoint.no_packages"), true);
             return 0;
         }
-        // Mixed input: both package items and loose stacks in the intermediate vault
-        // are consumed by this dispatch. Keep every extracted stack for rollback.
-        List<ItemStack> sourceStacks = new ArrayList<>();
-        extractTransit(transit, includeRebalance, sourceStacks);
+        // Unpack every item-path package/loose stack into plain contents. The plan and
+        // the rollback both work in contents, so a package wrapper can never be
+        // restored while its payload was already re-packed for a destination.
+        List<ItemStack> sourceStacks = extractStagingContents(transit, includeRebalance);
 
         int sent = 0;
         boolean failed = false;
         List<List<ItemStack>> sentContents = new ArrayList<>();
         List<Long> failedReservations = new ArrayList<>();
-        java.util.Iterator<Long> reservationIterator = reservationIds.iterator();
-        for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
+        for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : sendPlans.entrySet()) {
             List<PackagerBlockEntity> chosen = portsByAddress.get(entry.getKey());
+            List<Long> ids = reservationsByAddress.getOrDefault(entry.getKey(), List.of());
             int index = 0;
             for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
-                long reservationId = reservationIterator.hasNext()
-                    ? reservationIterator.next() : -1L;
-                PackagerBlockEntity port = chosen.get(index++ % chosen.size());
+                long reservationId = index < ids.size() ? ids.get(index) : -1L;
+                PackagerBlockEntity port = chosen.get(index % chosen.size());
+                index++;
                 if (port == null || !SendPorts.enqueue(port, entry.getKey(), pkg.contents())) {
                     // A package that cannot be queued stays in staging; keep trying the
                     // remaining packages instead of aborting the whole dispatch.
@@ -1573,15 +1598,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         for (List<ItemStack> contents : sentContents) {
             removeContents(sourceStacks, contents);
         }
-        for (ItemStack stack : sourceStacks) {
-            ItemStack leftover = net.neoforged.neoforge.items.ItemHandlerHelper
-                .insertItemStacked(transit, stack, false);
-            if (!leftover.isEmpty()) {
-                net.minecraft.world.Containers.dropItemStack(level,
-                    dropPos.getX() + 0.5, dropPos.getY() + 0.5,
-                    dropPos.getZ() + 0.5, leftover);
-            }
-        }
+        restoreStagingContents(transit, dropPos, sourceStacks);
         if (failed) {
             if (report) {
                 message(player, Component.translatable(
@@ -1695,11 +1712,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     /**
-     * Extract only the packages this dispatch is allowed to consume. Normal inbound can be
-     * processed while rebalance packages stay in staging for a later pass.
+     * Extract the packages/loose stacks this dispatch may consume and return their plain
+     * contents. Package wrappers are discarded here; the plan and the rollback work in
+     * contents so a sent wrapper can never be restored with its payload duplicated.
+     * Gas balloons, fluid packages and (when excluded) rebalance packages stay in staging.
      */
-    private void extractTransit(IItemHandler transit, boolean includeRebalance,
-                                List<ItemStack> extractedOut) {
+    private List<ItemStack> extractStagingContents(IItemHandler transit, boolean includeRebalance) {
+        List<ItemStack> contents = new ArrayList<>();
         int slot = 0;
         while (slot < transit.getSlots()) {
             ItemStack stack = transit.getStackInSlot(slot);
@@ -1709,7 +1728,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
             if (GasCompatLoader.isGasBalloon(stack)) {
                 // Gas balloons are forwarded by dispatchGasPackages, never unpacked by
-                // the item path or discarded by extractTransit.
+                // the item path or discarded by this extraction.
                 slot++;
                 continue;
             }
@@ -1733,9 +1752,59 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             ItemStack extracted = transit.extractItem(slot, stack.getCount(), false);
             if (extracted.isEmpty()) {
                 slot++;
+                continue;
+            }
+            if (PackageItem.isPackage(extracted)) {
+                ItemStackHandler inner = PackageItem.getContents(extracted);
+                for (int i = 0; i < inner.getSlots(); i++) {
+                    ItemStack item = inner.getStackInSlot(i);
+                    if (!item.isEmpty()) {
+                        contents.add(item.copy());
+                    }
+                }
             } else {
-                extractedOut.add(extracted);
-                // Slots shift after a removal; do not increment yet.
+                contents.add(extracted);
+            }
+            // Slots shift after a removal; do not increment yet.
+        }
+        return contents;
+    }
+
+    /**
+     * Put leftover contents back into staging. They are packed again so a vault whose
+     * slots were mostly occupied by packages does not overflow when the payload is
+     * flattened into individual stacks.
+     */
+    private void restoreStagingContents(IItemHandler transit, BlockPos dropPos, List<ItemStack> contents) {
+        List<ItemStack> pending = new ArrayList<>();
+        for (ItemStack stack : contents) {
+            if (!stack.isEmpty()) {
+                pending.add(stack.copy());
+            }
+        }
+        int index = 0;
+        while (index < pending.size()) {
+            ItemStackHandler handler = new ItemStackHandler(PackageItem.SLOTS);
+            int packageSlot = 0;
+            while (index < pending.size() && packageSlot < PackageItem.SLOTS) {
+                ItemStack stack = pending.get(index);
+                int move = Math.min(stack.getCount(), stack.getMaxStackSize());
+                handler.setStackInSlot(packageSlot++, stack.copyWithCount(move));
+                stack.shrink(move);
+                if (stack.isEmpty()) {
+                    index++;
+                }
+            }
+            if (packageSlot == 0) {
+                break;
+            }
+            ItemStack box = PackageItem.containing(handler);
+            ItemStack leftover = net.neoforged.neoforge.items.ItemHandlerHelper
+                .insertItemStacked(transit, box, false);
+            if (!leftover.isEmpty()) {
+                net.minecraft.world.Containers.dropItemStack(level,
+                    dropPos.getX() + 0.5, dropPos.getY() + 0.5,
+                    dropPos.getZ() + 0.5, leftover);
             }
         }
     }
