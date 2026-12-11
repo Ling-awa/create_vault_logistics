@@ -207,7 +207,6 @@ public final class InboundConfigNetwork {
                     "create_vault_logistics.task.created"), true);
             }
             checkpoint.sync();
-            player.closeContainer();
         });
     }
 
@@ -228,7 +227,6 @@ public final class InboundConfigNetwork {
                 player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                     "create_vault_logistics.task.deleted"), true);
             }
-            player.closeContainer();
         });
     }
 
