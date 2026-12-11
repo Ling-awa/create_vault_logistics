@@ -1,370 +1,73 @@
 {
-  "format_version": "26.3",
-  "credit": "Flattened from Create stock link for easy Blockbench editing",
-  "ambientocclusion": false,
-  "render_type": "minecraft:cutout_mipped",
-  "textures": {
-    "0": "create_vault_logistics:block/warehouse_station/link_base_unpowered",
-    "1": "create_vault_logistics:block/warehouse_station/link_details",
-    "particle": "create_vault_logistics:block/warehouse_station/brass_casing"
-  },
-  "elements": [
-    {
-      "from": [
-        1.95,
-        1.95,
-        -1.05
-      ],
-      "to": [
-        14.05,
-        14.05,
-        1.05
-      ],
-      "rotation": {
-        "angle": 0,
-        "axis": "y",
-        "origin": [
-          8,
-          8,
-          8
-        ]
-      },
-      "faces": {
-        "north": {
-          "uv": [
-            1,
-            9,
-            7,
-            15
-          ],
-          "rotation": 180,
-          "texture": "#1"
-        },
-        "east": {
-          "uv": [
-            9,
-            13,
-            15,
-            14
-          ],
-          "rotation": 270,
-          "texture": "#0"
-        },
-        "west": {
-          "uv": [
-            9,
-            13,
-            15,
-            14
-          ],
-          "rotation": 90,
-          "texture": "#0"
-        },
-        "up": {
-          "uv": [
-            9,
-            13,
-            15,
-            14
-          ],
-          "rotation": 180,
-          "texture": "#0"
-        },
-        "down": {
-          "uv": [
-            9,
-            13,
-            15,
-            14
-          ],
-          "texture": "#0"
-        }
-      }
-    },
-    {
-      "from": [
-        1,
-        1,
-        1
-      ],
-      "to": [
-        15,
-        15,
-        4
-      ],
-      "rotation": {
-        "angle": 0,
-        "axis": "y",
-        "origin": [
-          8,
-          8,
-          8
-        ]
-      },
-      "faces": {
-        "north": {
-          "uv": [
-            0.5,
-            8.5,
-            7.5,
-            15.5
-          ],
-          "rotation": 180,
-          "texture": "#1"
-        },
-        "east": {
-          "uv": [
-            8.5,
-            8.5,
-            15.5,
-            10
-          ],
-          "rotation": 270,
-          "texture": "#0"
-        },
-        "south": {
-          "uv": [
-            0.5,
-            8.5,
-            7.5,
-            15.5
-          ],
-          "rotation": 90,
-          "texture": "#0"
-        },
-        "west": {
-          "uv": [
-            8.5,
-            8.5,
-            15.5,
-            10
-          ],
-          "rotation": 90,
-          "texture": "#0"
-        },
-        "up": {
-          "uv": [
-            15.5,
-            11,
-            8.5,
-            12.5
-          ],
-          "rotation": 180,
-          "texture": "#0"
-        },
-        "down": {
-          "uv": [
-            8.5,
-            11,
-            15.5,
-            12.5
-          ],
-          "texture": "#0"
-        }
-      }
-    },
-    {
-      "from": [
-        3,
-        3,
-        4
-      ],
-      "to": [
-        7,
-        7,
-        6
-      ],
-      "rotation": {
-        "angle": 0,
-        "axis": "y",
-        "origin": [
-          8,
-          8,
-          8
-        ]
-      },
-      "faces": {
-        "east": {
-          "uv": [
-            6,
-            7,
-            8,
-            8
-          ],
-          "rotation": 270,
-          "texture": "#1"
-        },
-        "south": {
-          "uv": [
-            6,
-            5,
-            8,
-            7
-          ],
-          "texture": "#1"
-        },
-        "west": {
-          "uv": [
-            6,
-            7,
-            8,
-            8
-          ],
-          "rotation": 90,
-          "texture": "#1"
-        },
-        "up": {
-          "uv": [
-            6,
-            7,
-            8,
-            8
-          ],
-          "rotation": 180,
-          "texture": "#1"
-        },
-        "down": {
-          "uv": [
-            6,
-            7,
-            8,
-            8
-          ],
-          "texture": "#1"
-        }
-      }
-    },
-    {
-      "from": [
-        9,
-        3,
-        4
-      ],
-      "to": [
-        13,
-        7,
-        6
-      ],
-      "rotation": {
-        "angle": 0,
-        "axis": "y",
-        "origin": [
-          8,
-          8,
-          8
-        ]
-      },
-      "faces": {
-        "east": {
-          "uv": [
-            6,
-            7,
-            8,
-            8
-          ],
-          "rotation": 270,
-          "texture": "#1"
-        },
-        "south": {
-          "uv": [
-            6,
-            5,
-            8,
-            7
-          ],
-          "texture": "#1"
-        },
-        "west": {
-          "uv": [
-            6,
-            7,
-            8,
-            8
-          ],
-          "rotation": 90,
-          "texture": "#1"
-        },
-        "up": {
-          "uv": [
-            6,
-            7,
-            8,
-            8
-          ],
-          "rotation": 180,
-          "texture": "#1"
-        },
-        "down": {
-          "uv": [
-            6,
-            7,
-            8,
-            8
-          ],
-          "texture": "#1"
-        }
-      }
-    },
-    {
-      "from": [
-        3.5,
-        9,
-        4
-      ],
-      "to": [
-        12.5,
-        13,
-        7
-      ],
-      "faces": {
-        "west": {
-          "uv": [
-            8,
-            0,
-            10,
-            1.5
-          ],
-          "texture": "#1"
-        },
-        "up": {
-          "uv": [
-            10,
-            1.5,
-            11.5,
-            6
-          ],
-          "rotation": 90,
-          "texture": "#1"
-        },
-        "east": {
-          "uv": [
-            8,
-            0,
-            10,
-            1.5
-          ],
-          "texture": "#1"
-        },
-        "down": {
-          "uv": [
-            10,
-            1.5,
-            11.5,
-            6
-          ],
-          "rotation": 90,
-          "texture": "#1"
-        },
-        "south": {
-          "uv": [
-            8,
-            1.5,
-            10,
-            6
-          ],
-          "texture": "#1"
-        }
-      }
-    }
-  ]
+	"format_version": "26.3",
+	"credit": "Flattened from Create stock link for easy Blockbench editing",
+	"ambientocclusion": false,
+	"render_type": "minecraft:cutout_mipped",
+	"textures": {
+		"0": "create_vault_logistics:block/warehouse_station/link_base_unpowered",
+		"1": "create_vault_logistics:block/warehouse_station/link_details",
+		"particle": "create_vault_logistics:block/warehouse_station/brass_casing"
+	},
+	"elements": [
+		{
+			"from": [1.95, 1.95, -1.05],
+			"to": [14.05, 14.05, 1.05],
+			"rotation": {"angle": 0, "axis": "y", "origin": [8, 8, 8]},
+			"faces": {
+				"north": {"uv": [1, 9, 7, 15], "rotation": 180, "texture": "#1"},
+				"east": {"uv": [9, 13, 15, 14], "rotation": 270, "texture": "#0"},
+				"west": {"uv": [9, 13, 15, 14], "rotation": 90, "texture": "#0"},
+				"up": {"uv": [9, 13, 15, 14], "rotation": 180, "texture": "#0"},
+				"down": {"uv": [9, 13, 15, 14], "texture": "#0"}
+			}
+		},
+		{
+			"from": [1, 1, 1],
+			"to": [15, 15, 4],
+			"rotation": {"angle": 0, "axis": "y", "origin": [8, 8, 8]},
+			"faces": {
+				"north": {"uv": [0.5, 8.5, 7.5, 15.5], "rotation": 180, "texture": "#1"},
+				"east": {"uv": [8.5, 8.5, 15.5, 10], "rotation": 270, "texture": "#0"},
+				"south": {"uv": [0.5, 8.5, 7.5, 15.5], "rotation": 90, "texture": "#0"},
+				"west": {"uv": [8.5, 8.5, 15.5, 10], "rotation": 90, "texture": "#0"},
+				"up": {"uv": [15.5, 11, 8.5, 12.5], "rotation": 180, "texture": "#0"},
+				"down": {"uv": [8.5, 11, 15.5, 12.5], "texture": "#0"}
+			}
+		},
+		{
+			"from": [3, 3, 4],
+			"to": [7, 7, 6],
+			"rotation": {"angle": 0, "axis": "y", "origin": [8, 8, 8]},
+			"faces": {
+				"east": {"uv": [6, 7, 8, 8], "rotation": 270, "texture": "#1"},
+				"south": {"uv": [6, 5, 8, 7], "texture": "#1"},
+				"west": {"uv": [6, 7, 8, 8], "rotation": 90, "texture": "#1"},
+				"up": {"uv": [6, 7, 8, 8], "rotation": 180, "texture": "#1"},
+				"down": {"uv": [6, 7, 8, 8], "texture": "#1"}
+			}
+		},
+		{
+			"from": [9, 3, 4],
+			"to": [13, 7, 6],
+			"rotation": {"angle": 0, "axis": "y", "origin": [8, 8, 8]},
+			"faces": {
+				"east": {"uv": [6, 7, 8, 8], "rotation": 270, "texture": "#1"},
+				"south": {"uv": [6, 5, 8, 7], "texture": "#1"},
+				"west": {"uv": [6, 7, 8, 8], "rotation": 90, "texture": "#1"},
+				"up": {"uv": [6, 7, 8, 8], "rotation": 180, "texture": "#1"},
+				"down": {"uv": [6, 7, 8, 8], "texture": "#1"}
+			}
+		},
+		{
+			"from": [3.5, 9, 4],
+			"to": [12.5, 13, 7],
+			"faces": {
+				"east": {"uv": [8, 0, 10, 1.5], "rotation": 270, "texture": "#1"},
+				"south": {"uv": [8, 1.5, 10, 6], "rotation": 90, "texture": "#1"},
+				"west": {"uv": [8, 0, 10, 1.5], "rotation": 90, "texture": "#1"},
+				"up": {"uv": [10, 1.5, 11.5, 6], "rotation": 90, "texture": "#1"},
+				"down": {"uv": [10, 1.5, 11.5, 6], "rotation": 270, "texture": "#1"}
+			}
+		}
+	]
 }
