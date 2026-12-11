@@ -477,9 +477,54 @@ public final class VaultSelfTest {
         io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(first);
         io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregisterStagingAddress(
             level, network, "staging_test");
+
+        // Two stations on the same container: only the first may register.
+        BlockPos containerPos = origin.offset(66, 10, 66);
+        level.setBlockAndUpdate(containerPos, Blocks.CHEST.defaultBlockState());
+        BlockPos topPos = containerPos.above();
+        BlockPos bottomPos = containerPos.below();
+        level.setBlockAndUpdate(topPos, stationBlock.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH));
+        level.setBlockAndUpdate(bottomPos, stationBlock.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.CEILING)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH));
+        if (!(level.getBlockEntity(topPos)
+            instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity top)
+            || !(level.getBlockEntity(bottomPos)
+                instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity bottom)) {
+            return fail("no warehouse station block entities for the container-occupancy check");
+        }
+        if (!io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity
+            .hasStationOn(level, containerPos)) {
+            return fail("attached stations were not detected on the shared container");
+        }
+        CompoundTag topTag = new CompoundTag();
+        topTag.putUUID("Freq", network);
+        topTag.putString("Address", "container_a");
+        top.loadWithComponents(topTag, level.registryAccess());
+        CompoundTag bottomTag = new CompoundTag();
+        bottomTag.putUUID("Freq", network);
+        bottomTag.putString("Address", "container_b");
+        bottom.loadWithComponents(bottomTag, level.registryAccess());
+        if (!io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(top)) {
+            return fail("first station on the container was rejected");
+        }
+        if (io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(bottom)) {
+            return fail("a second station on the same container was accepted");
+        }
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(top);
+
         clearRegion(level, firstPos.offset(-2, -2, -2), secondPos.offset(2, 2, 2));
+        clearRegion(level, containerPos.offset(-2, -2, -2), containerPos.offset(2, 2, 2));
         CreateVaultLogistics.LOGGER.info(
             "[selftest] staging address: duplicates allowed, storage address stays unique");
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] one warehouse station per container");
         return true;
     }
 

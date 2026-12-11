@@ -106,6 +106,36 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         return worldPosition.relative(WarehouseStationBlock.connectedDirection(getBlockState()).getOpposite());
     }
 
+    /** Canonical key of the container this station is attached to (multiblock parts collapse). */
+    public BlockPos containerKey() {
+        if (level == null) {
+            return null;
+        }
+        BlockEntity target = target();
+        return target == null ? null : WarehouseBindingScanner.containerKey(target);
+    }
+
+    /** True when any warehouse station is already attached to this container. */
+    public static boolean hasStationOn(Level level, BlockPos containerPos) {
+        if (level == null || level.isClientSide) {
+            return false;
+        }
+        BlockEntity container = level.getBlockEntity(containerPos);
+        if (container == null) {
+            return false;
+        }
+        BlockPos key = WarehouseBindingScanner.containerKey(container);
+        for (BlockPos part : SendPorts.containerBlocks(level, containerPos)) {
+            for (Direction side : Direction.values()) {
+                if (level.getBlockEntity(part.relative(side)) instanceof WarehouseStationBlockEntity station
+                    && key.equals(station.containerKey())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public BlockEntity target() {
         return level == null ? null : level.getBlockEntity(targetPos());
     }

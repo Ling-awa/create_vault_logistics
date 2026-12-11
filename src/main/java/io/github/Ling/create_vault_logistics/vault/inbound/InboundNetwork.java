@@ -48,6 +48,18 @@ public final class InboundNetwork {
         if (!atAddress.isEmpty() && atAddress.contains(station)) {
             return true;
         }
+        // One station per container: two stations on the same vault would double-count
+        // its contents and free capacity in every planner.
+        net.minecraft.core.BlockPos container = station.containerKey();
+        if (container != null) {
+            for (List<WarehouseStationBlockEntity> registered : stations.values()) {
+                for (WarehouseStationBlockEntity other : registered) {
+                    if (other != station && container.equals(other.containerKey())) {
+                        return false;
+                    }
+                }
+            }
+        }
         // Storage addresses must stay unique. The checkpoint's staging address is a
         // marker for sorting warehouses, so any number of stations may share it.
         if (!atAddress.isEmpty() && !isStagingAddress(level, frequency, address)) {

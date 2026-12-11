@@ -63,6 +63,7 @@
   "create_vault_logistics.gui.staging_unset": "<未设置>",
   "create_vault_logistics.gui.tasks_title": "仓库整理",
   "create_vault_logistics.station.address_duplicate": "地址 %s 已被其他站点使用",
+  "create_vault_logistics.station.container_occupied": "这个容器已经有一个仓库站点了",
   "create_vault_logistics.station.address_set": "站点地址已设为 %s",
   "create_vault_logistics.station.current_address": "站点地址：%s",
   "create_vault_logistics.station.no_address": "尚未设置地址；手持剪贴板右键设置",

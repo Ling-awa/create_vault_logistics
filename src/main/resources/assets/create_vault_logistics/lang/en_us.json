@@ -63,6 +63,7 @@
   "create_vault_logistics.gui.staging_unset": "<unset>",
   "create_vault_logistics.gui.tasks_title": "Warehouse Tasks",
   "create_vault_logistics.station.address_duplicate": "Address %s is already used by another station",
+  "create_vault_logistics.station.container_occupied": "This container already has a warehouse station",
   "create_vault_logistics.station.address_set": "Station address set to %s",
   "create_vault_logistics.station.current_address": "Station address: %s",
   "create_vault_logistics.station.no_address": "No address; hold a clipboard and right-click to set one",

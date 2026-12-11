@@ -74,6 +74,11 @@ public class WarehouseStationBlock extends FaceAttachedHorizontalDirectionalBloc
         if (placed == null) {
             return null;
         }
+        // One station per container: a second station would double-count the same
+        // inventory in the planner/ledger.
+        if (WarehouseStationBlockEntity.hasStationOn(context.getLevel(), context.getClickedPos())) {
+            return null;
+        }
         // Match Stock Link: ceiling placement faces the player, not away.
         if (placed.getValue(FACE) == AttachFace.CEILING) {
             placed = placed.setValue(FACING, placed.getValue(FACING).getOpposite());

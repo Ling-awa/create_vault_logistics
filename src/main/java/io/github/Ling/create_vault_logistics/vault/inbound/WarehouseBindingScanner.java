@@ -116,7 +116,7 @@ public final class WarehouseBindingScanner {
         }
     }
 
-    private static BlockPos containerKey(BlockEntity target) {
+    public static BlockPos containerKey(BlockEntity target) {
         if (target instanceof VaultBlockEntity vault) {
             VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
                 ? resolved : vault;

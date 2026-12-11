@@ -39,6 +39,14 @@ public class WarehouseStationBlockItem extends LogisticallyLinkedBlockItem {
             }
             return InteractionResult.FAIL;
         }
+        if (WarehouseStationBlockEntity.hasStationOn(context.getLevel(), context.getClickedPos())) {
+            Player player = context.getPlayer();
+            if (player != null) {
+                player.displayClientMessage(Component.translatable(
+                    "create_vault_logistics.station.container_occupied"), true);
+            }
+            return InteractionResult.FAIL;
+        }
         return super.useOn(context);
     }
 }
