@@ -38,6 +38,11 @@ description = '''${mod_description}'''
 [[mixins]]
 config = "${mod_id}.mixins.json"
 
+# Deployer is optional. Its mixin config is non-fatal and is gated by
+# DeployerCompatMixinPlugin, so the game still loads when Deployer is absent.
+[[mixins]]
+config = "${mod_id}.deployer.mixins.json"
+
 # The [[accessTransformers]] block allows you to declare where your AT file is.
 # If this block is omitted, a fallback attempt will be made to load an AT from META-INF/accesstransformer.cfg
 #[[accessTransformers]]
@@ -91,6 +96,15 @@ side = "BOTH"
 modId = "createcraftedbeginning"
 type = "optional"
 versionRange = "[0.1.1,)"
+ordering = "AFTER"
+side = "BOTH"
+
+# Deployer is optional. When present, its Stock Keeper order packet is re-routed through
+# our checkpoint dispatch (see create_vault_logistics.deployer.mixins.json).
+[[dependencies."${mod_id}"]]
+modId = "deployer"
+type = "optional"
+versionRange = "[0.1.0,)"
 ordering = "AFTER"
 side = "BOTH"
 

@@ -1,0 +1,16 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "io.github.Ling.create_vault_logistics.mixin.compat",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "io.github.Ling.create_vault_logistics.mixin.compat.DeployerCompatMixinPlugin",
+  "mixins": [
+    "DeployerGenericOrderMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}

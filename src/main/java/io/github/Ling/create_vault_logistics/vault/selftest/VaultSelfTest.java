@@ -112,6 +112,23 @@ public final class VaultSelfTest {
 
     private static boolean run(MinecraftServer server) {
         ServerLevel level = server.overworld();
+        // 可选兼容层自检：加载 Deployer 的下单包类会触发 mixin 应用；字段/注入点不匹配会在这里直接失败。
+        if (net.neoforged.fml.ModList.get().isLoaded("deployer")) {
+            try {
+                Class<?> packet = Class.forName(
+                    "net.liukrast.deployer.lib.logistics.stockTicker.GenericOrderRequestPacket");
+                boolean applied = java.util.Arrays.stream(packet.getDeclaredMethods())
+                    .anyMatch(method -> method.getName().contains("routeThroughCheckpoint"));
+                if (!applied) {
+                    CreateVaultLogistics.LOGGER.error("[selftest] deployer compat mixin was not applied");
+                    return false;
+                }
+                CreateVaultLogistics.LOGGER.info("[selftest] deployer compat mixin applied to {}", packet.getName());
+            } catch (Throwable failure) {
+                CreateVaultLogistics.LOGGER.error("[selftest] deployer compat mixin failed", failure);
+                return false;
+            }
+        }
         Block vaultBlock = AllVaults.block(VaultVariants.IRON_ANDESITE);
         BlockPos pos = findAir(level, level.getSharedSpawnPos());
         CreateVaultLogistics.LOGGER.info("[selftest] using position {}", pos);
