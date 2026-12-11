@@ -170,12 +170,19 @@ public final class VaultMultiblockPartitioner {
         /**
          * 用户 2026-12-04 定：**任何时候都以截面最大优先**——3×3 的短残段永远优先于 2×2 的长段，
          * 同截面下再比长度。这样玩家往上加方块时，截面不会被"降级"成更细的长条。
+         *
+         * <p>同截面同长度时再比角点坐标，否则 6×3×3 这种"两个 3×3 并排"的连通块
+         * 可能选中 x=1..3 这种错位长方体，剩下 1 宽/2 宽的碎条（截图里的拼接墙）。
+         * 固定取坐标最小的角点，两个 3×3 就会干净地分成 x=0..2 和 x=3..5。
          */
         boolean isBetterThan(Prism other) {
             if (width != other.width) {
                 return width > other.width;
             }
-            return length > other.length;
+            if (length != other.length) {
+                return length > other.length;
+            }
+            return corner.compareTo(other.corner) < 0;
         }
     }
 }

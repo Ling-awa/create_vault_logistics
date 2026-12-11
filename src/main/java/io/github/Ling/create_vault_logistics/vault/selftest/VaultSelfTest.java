@@ -584,6 +584,34 @@ public final class VaultSelfTest {
             return fail("combined inventory did not write through to the last block of the multiblock");
         }
 
+        // 两个 3×3×3 并排（宽度方向）：必须切成两个完整 3×3×3，而不是
+        // 3×3×3 + 2×2×3 + 1×1×3 这种错位碎条（截图里的拼接墙）。
+        BlockPos sideBase = origin.offset(24, 8, 10);
+        clearRegion(level, sideBase.offset(-2, -2, -2), sideBase.offset(7, 5, 4));
+        java.util.List<BlockPos> sideBlocks = new java.util.ArrayList<>();
+        for (int x = 0; x < 6; x++) {
+            for (int y = 0; y < 3; y++) {
+                for (int z = 0; z < 3; z++) {
+                    BlockPos p = sideBase.offset(x, y, z);
+                    level.setBlockAndUpdate(p, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+                    level.setBlockAndUpdate(p, vaultState);
+                    sideBlocks.add(p);
+                }
+            }
+        }
+        VaultMultiblockPartitioner.reform(level, sideBase);
+        java.util.Map<String, Integer> sideShapes = new java.util.TreeMap<>();
+        for (BlockPos p : sideBlocks) {
+            if (level.getBlockEntity(p) instanceof VaultBlockEntity be && be.isController()) {
+                sideShapes.merge("w" + be.getWidth() + "xl" + be.getHeight(), 1, Integer::sum);
+            }
+        }
+        if (!sideShapes.equals(java.util.Map.of("w3xl3", 2))) {
+            return fail("two 3x3 vaults side by side partitioned as " + sideShapes
+                + ", expected {w3xl3=2}");
+        }
+        clearRegion(level, sideBase.offset(-2, -2, -2), sideBase.offset(7, 5, 4));
+
         // 按 Create 的判定公式，沿着 controller 的 +Z 端再铺一层（3×3 个方块）
         BlockPos extendPos = controller.getBlockPos().relative(Direction.SOUTH, controller.getHeight());
         java.util.List<BlockPos> targets = VaultBlockItem.computeMultiPlaceTargets(
