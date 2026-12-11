@@ -72,12 +72,30 @@ class WarehouseEvacuationPlannerTest {
     }
 
     @Test
-    void overflowWithoutTargetGoesToStaging() {
+    void noCompatibleTargetLeavesItemInPlace() {
         WarehouseRebalancePlanner.Plan plan = plan(
             sturdy("sturdy", 100, stack(Items.OAK_PLANKS, 30)),
             general("general", 0));
 
-        assertEquals(30, moved(plan, "sturdy", ""));
+        assertTrue(plan.batches().isEmpty());
+    }
+
+    @Test
+    void highCountDoesNotFallBackToGeneral() {
+        WarehouseRebalancePlanner.Plan plan = plan(
+            sturdy("sturdy", 2000, stack(Items.OAK_PLANKS, 2000)),
+            general("general", 64));
+
+        assertTrue(plan.batches().isEmpty());
+    }
+
+    @Test
+    void highCountDoesNotFallBackToSturdy() {
+        WarehouseRebalancePlanner.Plan plan = plan(
+            general("general", 64, stack(Items.OAK_PLANKS, 2000)),
+            sturdy("sturdy", 100));
+
+        assertTrue(plan.batches().isEmpty());
     }
 
     @Test
@@ -111,7 +129,7 @@ class WarehouseEvacuationPlannerTest {
             general("general", 2, stack(Items.OAK_PLANKS, 10)), sturdy);
 
         assertEquals(0, moved(plan, "general", "sturdy"));
-        assertEquals(10, moved(plan, "general", ""));
+        assertTrue(plan.batches().isEmpty());
     }
 
     private static WarehouseRebalancePlanner.Plan plan(

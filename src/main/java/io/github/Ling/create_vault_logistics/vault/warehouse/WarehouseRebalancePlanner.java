@@ -63,6 +63,7 @@ public final class WarehouseRebalancePlanner {
         for (Container container : containers) {
             for (StockKey key : new ArrayList<>(container.storage.keys())) {
                 long total = totals.getOrDefault(key, 0L);
+                Kind preferred = evacuationKind(total, key.prototype(), task);
                 boolean filterAccepts = container.hasFilter && container.accepts(key);
                 boolean mustMove = container.hasFilter && !filterAccepts;
                 boolean shouldMove = mustMove;
@@ -70,14 +71,11 @@ public final class WarehouseRebalancePlanner {
                     List<Container> acceptors = filteredAcceptors.getOrDefault(key, List.of());
                     if (!acceptors.isEmpty()) {
                         shouldMove = true;
-                    } else {
-                        Kind preferred = evacuationKind(total, key.prototype(), task);
-                        if (container.kind != preferred
-                            && (container.kind == Kind.STURDY
-                            || container.kind == Kind.BRASS
-                            || preferred != Kind.GENERAL)) {
-                            shouldMove = true;
-                        }
+                    } else if (container.kind != preferred
+                        && (container.kind == Kind.STURDY
+                        || container.kind == Kind.BRASS
+                        || preferred != Kind.GENERAL)) {
+                        shouldMove = true;
                     }
                 }
                 if (!shouldMove) {
@@ -87,10 +85,14 @@ public final class WarehouseRebalancePlanner {
                 if (amount <= 0) {
                     continue;
                 }
+                // Filters are explicit user intent and may cross kinds. Without a filter,
+                // only the item's preferred storage class is eligible: a high-count item
+                // (BRASS) must never fall back into a GENERAL or STURDY vault just because
+                // that one happens to have room.
                 List<Container> domain = filteredAcceptors.getOrDefault(key, List.of());
                 if (domain.isEmpty()) {
                     domain = containers.stream()
-                        .filter(candidate -> !candidate.hasFilter)
+                        .filter(candidate -> !candidate.hasFilter && candidate.kind == preferred)
                         .toList();
                 }
                 // Never evacuate just to put the item straight back. If the only eligible
@@ -100,7 +102,6 @@ public final class WarehouseRebalancePlanner {
                 }
                 List<ItemStack> stacks = container.storage.stacks(key);
                 container.storage.extract(key, amount);
-                Kind preferred = evacuationKind(total, key.prototype(), task);
                 for (ItemStack stack : stacks) {
                     ItemStack remaining = stack.copy();
                     for (Container target : orderedTargets(domain, preferred, key)) {
@@ -120,9 +121,14 @@ public final class WarehouseRebalancePlanner {
                         remaining.shrink(moved);
                     }
                     if (!remaining.isEmpty()) {
-                        // Leave the destination hint empty: the package goes through the
-                        // normal inbound sorter and stays in staging if nothing accepts it.
-                        moves.add(new Move(container.address, "", remaining));
+                        if (mustMove) {
+                            // A filter-rejected item cannot stay; let the staging sorter
+                            // find any destination for it.
+                            moves.add(new Move(container.address, "", remaining));
+                        } else {
+                            // No compatible class target had room: leave the item in place.
+                            container.storage.insert(remaining);
+                        }
                     }
                 }
             }
