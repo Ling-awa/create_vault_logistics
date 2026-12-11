@@ -5,11 +5,15 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import com.simibubi.create.AllBlocks;
 import com.simibubi.create.api.contraption.ContraptionMovementSetting;
 import com.simibubi.create.api.contraption.storage.fluid.MountedFluidStorage;
 import com.simibubi.create.api.contraption.storage.item.MountedItemStorage;
 import com.simibubi.create.api.contraption.storage.item.MountedItemStorageType;
 import com.simibubi.create.api.packager.unpacking.UnpackingHandler;
+import com.simibubi.create.content.logistics.packager.PackagerBlock;
+import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
+import com.simibubi.create.content.logistics.stockTicker.StockTickerBlock;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.VaultConfig;
@@ -25,6 +29,8 @@ import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import io.github.Ling.create_vault_logistics.vault.compat.mounted.VaultMountedStorages;
 import io.github.Ling.create_vault_logistics.vault.data.VaultDataStores;
 import io.github.Ling.create_vault_logistics.vault.data.VaultRecord;
+import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.inbound.SendPorts;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.registry.VaultCreativeTab;
 import io.github.Ling.create_vault_logistics.vault.storage.BrassStorage;
@@ -334,9 +340,75 @@ public final class VaultSelfTest {
             return false;
         }
 
-        // ---- 23. 收尾：不污染世界
+        // ---- 23. 发送端口：贴在检查站背面容器上的普通打包机
+        if (!checkSendPorts(level, pos)) {
+            return false;
+        }
+
+        // ---- 24. 收尾：不污染世界
         level.removeBlock(pos, false);
         itemsNear(level, pos, stack -> true).forEach(ItemEntity::discard);
+        return true;
+    }
+
+    /**
+     * 发送端口 = 贴在检查站背面容器上的普通打包机。这里验证三件事：
+     * 贴着的被认出来、通电的不算、只是相邻但背面朝别处的不算；并且入队后能算出地址。
+     */
+    private static boolean checkSendPorts(ServerLevel level, BlockPos origin) {
+        BlockPos container = origin.offset(40, 10, 40);
+        clearRegion(level, container.offset(-3, -3, -3), container.offset(3, 3, 3));
+        level.setBlockAndUpdate(container, Blocks.CHEST.defaultBlockState());
+
+        // 检查站贴在箱子东面：FACING=EAST，背面（反方向）正好是箱子。
+        BlockPos checkpointPos = container.east();
+        level.setBlockAndUpdate(checkpointPos, AllVaults.INBOUND_CHECKPOINT.get().defaultBlockState()
+            .setValue(StockTickerBlock.FACING, Direction.EAST));
+        if (!(level.getBlockEntity(checkpointPos) instanceof InboundCheckpointBlockEntity checkpoint)) {
+            return fail("no checkpoint block entity for the send-port check");
+        }
+
+        // 北面：正常贴着（背面朝南 = 箱子）。
+        BlockPos attachedPos = container.north();
+        level.setBlockAndUpdate(attachedPos, AllBlocks.PACKAGER.getDefaultState()
+            .setValue(PackagerBlock.FACING, Direction.NORTH));
+
+        // 南面：贴着但被红石通电，会自己从箱子打包，不算端口。
+        BlockPos poweredPos = container.south();
+        level.setBlockAndUpdate(poweredPos, AllBlocks.PACKAGER.getDefaultState()
+            .setValue(PackagerBlock.FACING, Direction.SOUTH)
+            .setValue(PackagerBlock.POWERED, true));
+
+        // 西面：和箱子相邻，但背面朝南，没有贴在这个箱子上，不算端口。
+        BlockPos loosePos = container.west();
+        level.setBlockAndUpdate(loosePos, AllBlocks.PACKAGER.getDefaultState()
+            .setValue(PackagerBlock.FACING, Direction.NORTH));
+
+        List<PackagerBlockEntity> ports = checkpoint.sendPorts();
+        if (ports.size() != 1 || !ports.get(0).getBlockPos().equals(attachedPos)) {
+            return fail("send-port scan found " + ports.size()
+                + " packagers, expected only the one attached to the container");
+        }
+        if (checkpoint.skippedSendPorts() != 1) {
+            return fail("powered packager was not reported as skipped");
+        }
+
+        PackagerBlockEntity port = ports.get(0);
+        if (!SendPorts.enqueue(port, "selftest_addr", List.of(new ItemStack(Items.DIAMOND, 3)))) {
+            return fail("attached packager refused a send-port package");
+        }
+        if (!"selftest_addr".equals(SendPorts.address(port))) {
+            return fail("send port did not track the queued address");
+        }
+        if (SendPorts.canAccept(port, "other_addr")) {
+            return fail("busy send port accepted a second destination address");
+        }
+        if (port.queuedExitingPackages.size() != 1) {
+            return fail("send port queue did not receive the package");
+        }
+
+        clearRegion(level, container.offset(-3, -3, -3), container.offset(3, 3, 3));
+        itemsNear(level, container, stack -> true).forEach(ItemEntity::discard);
         return true;
     }
 
@@ -700,9 +772,9 @@ public final class VaultSelfTest {
         }
         CreateVaultLogistics.LOGGER.info("[selftest] creative tab: {} stacks, first={}", displayed.size(),
             BuiltInRegistries.ITEM.getKey(displayed.get(0).getItem()));
-        if (displayed.size() != VaultVariants.count() + 7) {
+        if (displayed.size() != VaultVariants.count() + 6) {
             return fail("creative tab has " + displayed.size() + " stacks, expected "
-                + (VaultVariants.count() + 7));
+                + (VaultVariants.count() + 6));
         }
         if (!BuiltInRegistries.ITEM.getKey(displayed.get(0).getItem())
             .equals(ResourceLocation.fromNamespaceAndPath("create", "item_vault"))) {
@@ -730,10 +802,6 @@ public final class VaultSelfTest {
         if (!BuiltInRegistries.ITEM.getKey(displayed.get(kitStart + 4).getItem()).getPath()
             .equals("inbound_checkpoint")) {
             return fail("creative tab slot " + (kitStart + 4) + " is not inbound_checkpoint");
-        }
-        if (!BuiltInRegistries.ITEM.getKey(displayed.get(kitStart + 5).getItem()).getPath()
-            .equals("send_port")) {
-            return fail("creative tab last slot is not send_port");
         }
 
         clearRegion(level, base.offset(-4, -2, -2),

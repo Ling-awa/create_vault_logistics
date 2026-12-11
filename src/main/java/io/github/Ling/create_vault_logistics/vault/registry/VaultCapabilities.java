@@ -50,10 +50,5 @@ public final class VaultCapabilities {
         if (ModList.get().isLoaded("createcraftedbeginning")) {
             GasCompatLoader.registerCapabilities(event);
         }
-        event.registerBlockEntity(
-            Capabilities.ItemHandler.BLOCK,
-            AllVaults.SEND_PORT_BE.get(),
-            (port, side) -> port.inventory
-        );
     }
 }

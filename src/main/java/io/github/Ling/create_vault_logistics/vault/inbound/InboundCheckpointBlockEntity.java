@@ -291,6 +291,37 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return targetHandler();
     }
 
+    /**
+     * 发送端口：贴在检查站背面那个容器（多方块保险库算整个多方块）上的普通打包机。
+     * 不再需要单独的方块或频率注册表，扫描范围就是这一个容器的表面。
+     */
+    public List<PackagerBlockEntity> sendPorts() {
+        if (level == null || level.isClientSide) {
+            return List.of();
+        }
+        List<PackagerBlockEntity> attached = SendPorts.find(level, stagingAnchor());
+        attached.removeIf(port -> !SendPorts.isUsable(port));
+        return attached;
+    }
+
+    /** 贴在容器上、但接了库存链接或被红石通电的打包机数量，诊断里提示玩家去掉。 */
+    public int skippedSendPorts() {
+        if (level == null || level.isClientSide) {
+            return 0;
+        }
+        int skipped = 0;
+        for (PackagerBlockEntity port : SendPorts.find(level, stagingAnchor())) {
+            if (!SendPorts.isUsable(port)) {
+                skipped++;
+            }
+        }
+        return skipped;
+    }
+
+    private BlockPos stagingAnchor() {
+        return worldPosition.relative(inputDirection());
+    }
+
     private IItemHandler handlerAt(Direction direction) {
         if (level == null) {
             return null;
@@ -431,9 +462,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return TypeDispatch.NONE;
         }
         log("GAS", "staging balloons=" + candidates.size());
-        List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
+        List<PackagerBlockEntity> ports = sendPorts();
         if (ports.isEmpty()) {
-            fail("no send ports in network");
+            fail("no send ports: no plain packager on the staging container");
             return TypeDispatch.NONE;
         }
         // Stable sort: normal inbound is always attempted before rebalance work.
@@ -455,14 +486,14 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 fail("no gas target accepted " + gasName);
                 continue;
             }
-            SendPortBlockEntity port = ports.stream()
-                .filter(candidatePort -> candidatePort.canAccept(target.address(), now))
+            PackagerBlockEntity port = ports.stream()
+                .filter(candidatePort -> SendPorts.canAccept(candidatePort, target.address()))
                 .findFirst().orElse(null);
             if (port == null) {
                 fail("no gas send port for " + target.address());
                 continue;
             }
-            if (!port.enqueueGasPackage(target.address(), balloon)) {
+            if (!SendPorts.enqueuePackage(port, target.address(), balloon)) {
                 fail("gas send port enqueue failed for " + target.address());
                 continue;
             }
@@ -470,7 +501,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             // rollback the queued copy so a retry cannot duplicate the gas.
             if (transit.extractItem(slot, 1, false).isEmpty()) {
                 fail("could not extract gas balloon at slot " + slot);
-                port.rollbackEnqueued(1);
+                SendPorts.rollback(port, 1);
                 continue;
             }
             sent++;
@@ -915,9 +946,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return TypeDispatch.NONE;
         }
         log("FLUID", "staging packages=" + sources.size());
-        List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
+        List<PackagerBlockEntity> ports = sendPorts();
         if (ports.isEmpty()) {
-            fail("no send ports in network");
+            fail("no send ports: no plain packager on the staging container");
             return TypeDispatch.NONE;
         }
 
@@ -948,14 +979,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 continue;
             }
 
-            Map<SendPortBlockEntity, Integer> enqueued = new HashMap<>();
+            Map<PackagerBlockEntity, Integer> enqueued = new HashMap<>();
             boolean queued = true;
             for (FluidChunk chunk : chunks) {
-                SendPortBlockEntity port = ports.stream()
-                    .filter(SendPortBlockEntity::hasRoom)
-                    .filter(candidate -> candidate.assignedAddress() == null
-                        || candidate.assignedAddress().equals(chunk.address())
-                        || !candidate.hasActiveWork())
+                PackagerBlockEntity port = ports.stream()
+                    .filter(candidate -> SendPorts.canAccept(candidate, chunk.address()))
                     .findFirst().orElse(null);
                 if (port == null) {
                     fail("no send port room for fluid -> " + chunk.address());
@@ -963,7 +991,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     break;
                 }
                 ItemStack output = FluidPackageCompat.createPackage(chunk.fluid());
-                if (output.isEmpty() || !port.enqueueFluidPackage(chunk.address(), output)) {
+                if (output.isEmpty() || !SendPorts.enqueuePackage(port, chunk.address(), output)) {
                     fail("fluid package creation/enqueue failed for " + chunk.address());
                     queued = false;
                     break;
@@ -971,14 +999,14 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 enqueued.merge(port, 1, Integer::sum);
             }
             if (!queued) {
-                enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
+                enqueued.forEach(SendPorts::rollback);
                 continue;
             }
 
             ItemStack extracted = transit.extractItem(slot, 1, false);
             if (extracted.isEmpty()) {
                 fail("could not extract fluid source package at slot " + slot);
-                enqueued.forEach(SendPortBlockEntity::rollbackEnqueued);
+                enqueued.forEach(SendPorts::rollback);
                 continue;
             }
 
@@ -1275,17 +1303,17 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
         log("ITEM", "plan packages=" + plan.packageCount()
             + " addresses=" + plan.packagesByAddress().keySet());
-        List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
+        List<PackagerBlockEntity> ports = sendPorts();
         if (ports.isEmpty()) {
-            fail("no send ports in network");
+            fail("no send ports: no plain packager on the staging container");
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_send_ports"), true);
             return 0;
         }
         int packages = plan.packageCount();
         int freeSlots = 0;
-        for (SendPortBlockEntity port : ports) {
-            freeSlots += Math.max(0, 16 - port.queuedExitingPackages.size()
+        for (PackagerBlockEntity port : ports) {
+            freeSlots += Math.max(0, SendPorts.QUEUE_LIMIT - port.queuedExitingPackages.size()
                 - (port.heldBox.isEmpty() ? 0 : 1));
         }
         if (freeSlots < packages) {
@@ -1317,31 +1345,32 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
 
         // 姣忎釜鍦板潃鏈€澶氬垎閰?settings.maxWorkers 涓彂閫佺鍙ｏ紱宸叉湁鍚屽湴鍧€宸ヤ綔鐨勭鍙ｄ紭鍏堛€?        // 鍏抽敭锛氱鍙ｅ湪鏁翠釜璋冨害鎵规鍐呬笉鑳藉悓鏃跺垎閰嶇粰涓や釜鍦板潃锛屽惁鍒欑浜屼釜鍦板潃浼?enqueue 澶辫触銆
-        Map<String, List<SendPortBlockEntity>> portsByAddress = new HashMap<>();
-        Set<SendPortBlockEntity> usedPorts = new HashSet<>();
+        Map<String, List<PackagerBlockEntity>> portsByAddress = new HashMap<>();
+        Set<PackagerBlockEntity> usedPorts = new HashSet<>();
         for (String address : plan.packagesByAddress().keySet()) {
             int maxWorkers = addressSettings(address).maxWorkers();
-            List<SendPortBlockEntity> chosen = new ArrayList<>();
-            for (SendPortBlockEntity port : ports) {
+            List<PackagerBlockEntity> chosen = new ArrayList<>();
+            for (PackagerBlockEntity port : ports) {
                 if (chosen.size() >= maxWorkers) {
                     break;
                 }
                 if (usedPorts.contains(port)) {
                     continue;
                 }
-                if (address.equals(port.assignedAddress()) && port.hasActiveWork() && port.hasRoom()) {
+                // Prefer ports already working on this address, then any free port.
+                if (address.equals(SendPorts.address(port)) && SendPorts.hasRoom(port)) {
                     chosen.add(port);
                     usedPorts.add(port);
                 }
             }
-            for (SendPortBlockEntity port : ports) {
+            for (PackagerBlockEntity port : ports) {
                 if (chosen.size() >= maxWorkers) {
                     break;
                 }
                 if (usedPorts.contains(port)) {
                     continue;
                 }
-                if (port.canAccept(address, now)) {
+                if (SendPorts.canAccept(port, address)) {
                     chosen.add(port);
                     usedPorts.add(port);
                 }
@@ -1374,13 +1403,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         List<Long> failedReservations = new ArrayList<>();
         java.util.Iterator<Long> reservationIterator = reservationIds.iterator();
         for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
-            List<SendPortBlockEntity> chosen = portsByAddress.get(entry.getKey());
+            List<PackagerBlockEntity> chosen = portsByAddress.get(entry.getKey());
             int index = 0;
             for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
                 long reservationId = reservationIterator.hasNext()
                     ? reservationIterator.next() : -1L;
-                SendPortBlockEntity port = chosen.get(index++ % chosen.size());
-                if (port == null || !port.enqueue(entry.getKey(), pkg.contents())) {
+                PackagerBlockEntity port = chosen.get(index++ % chosen.size());
+                if (port == null || !SendPorts.enqueue(port, entry.getKey(), pkg.contents())) {
                     // A package that cannot be queued stays in staging; keep trying the
                     // remaining packages instead of aborting the whole dispatch.
                     failed = true;
@@ -1610,8 +1639,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         boolean thresholdsMet = shouldSort(age, packageUnits, groups);
         long retryIn = Math.max(0, sortRetryAt - now);
         int stationCount = addresses().size();
-        int portCount = frequency == null ? 0
-            : InboundNetwork.sendPorts(level, frequency).size();
+        int portCount = sendPorts().size();
         lines.add("age=" + age + " lower=[" + sortArrivalLower + "," + sortPackagesLower + ","
             + sortGroupsLower + "] upper=[" + sortArrivalUpper + "," + sortPackagesUpper + ","
             + sortGroupsUpper + "] shouldSort=" + thresholdsMet + " retryIn=" + retryIn);
@@ -1668,39 +1696,42 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     + " x" + stack.getCount());
             }
         }
+        List<PackagerBlockEntity> ports = sendPorts();
+        int skippedPorts = skippedSendPorts();
+        lines.add("sendPorts=" + ports.size()
+            + (skippedPorts == 0 ? ""
+                : " skipped=" + skippedPorts + " (linked/powered packagers are not ports)"));
+        for (PackagerBlockEntity port : ports) {
+            lines.add("  port=" + port.getBlockPos() + " address=" + SendPorts.address(port)
+                + " room=" + SendPorts.hasRoom(port)
+                + " queued=" + port.queuedExitingPackages.size()
+                + " held=" + !port.heldBox.isEmpty());
+        }
         if (frequency != null) {
-            List<SendPortBlockEntity> ports = InboundNetwork.sendPorts(level, frequency);
-            lines.add("sendPorts=" + ports.size());
-            for (SendPortBlockEntity port : ports) {
-                lines.add("  port=" + port.getBlockPos() + " address=" + port.assignedAddress()
-                    + " room=" + port.hasRoom()
-                    + " queued=" + port.queuedExitingPackages.size()
-                    + " held=" + !port.heldBox.isEmpty());
-            }
             for (String address : addresses()) {
                 int free = 0;
-                for (SendPortBlockEntity port : ports) {
-                    if (port.canAccept(address, now)) {
+                for (PackagerBlockEntity port : ports) {
+                    if (SendPorts.canAccept(port, address)) {
                         free++;
                     }
                 }
                 lines.add("  portFor=" + address + " free=" + free);
             }
-            int held = 0;
-            int blocked = 0;
-            for (SendPortBlockEntity port : ports) {
-                if (!port.heldBox.isEmpty()) {
-                    held++;
-                }
-                if (!port.hasRoom()) {
-                    blocked++;
-                }
+        }
+        int held = 0;
+        int blocked = 0;
+        for (PackagerBlockEntity port : ports) {
+            if (!port.heldBox.isEmpty()) {
+                held++;
             }
-            if (blocked > 0) {
-                lines.add("portProblem=" + blocked + "/" + ports.size()
-                    + " ports cannot accept (held=" + held
-                    + "); attach a Frogport/receiver or clear the held packages");
+            if (!SendPorts.hasRoom(port)) {
+                blocked++;
             }
+        }
+        if (blocked > 0) {
+            lines.add("portProblem=" + blocked + "/" + ports.size()
+                + " ports cannot accept (held=" + held
+                + "); put a Frogport above each packager or clear the held packages");
         }
         return lines;
     }

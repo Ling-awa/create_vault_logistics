@@ -14,7 +14,7 @@ import io.github.Ling.create_vault_logistics.vault.inbound.FluidPackageCompat;
 import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointAddressSettings;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork;
-import io.github.Ling.create_vault_logistics.vault.inbound.SendPortBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.inbound.SendPorts;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseBinding;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseBindingStatus;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
@@ -550,7 +550,7 @@ public final class WarehouseTaskExecutor {
         if (extracted == null) {
             return false;
         }
-        ItemStack box = SendPortBlockEntity.createPackage(
+        ItemStack box = SendPorts.createPackage(
             task.stagingAddress(), extracted, batch.targetAddress());
         if (box.isEmpty()) {
             restore(level, station.getBlockPos(), source, extracted);

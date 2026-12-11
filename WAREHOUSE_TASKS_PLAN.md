@@ -295,7 +295,7 @@ lastFailure=fluid 水 x10000mB has no target capacity/filter
 lastFailure=item destination rejected 3 stack(s)
 ```
 
-发送端口每个最多持有一个 `heldBox`；`heldBox` 非空时 `hasRoom()=false`，所以四个端口各卡一个包裹就会全部无法接单。`inbound` 会显示 `portProblem=4/4 ... held=4` 和 `portFor=<地址> free=0`，需要给发送端口接 Frogport/接收端，或先取走 held 包裹。
+发送端口就是贴在中转容器上的原版打包机，每个最多持有一个 `heldBox`；`heldBox` 非空时 `hasRoom()=false`，所以四台打包机各卡一个包裹就会全部无法接单。`inbound` 会显示 `portProblem=4/4 ... held=4` 和 `portFor=<地址> free=0`，需要在每台打包机正上方接 Frogport（或别的能抽走 heldBox 的自动化），或先取走 held 包裹。
 
 ---
 

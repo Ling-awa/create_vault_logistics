@@ -21,7 +21,6 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
-import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 
@@ -43,11 +42,6 @@ public final class VaultClientSetup {
     private VaultClientSetup() {
     }
 
-    @SubscribeEvent
-    static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
-        event.registerBlockEntityRenderer(AllVaults.SEND_PORT_BE.get(), SendPortRenderer::new);
-    }
-
     /**
      * Model JSON 的 render_type 只是模型层；方块还需要注册 chunk render layer。
      * Create 的 Packager / Stock Ticker 都在 Registrate 里做了 addLayer(cutoutMipped)。
@@ -65,7 +59,6 @@ public final class VaultClientSetup {
     static void registerBlockRenderLayers(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
             ItemBlockRenderTypes.setRenderLayer(AllVaults.INBOUND_CHECKPOINT.get(), RenderType.cutoutMipped());
-            ItemBlockRenderTypes.setRenderLayer(AllVaults.SEND_PORT.get(), RenderType.cutoutMipped());
         });
     }
 
