@@ -40,7 +40,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTaskMenu> {
 
     private static final int HEADER_HEIGHT = 18;
-    private static final int ROW_HEIGHT = 20;
+    private static final int ROW_HEIGHT = 38;
     private static final int ROWS = 4;
     private static final int FOOTER_HEIGHT = 33;
 
@@ -80,20 +80,21 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         int inFlight = current != null ? current.maxInFlight() : menu.maxInFlight;
 
         int rowY = topPos + HEADER_HEIGHT;
-        stagingBox = new EditBox(font, leftPos + 86, rowY + 3, 100, 14,
+        stagingBox = new EditBox(font, leftPos + 47, rowY + 15, 124, 10,
             Component.translatable("create_vault_logistics.gui.staging_address"));
+        stagingBox.setBordered(false);
         stagingBox.setMaxLength(64);
         stagingBox.setValue(menu.stagingAddress);
-        stagingBox.setTextColor(0xFFFFFF);
+        stagingBox.setTextColor(0xEEEEEE);
         stagingBox.setTooltip(Tooltip.create(
             Component.translatable("create_vault_logistics.gui.staging_hint")));
         addRenderableWidget(stagingBox);
 
-        sturdyBox = addNumberBox(leftPos + 142, rowY + ROW_HEIGHT + 3, sturdy,
+        sturdyBox = addNumberBox(leftPos + 47, rowY + ROW_HEIGHT + 15, sturdy,
             "create_vault_logistics.task.sturdy_threshold");
-        brassBox = addNumberBox(leftPos + 142, rowY + ROW_HEIGHT * 2 + 3, brass,
+        brassBox = addNumberBox(leftPos + 47, rowY + ROW_HEIGHT * 2 + 15, brass,
             "create_vault_logistics.task.brass_threshold");
-        inFlightBox = addNumberBox(leftPos + 142, rowY + ROW_HEIGHT * 3 + 3, inFlight,
+        inFlightBox = addNumberBox(leftPos + 47, rowY + ROW_HEIGHT * 3 + 15, inFlight,
             "create_vault_logistics.task.max_in_flight");
 
         int buttonY = topPos + HEADER_HEIGHT + ROW_HEIGHT * ROWS + 8;
@@ -107,11 +108,12 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
     }
 
     private EditBox addNumberBox(int x, int y, int value, String hintKey) {
-        EditBox box = new EditBox(font, x, y, 44, 14, Component.translatable(hintKey));
+        EditBox box = new EditBox(font, x, y, 60, 10, Component.translatable(hintKey));
+        box.setBordered(false);
         box.setMaxLength(9);
         box.setFilter(text -> text.matches("\\d*"));
         box.setValue(String.valueOf(Math.max(0, value)));
-        box.setTextColor(0xFFFFFF);
+        box.setTextColor(0xEEEEEE);
         box.setTooltip(Tooltip.create(Component.translatable(hintKey)));
         addRenderableWidget(box);
         return box;
@@ -145,23 +147,19 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         graphics.drawString(font, title, leftPos + 96 - font.width(title) / 2, topPos + 5, 0x3D3C48, false);
 
         int rowY = topPos + HEADER_HEIGHT;
-        renderRow(graphics, rowY, stagingIcon, "create_vault_logistics.gui.staging_address");
-        renderRow(graphics, rowY + ROW_HEIGHT, sturdyIcon,
-            "create_vault_logistics.task.sturdy_threshold");
-        renderRow(graphics, rowY + ROW_HEIGHT * 2, brassIcon,
-            "create_vault_logistics.task.brass_threshold");
-        renderRow(graphics, rowY + ROW_HEIGHT * 3, packageIcon,
-            "create_vault_logistics.task.max_in_flight");
+        renderRow(graphics, rowY, stagingIcon);
+        renderRow(graphics, rowY + ROW_HEIGHT, sturdyIcon);
+        renderRow(graphics, rowY + ROW_HEIGHT * 2, brassIcon);
+        renderRow(graphics, rowY + ROW_HEIGHT * 3, packageIcon);
 
         int footerY = topPos + HEADER_HEIGHT + ROW_HEIGHT * ROWS;
         AllGuiTextures.STOCK_KEEPER_CATEGORY_FOOTER.render(graphics, leftPos, footerY);
         graphics.drawString(font, taskSummary(), leftPos + 8, footerY + 12, 0x3D3C48, false);
     }
 
-    private void renderRow(GuiGraphics graphics, int y, ItemStack icon, String labelKey) {
-        AllGuiTextures.STOCK_KEEPER_CATEGORY.render(graphics, leftPos, y);
-        graphics.renderItem(icon, leftPos + 4, y + 2);
-        graphics.drawString(font, Component.translatable(labelKey), leftPos + 24, y + 6, 0x3D3C48, false);
+    private void renderRow(GuiGraphics graphics, int y, ItemStack icon) {
+        AllGuiTextures.STOCK_KEEPER_CATEGORY_EDIT.render(graphics, leftPos, y);
+        graphics.renderItem(icon, leftPos + 16, y + 11);
     }
 
     private Component taskSummary() {

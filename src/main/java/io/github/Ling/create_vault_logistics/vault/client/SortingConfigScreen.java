@@ -21,13 +21,14 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /**
  * 整理阈值：到货时间（秒）、包裹数、物品组数，各有下限/上限。
  *
- * <p>界面直接用 Create 库存管理员分类界面的拼块（标题条 / 分类条 / 底栏），每行左边一个
- * 图标，右边两个数字框：≥ 是至少、≤ 是至大。
+ * <p>每行直接使用 Create 库存管理员分类界面的“物品槽 + 输入框”拼块
+ * （{@link AllGuiTextures#STOCK_KEEPER_CATEGORY_EDIT}）：图标放在左边槽位里，
+ * 右边灰底输入框放两个数字（≥ 至少，≤ 至大）。
  */
 public class SortingConfigScreen extends AbstractSimiContainerScreen<SortingConfigMenu> {
 
     private static final int HEADER_HEIGHT = 18;
-    private static final int ROW_HEIGHT = 20;
+    private static final int ROW_HEIGHT = 38;
     private static final int ROWS = 3;
     private static final int FOOTER_HEIGHT = 33;
 
@@ -54,18 +55,30 @@ public class SortingConfigScreen extends AbstractSimiContainerScreen<SortingConf
         clearWidgets();
 
         int rowY = topPos + HEADER_HEIGHT;
-        arrivalLowerBox = addNumberBox(leftPos + 92, rowY + 3,
-            Math.max(0, menu.arrivalLower / 20), "create_vault_logistics.gui.sort_arrival_lower");
-        arrivalUpperBox = addNumberBox(leftPos + 142, rowY + 3,
-            Math.max(0, menu.arrivalUpper / 20), "create_vault_logistics.gui.sort_arrival_upper");
-        packagesLowerBox = addNumberBox(leftPos + 92, rowY + ROW_HEIGHT + 3,
-            menu.packagesLower, "create_vault_logistics.gui.sort_packages_lower");
-        packagesUpperBox = addNumberBox(leftPos + 142, rowY + ROW_HEIGHT + 3,
-            menu.packagesUpper, "create_vault_logistics.gui.sort_packages_upper");
-        groupsLowerBox = addNumberBox(leftPos + 92, rowY + ROW_HEIGHT * 2 + 3,
-            menu.groupsLower, "create_vault_logistics.gui.sort_groups_lower");
-        groupsUpperBox = addNumberBox(leftPos + 142, rowY + ROW_HEIGHT * 2 + 3,
-            menu.groupsUpper, "create_vault_logistics.gui.sort_groups_upper");
+        arrivalLowerBox = addNumberBox(leftPos + 55, rowY + 15,
+            Math.max(0, menu.arrivalLower / 20),
+            "create_vault_logistics.gui.sort_arrival",
+            "create_vault_logistics.gui.sort_arrival_lower");
+        arrivalUpperBox = addNumberBox(leftPos + 115, rowY + 15,
+            Math.max(0, menu.arrivalUpper / 20),
+            "create_vault_logistics.gui.sort_arrival",
+            "create_vault_logistics.gui.sort_arrival_upper");
+        packagesLowerBox = addNumberBox(leftPos + 55, rowY + ROW_HEIGHT + 15,
+            menu.packagesLower,
+            "create_vault_logistics.gui.sort_packages",
+            "create_vault_logistics.gui.sort_packages_lower");
+        packagesUpperBox = addNumberBox(leftPos + 115, rowY + ROW_HEIGHT + 15,
+            menu.packagesUpper,
+            "create_vault_logistics.gui.sort_packages",
+            "create_vault_logistics.gui.sort_packages_upper");
+        groupsLowerBox = addNumberBox(leftPos + 55, rowY + ROW_HEIGHT * 2 + 15,
+            menu.groupsLower,
+            "create_vault_logistics.gui.sort_groups",
+            "create_vault_logistics.gui.sort_groups_lower");
+        groupsUpperBox = addNumberBox(leftPos + 115, rowY + ROW_HEIGHT * 2 + 15,
+            menu.groupsUpper,
+            "create_vault_logistics.gui.sort_groups",
+            "create_vault_logistics.gui.sort_groups_upper");
 
         confirmButton = new IconButton(leftPos + 167,
             topPos + HEADER_HEIGHT + ROW_HEIGHT * ROWS + 8, AllIcons.I_CONFIRM);
@@ -73,13 +86,17 @@ public class SortingConfigScreen extends AbstractSimiContainerScreen<SortingConf
         addRenderableWidget(confirmButton);
     }
 
-    private EditBox addNumberBox(int x, int y, int value, String hintKey) {
-        EditBox box = new EditBox(font, x, y, 44, 14, Component.translatable(hintKey));
+    private EditBox addNumberBox(int x, int y, int value, String titleKey, String boundKey) {
+        Component tooltip = Component.translatable(titleKey)
+            .append(Component.literal(" · "))
+            .append(Component.translatable(boundKey));
+        EditBox box = new EditBox(font, x, y, 48, 10, Component.empty());
+        box.setBordered(false);
         box.setMaxLength(7);
         box.setFilter(text -> text.matches("\\d*"));
         box.setValue(String.valueOf(Math.max(0, value)));
-        box.setTextColor(0xFFFFFF);
-        box.setTooltip(Tooltip.create(Component.translatable(hintKey)));
+        box.setTextColor(0xEEEEEE);
+        box.setTooltip(Tooltip.create(tooltip));
         addRenderableWidget(box);
         return box;
     }
@@ -103,9 +120,9 @@ public class SortingConfigScreen extends AbstractSimiContainerScreen<SortingConf
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
         AllGuiTextures.STOCK_KEEPER_CATEGORY_HEADER.render(graphics, leftPos, topPos);
         int rowY = topPos + HEADER_HEIGHT;
-        renderRow(graphics, rowY, arrivalIcon, "create_vault_logistics.gui.sort_arrival");
-        renderRow(graphics, rowY + ROW_HEIGHT, packagesIcon, "create_vault_logistics.gui.sort_packages");
-        renderRow(graphics, rowY + ROW_HEIGHT * 2, itemsIcon, "create_vault_logistics.gui.sort_groups");
+        renderRow(graphics, rowY, arrivalIcon);
+        renderRow(graphics, rowY + ROW_HEIGHT, packagesIcon);
+        renderRow(graphics, rowY + ROW_HEIGHT * 2, itemsIcon);
         AllGuiTextures.STOCK_KEEPER_CATEGORY_FOOTER.render(graphics, leftPos,
             topPos + HEADER_HEIGHT + ROW_HEIGHT * ROWS);
 
@@ -113,12 +130,11 @@ public class SortingConfigScreen extends AbstractSimiContainerScreen<SortingConf
         graphics.drawString(font, title, leftPos + 96 - font.width(title) / 2, topPos + 5, 0x3D3C48, false);
     }
 
-    private void renderRow(GuiGraphics graphics, int y, ItemStack icon, String labelKey) {
-        AllGuiTextures.STOCK_KEEPER_CATEGORY.render(graphics, leftPos, y);
-        graphics.renderItem(icon, leftPos + 4, y + 2);
-        graphics.drawString(font, Component.translatable(labelKey), leftPos + 24, y + 6, 0x3D3C48, false);
-        graphics.drawString(font, Component.literal("≥"), leftPos + 84, y + 6, 0x3D3C48, false);
-        graphics.drawString(font, Component.literal("≤"), leftPos + 134, y + 6, 0x3D3C48, false);
+    private void renderRow(GuiGraphics graphics, int y, ItemStack icon) {
+        AllGuiTextures.STOCK_KEEPER_CATEGORY_EDIT.render(graphics, leftPos, y);
+        graphics.renderItem(icon, leftPos + 16, y + 11);
+        graphics.drawString(font, Component.literal("≥"), leftPos + 48, y + 16, 0x3D3C48, false);
+        graphics.drawString(font, Component.literal("≤"), leftPos + 108, y + 16, 0x3D3C48, false);
     }
 
     @Override
