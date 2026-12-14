@@ -45,33 +45,34 @@ public final class VaultPonderScenes {
         scene.scaleSceneView(0.8f);
         scene.setSceneOffsetY(-0.5f);
         scene.showBasePlate();
+        scene.rotateCameraY(180);
 
         Selection vaults = util.select()
-            .fromTo(1, 0, 2, 3, 0, 4)
-            .add(util.select().fromTo(5, 0, 2, 7, 0, 2));
+            .fromTo(1, 1, 2, 3, 1, 4)
+            .add(util.select().fromTo(5, 1, 2, 7, 1, 2));
         Selection chain = util.select()
-            .position(3, 3, 3)
-            .add(util.select().fromTo(9, 0, 3, 9, 3, 3));
-        Selection stockTicker = util.select().position(7, 0, 3);
-        Selection checkpoint = util.select().position(6, 0, 3);
-        Selection stations = util.select().fromTo(1, 1, 3, 3, 1, 3);
-        Selection destinationPackagers = util.select().fromTo(1, 0, 5, 3, 0, 5);
-        Selection destinationLinks = util.select().fromTo(1, 0, 6, 3, 0, 6);
-        Selection senderFrogs = util.select().fromTo(1, 1, 5, 3, 1, 5);
-        Selection receiverFrogs = util.select().fromTo(1, 2, 2, 3, 2, 2);
-        Selection transitPackager = util.select().position(5, 1, 2);
-        Selection transitFrog = util.select().position(5, 2, 2);
-        Selection hatch = util.select().position(5, 0, 3);
-        Selection burners = util.select().position(6, 0, 4)
-            .add(util.select().position(7, 0, 4));
+            .position(3, 4, 3)
+            .add(util.select().fromTo(9, 1, 3, 9, 4, 3));
+        Selection stockTicker = util.select().position(7, 1, 3);
+        Selection checkpoint = util.select().position(6, 1, 3);
+        Selection stations = util.select().fromTo(1, 2, 3, 3, 2, 3);
+        Selection destinationPackagers = util.select().fromTo(1, 1, 5, 3, 1, 5);
+        Selection destinationLinks = util.select().fromTo(1, 1, 6, 3, 1, 6);
+        Selection senderFrogs = util.select().fromTo(1, 2, 5, 3, 2, 5);
+        Selection receiverFrogs = util.select().fromTo(1, 3, 2, 3, 3, 2);
+        Selection transitPackager = util.select().position(5, 2, 2);
+        Selection transitFrog = util.select().position(5, 3, 2);
+        Selection hatch = util.select().position(5, 1, 3);
+        Selection burners = util.select().position(6, 1, 4)
+            .add(util.select().position(7, 1, 4));
 
-        BlockPos stockTickerPos = new BlockPos(7, 0, 3);
-        BlockPos checkpointPos = new BlockPos(6, 0, 3);
-        BlockPos transitPackagerPos = new BlockPos(5, 1, 2);
-        BlockPos transitFrogPos = new BlockPos(5, 2, 2);
-        BlockPos hatchPos = new BlockPos(5, 0, 3);
-        BlockPos baseChainPos = new BlockPos(3, 3, 3);
-        BlockPos extensionChainPos = new BlockPos(9, 3, 3);
+        BlockPos stockTickerPos = new BlockPos(7, 1, 3);
+        BlockPos checkpointPos = new BlockPos(6, 1, 3);
+        BlockPos transitPackagerPos = new BlockPos(5, 2, 2);
+        BlockPos transitFrogPos = new BlockPos(5, 3, 2);
+        BlockPos hatchPos = new BlockPos(5, 1, 3);
+        BlockPos baseChainPos = new BlockPos(3, 4, 3);
+        BlockPos extensionChainPos = new BlockPos(9, 4, 3);
 
         scene.idle(10);
         show(scene, vaults, Direction.UP);
@@ -80,7 +81,7 @@ public final class VaultPonderScenes {
         scene.idle(20);
         narrate(scene, util, 80,
             "Vaults, shafts and chain conveyors form the basic warehouse structure.",
-            new BlockPos(3, 0, 3));
+            new BlockPos(3, 1, 3));
         scene.idle(60);
 
         show(scene, stockTicker, Direction.DOWN);
@@ -106,18 +107,18 @@ public final class VaultPonderScenes {
         scene.idle(10);
         narrate(scene, util, 90,
             "Warehouse Stations must also be attached to a container; they report its contents and address.",
-            new BlockPos(2, 1, 3));
+            new BlockPos(2, 2, 3));
         scene.idle(50);
 
         narrate(scene, util, 80,
             "Set each station's address with a clipboard, for example A, B and C.",
-            new BlockPos(2, 1, 3));
+            new BlockPos(2, 2, 3));
         scene.idle(20);
-        label(scene, util, "A", new BlockPos(1, 1, 3));
+        label(scene, util, "A", new BlockPos(1, 2, 3));
         scene.idle(10);
-        label(scene, util, "B", new BlockPos(2, 1, 3));
+        label(scene, util, "B", new BlockPos(2, 2, 3));
         scene.idle(10);
-        label(scene, util, "C", new BlockPos(3, 1, 3));
+        label(scene, util, "C", new BlockPos(3, 2, 3));
         scene.idle(50);
 
         show(scene, destinationPackagers, Direction.DOWN);
@@ -130,7 +131,7 @@ public final class VaultPonderScenes {
         scene.idle(15);
         narrate(scene, util, 90,
             "Destination packagers use Stock Links to join the network; frogports deliver packages to their matching address.",
-            new BlockPos(1, 0, 5));
+            new BlockPos(1, 1, 5));
         scene.idle(60);
 
         show(scene, transitPackager, Direction.DOWN);
@@ -148,7 +149,7 @@ public final class VaultPonderScenes {
         scene.idle(10);
         narrate(scene, util, 80,
             "Both the checkpoint and the Stock Ticker need a Stock Keeper, such as a blaze burner.",
-            new BlockPos(6, 0, 4));
+            new BlockPos(6, 1, 4));
         scene.idle(50);
 
         narrate(scene, util, 110,
@@ -184,19 +185,19 @@ public final class VaultPonderScenes {
 
         narrate(scene, util, 80,
             "Frogports receive the packages, and the receiving packagers unpack them into the target vaults.",
-            new BlockPos(1, 2, 2));
+            new BlockPos(1, 3, 2));
         scene.idle(20);
-        receive(scene, new BlockPos(1, 2, 2), boxA);
+        receive(scene, new BlockPos(1, 3, 2), boxA);
         scene.idle(20);
-        unpack(scene, new BlockPos(1, 1, 2), boxA);
+        unpack(scene, new BlockPos(1, 2, 2), boxA);
         scene.idle(50);
 
         wifi(scene, stockTickerPos);
-        wifi(scene, new BlockPos(1, 0, 6));
-        create(scene, new BlockPos(1, 0, 5), boxA);
+        wifi(scene, new BlockPos(1, 1, 6));
+        create(scene, new BlockPos(1, 1, 5), boxA);
         narrate(scene, util, 100,
             "Stock Links on destination packagers let the Stock Ticker order items from those warehouses. Right-click the keeper to order.",
-            new BlockPos(1, 0, 5));
+            new BlockPos(1, 1, 5));
         scene.idle(60);
 
         narrate(scene, util, 100,
@@ -205,12 +206,12 @@ public final class VaultPonderScenes {
         scene.idle(30);
         narrate(scene, util, 90,
             "After setting the address, sneak-right-click the keeper to create a sorting task.",
-            new BlockPos(6, 0, 4));
+            new BlockPos(6, 1, 4));
         scene.idle(40);
 
         narrate(scene, util, 100,
             "The task sorts by filter and moves items into sturdy or brass vaults by the configured thresholds.",
-            new BlockPos(1, 0, 2));
+            new BlockPos(1, 1, 2));
         scene.idle(60);
 
         narrate(scene, util, 90,
