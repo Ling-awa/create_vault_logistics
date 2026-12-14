@@ -57,7 +57,7 @@ public final class VaultPonderScenes {
         Selection checkpoint = util.select().position(6, 1, 3);
         Selection stations = util.select().fromTo(1, 2, 3, 3, 2, 3);
         Selection destinationPackagers = util.select().fromTo(1, 1, 5, 3, 1, 5);
-        Selection destinationLinks = util.select().fromTo(1, 1, 6, 3, 1, 6);
+        Selection destinationLinks = util.select().fromTo(1, 2, 5, 3, 2, 5);
         Selection senderFrogs = util.select().fromTo(1, 2, 5, 3, 2, 5);
         Selection receiverFrogs = util.select().fromTo(1, 3, 2, 3, 3, 2);
         Selection transitPackager = util.select().position(5, 2, 2);
@@ -193,7 +193,7 @@ public final class VaultPonderScenes {
         scene.idle(50);
 
         wifi(scene, stockTickerPos);
-        wifi(scene, new BlockPos(1, 1, 6));
+        wifi(scene, new BlockPos(1, 2, 5));
         create(scene, new BlockPos(1, 1, 5), boxA);
         narrate(scene, util, 100,
             "Stock Links on destination packagers let the Stock Ticker order items from those warehouses. Right-click the keeper to order.",
@@ -236,6 +236,8 @@ public final class VaultPonderScenes {
             .attachKeyFrame()
             .placeNearTarget()
             .pointAt(util.vector().centerOf(point));
+        // Keep the next line from appearing before this one has finished.
+        scene.idle(duration + 5);
     }
 
     private static void label(CreateSceneBuilder scene, SceneBuildingUtil util, String text, BlockPos point) {
@@ -245,6 +247,7 @@ public final class VaultPonderScenes {
             .colored(PonderPalette.BLUE)
             .placeNearTarget()
             .pointAt(util.vector().centerOf(point));
+        scene.idle(45);
     }
 
     private static ItemStack box(String address) {
