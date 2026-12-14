@@ -112,6 +112,7 @@
   "create_vault_logistics.ponder.inbound_checkpoint.text_15": "The inbound packagers are not linked. Their frogports receive packages and unpack them into the vaults.",
   "create_vault_logistics.ponder.inbound_checkpoint.text_16": "Stock Links on destination packagers let the Stock Ticker order items from those warehouses. Right-click the keeper to order.",
   "create_vault_logistics.ponder.inbound_checkpoint.text_17": "Right-click the checkpoint to set the transit address, priority and filters.",
-  "create_vault_logistics.ponder.inbound_checkpoint.text_18": "Add more plain packagers and frogports to the transit warehouse to increase parallelism; set the limit per address in the checkpoint.",
-  "create_vault_logistics.ponder.inbound_checkpoint.text_19": "The number of packagers on the transit warehouse limits the maximum parallel speed."
+  "create_vault_logistics.ponder.inbound_checkpoint.text_18": "Items first go to containers whose filter matches, then to containers already holding the same item, and finally by priority.",
+  "create_vault_logistics.ponder.inbound_checkpoint.text_19": "Add more plain packagers and frogports to the transit warehouse to increase parallelism; set the limit per address in the checkpoint.",
+  "create_vault_logistics.ponder.inbound_checkpoint.text_20": "The number of packagers on the transit warehouse limits the maximum parallel speed."
 }

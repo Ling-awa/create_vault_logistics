@@ -211,6 +211,10 @@ public final class VaultPonderScenes {
             "Right-click the checkpoint to set the transit address, priority and filters.",
             checkpointPos);
         scene.idle(30);
+        narrate(scene, util, 100,
+            "Items first go to containers whose filter matches, then to containers already holding the same item, and finally by priority.",
+            checkpointPos);
+        scene.idle(30);
 
         narrate(scene, util, 90,
             "Add more plain packagers and frogports to the transit warehouse to increase parallelism; set the limit per address in the checkpoint.",

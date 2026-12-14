@@ -112,6 +112,7 @@
   "create_vault_logistics.ponder.inbound_checkpoint.text_15": "这一排是入库打包机，不接网络；上方蛙港接收包裹，打包机把包裹拆进仓库。",
   "create_vault_logistics.ponder.inbound_checkpoint.text_16": "目标打包机接上仓储链接站后，仓储发报机就能按库存下单；右键管理员即可下单。",
   "create_vault_logistics.ponder.inbound_checkpoint.text_17": "右键检查站可以设置中转地址、优先级和过滤。",
-  "create_vault_logistics.ponder.inbound_checkpoint.text_18": "在中转仓库上增加普通打包机和蛙港可以提高并行；在检查站的地址设置里调整并行上限。",
-  "create_vault_logistics.ponder.inbound_checkpoint.text_19": "中转仓库上的打包机数量决定最大并行速度。"
+  "create_vault_logistics.ponder.inbound_checkpoint.text_18": "物品会优先进入符合过滤的容器，其次是寻找有相同物品的容器，最后按照优先级排序。",
+  "create_vault_logistics.ponder.inbound_checkpoint.text_19": "在中转仓库上增加普通打包机和蛙港可以提高并行；在检查站的地址设置里调整并行上限。",
+  "create_vault_logistics.ponder.inbound_checkpoint.text_20": "中转仓库上的打包机数量决定最大并行速度。"
 }
