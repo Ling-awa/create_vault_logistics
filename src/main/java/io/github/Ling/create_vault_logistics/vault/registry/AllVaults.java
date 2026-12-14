@@ -99,7 +99,8 @@ public final class AllVaults {
     /** 鍏ュ簱浠撳簱绔欑偣锛氳创瀹瑰櫒/淇濋櫓搴擄紝鍙戝竷鍦板潃涓庡閲忋€?*/
     public static final DeferredBlock<WarehouseStationBlock> WAREHOUSE_STATION = BLOCKS.register(
         "warehouse_station", () -> new WarehouseStationBlock(
-            BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL).noOcclusion()));
+            BlockBehaviour.Properties.of().strength(1.5f, 6.0f).requiresCorrectToolForDrops()
+                .sound(SoundType.METAL).noOcclusion()));
     public static final DeferredItem<BlockItem> WAREHOUSE_STATION_ITEM = ITEMS.register(
         "warehouse_station", () -> new WarehouseStationBlockItem(WAREHOUSE_STATION.get(), new Item.Properties()));
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<WarehouseStationBlockEntity>>
@@ -109,7 +110,8 @@ public final class AllVaults {
 
     public static final DeferredBlock<InboundCheckpointBlock> INBOUND_CHECKPOINT = BLOCKS.register(
         "inbound_checkpoint", () -> new InboundCheckpointBlock(
-            BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL).noOcclusion()));
+            BlockBehaviour.Properties.of().strength(1.5f, 6.0f).requiresCorrectToolForDrops()
+                .sound(SoundType.METAL).noOcclusion()));
     public static final DeferredItem<BlockItem> INBOUND_CHECKPOINT_ITEM = ITEMS.register(
         "inbound_checkpoint", () -> new InboundCheckpointBlockItem(
             INBOUND_CHECKPOINT.get(), new Item.Properties()));

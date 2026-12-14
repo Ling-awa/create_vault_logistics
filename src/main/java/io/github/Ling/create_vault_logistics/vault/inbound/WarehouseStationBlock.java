@@ -1,6 +1,7 @@
 package io.github.Ling.create_vault_logistics.vault.inbound;
 
 import com.simibubi.create.AllShapes;
+import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import com.simibubi.create.foundation.block.IBE;
 import com.mojang.serialization.MapCodec;
 
@@ -33,7 +34,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * 它读取所贴方块的容量，而不是在周围随便找一个容器。
  */
 public class WarehouseStationBlock extends FaceAttachedHorizontalDirectionalBlock
-    implements IBE<WarehouseStationBlockEntity> {
+    implements IBE<WarehouseStationBlockEntity>, IWrenchable {
 
     public static final MapCodec<WarehouseStationBlock> CODEC = simpleCodec(WarehouseStationBlock::new);
 

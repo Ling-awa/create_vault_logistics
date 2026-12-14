@@ -2,7 +2,7 @@
 
 **A Create addon for large-scale vault storage and package-driven warehouse logistics.**
 
-English first, then 中文. / 先英文，后中文。
+English first, then Chinese. / 先英文，后中文。
 
 ---
 

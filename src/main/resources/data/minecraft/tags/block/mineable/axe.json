@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "create_vault_logistics:inbound_checkpoint",
+    "create_vault_logistics:warehouse_station"
+  ]
+}
