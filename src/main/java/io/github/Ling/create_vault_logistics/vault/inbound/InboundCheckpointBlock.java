@@ -21,7 +21,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.BlockHitResult;
 
-/** 检查站：普通右键打开检查站配置；潜行右键打开检查站自己的排序阈值。整理任务由检查站旁的仓储管理员打开。 */
+/** 检查站：普通右键打开配置；潜行右键打开排序阈值。中转仓库可贴在背面容器，也可由同中转地址的站点提供。 */
 public class InboundCheckpointBlock extends StockTickerBlock {
 
     public InboundCheckpointBlock(Properties properties) {

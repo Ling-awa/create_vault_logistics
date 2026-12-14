@@ -20,11 +20,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.items.IItemHandler;
 
-import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork;
-import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointAddressSettings;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlock;
-import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseGasPlanner;
 
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 
@@ -266,41 +263,6 @@ public final class CCBGasCompat {
             ItemStack virtual = VirtualGasItems.createVirtualItem(gas.copyWithAmount(1));
             if (!virtual.isEmpty()) {
                 result.add(new GasContent(virtual, gas.getAmount(), capacities.get(i)));
-            }
-        }
-        return result;
-    }
-
-    /** Build the pure planner's per-block gas tank view for every addressed air vault. */
-    public static List<WarehouseGasPlanner.Station> snapshotGasStations(
-        ServerLevel level, InboundCheckpointBlockEntity checkpoint, String stagingAddress) {
-        List<WarehouseGasPlanner.Station> result = new ArrayList<>();
-        for (String address : checkpoint.addresses()) {
-            if (address.equals(stagingAddress)) {
-                continue;
-            }
-            WarehouseStationBlockEntity station =
-                InboundNetwork.station(level, checkpoint.frequency(), address);
-            if (station == null || station.isRemoved()) {
-                continue;
-            }
-            CheckpointAddressSettings settings = checkpoint.addressSettings(address);
-            GasHandler handler = gasHandler(station);
-            if (!settings.enabled() || !(handler instanceof GasStorageHandler storage)) {
-                continue;
-            }
-            List<WarehouseGasPlanner.Tank> tanks = new ArrayList<>();
-            for (int tank = 0; tank < storage.getTanks(); tank++) {
-                GasStack gas = storage.getGasInTank(tank);
-                ItemStack virtual = gas.isEmpty() ? ItemStack.EMPTY
-                    : VirtualGasItems.createVirtualItem(gas.copyWithAmount(1));
-                tanks.add(new WarehouseGasPlanner.Tank(
-                    storage.getTankMaxAmount(tank), virtual, gas.getAmount()));
-            }
-            if (!tanks.isEmpty()) {
-                result.add(new WarehouseGasPlanner.Station(
-                    address, true, tanks, settings::acceptsGas,
-                    !settings.filter().isEmpty()));
             }
         }
         return result;

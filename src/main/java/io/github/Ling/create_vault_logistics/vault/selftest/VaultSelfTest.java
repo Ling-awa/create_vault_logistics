@@ -2374,100 +2374,27 @@ public final class VaultSelfTest {
         if (!"frogport_test".equals(updateTag.getString("StagingAddress"))) {
             return fail("staging address is missing from the checkpoint update tag");
         }
-        checkpoint.setTaskDefaults(20, 1280, 8);
         CompoundTag savedCheckpoint = checkpoint.saveWithoutMetadata(level.registryAccess());
         checkpoint.setStagingAddress("");
-        checkpoint.setTaskDefaults(1, 2, 3);
         checkpoint.loadWithComponents(savedCheckpoint, level.registryAccess());
         if (!"frogport_test".equals(checkpoint.stagingAddress())) {
             return fail("staging address did not survive the checkpoint NBT round trip");
-        }
-        if (checkpoint.taskSturdyThreshold() != 20
-            || checkpoint.taskBrassThreshold() != 1280
-            || checkpoint.taskMaxInFlight() != 8) {
-            return fail("task defaults did not survive the checkpoint NBT round trip");
-        }
-        var taskData = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskSavedData.get(level);
-        var task = taskData.create(level, checkpoint,
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_STURDY_THRESHOLD,
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_BRASS_THRESHOLD,
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_MAX_IN_FLIGHT);
-        if (task == null || taskData.tasksAt(checkpointPos).size() != 1
-            || !"frogport_test".equals(task.stagingAddress())
-            || task.sturdyThreshold() != 20 || task.brassThreshold() != 1280) {
-            return fail("warehouse task was not created with the staging snapshot");
-        }
-        taskData.updateState(task.id(),
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.COMPLETED);
-        var replacement = taskData.create(level, checkpoint,
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_STURDY_THRESHOLD,
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_BRASS_THRESHOLD,
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_MAX_IN_FLIGHT);
-        if (replacement == null || replacement.id().equals(task.id())
-            || taskData.tasksAt(checkpointPos).size() != 1) {
-            return fail("a finished task blocked the next task");
-        }
-        if (!taskData.delete(checkpointPos, replacement.id())) {
-            return fail("replacement warehouse task could not be deleted");
         }
         if (!checkpoint.setStagingAddress("missing_warehouse")
             || !"missing_warehouse".equals(checkpoint.stagingAddress())) {
             return fail("checkpoint rejected an arbitrary package endpoint address");
         }
+        if (!checkpoint.setStagingAddress("ledger_test")) {
+            return fail("checkpoint could not use an existing station as transit");
+        }
+        if (checkpoint.stagingWarehouses().isEmpty() || !checkpoint.hasNormalStagingWork()) {
+            return fail("checkpoint without an attached container did not see the staging station");
+        }
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] unattached checkpoint uses staging station container");
         if (!checkpoint.setStagingAddress("")) {
             return fail("checkpoint could not clear the staging address");
         }
-
-        // The planner must read real station inventories and route low-count items to sturdy.
-        BlockPos sturdyPos = vaultPos.offset(5, 0, 0);
-        BlockPos sturdyStationPos = sturdyPos.above();
-        clearRegion(level, sturdyPos.offset(-1, -2, -1), sturdyStationPos.offset(1, 1, 1));
-        VaultVariant sturdyVariant = VaultVariants.byId("iron_sturdy_vault").orElseThrow();
-        level.setBlockAndUpdate(sturdyPos, AllVaults.block(sturdyVariant).defaultBlockState());
-        level.setBlockAndUpdate(sturdyStationPos, stationBlock.defaultBlockState()
-            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
-                Direction.NORTH)
-            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
-                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
-        if (!(level.getBlockEntity(sturdyStationPos)
-            instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity sturdyStation)) {
-            return fail("no sturdy station for the planner check");
-        }
-        CompoundTag sturdyTag = new CompoundTag();
-        sturdyTag.putUUID("Freq", network);
-        sturdyTag.putString("Address", "planner_sturdy");
-        sturdyStation.loadWithComponents(sturdyTag, level.registryAccess());
-        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(sturdyStation);
-        vault.storage().insertStacked(new ItemStack(Items.OAK_PLANKS, 10));
-
-        var plannerTask = new io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask(
-            UUID.randomUUID(), network, checkpointPos,
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_STURDY_THRESHOLD,
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask.DEFAULT_BRASS_THRESHOLD,
-            8, "frogport_test", 1,
-            io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.PLANNED);
-        var plannerPlan = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseRebalancePlanner
-            .planEvacuation(level, checkpoint, plannerTask);
-        int planksMoved = 0;
-        for (var batch : plannerPlan.batches()) {
-            if (!batch.sourceAddress().equals("ledger_test")
-                || !batch.targetAddress().equals("planner_sturdy")) {
-                continue;
-            }
-            for (ItemStack stack : batch.contents()) {
-                if (stack.is(Items.OAK_PLANKS)) {
-                    planksMoved += stack.getCount();
-                }
-            }
-        }
-        if (planksMoved != 10) {
-            return fail("planner moved " + planksMoved + " planks to sturdy, expected 10");
-        }
-
-        level.removeBlockEntity(sturdyStationPos);
-        level.setBlockAndUpdate(sturdyStationPos, Blocks.AIR.defaultBlockState());
-        breakVault(level, sturdyPos);
-        clearRegion(level, sturdyPos.offset(-2, -2, -2), sturdyStationPos.offset(2, 2, 2));
 
         level.removeBlockEntity(checkpointPos);
         level.setBlockAndUpdate(checkpointPos, Blocks.AIR.defaultBlockState());
@@ -2480,8 +2407,6 @@ public final class VaultSelfTest {
             firstVersion, second.version());
         CreateVaultLogistics.LOGGER.info(
             "[selftest] staging address: arbitrary endpoint/clear + checkpoint NBT round trip");
-        CreateVaultLogistics.LOGGER.info(
-            "[selftest] warehouse task: created with staging snapshot and deleted");
         return true;
     }
 

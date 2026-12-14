@@ -9,7 +9,6 @@ import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.storage.VaultStorage;
 import io.github.Ling.create_vault_logistics.vault.warehouse.GasContent;
-import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseGasPlanner;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -298,26 +297,6 @@ public final class GasCompatLoader {
             return (boolean) method.invoke(null, filter, virtualGas);
         } catch (ReflectiveOperationException failure) {
             return filter.isEmpty();
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    public static List<WarehouseGasPlanner.Station> snapshotGasStations(
-        ServerLevel level,
-        io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity checkpoint,
-        String stagingAddress) {
-        if (!available()) {
-            return List.of();
-        }
-        try {
-            Method method = Class.forName(BRIDGE).getMethod("snapshotGasStations",
-                ServerLevel.class,
-                io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity.class,
-                String.class);
-            return (List<WarehouseGasPlanner.Station>) method.invoke(
-                null, level, checkpoint, stagingAddress);
-        } catch (ReflectiveOperationException failure) {
-            return List.of();
         }
     }
 

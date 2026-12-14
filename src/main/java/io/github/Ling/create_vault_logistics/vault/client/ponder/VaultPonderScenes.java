@@ -100,7 +100,7 @@ public final class VaultPonderScenes {
         show(scene, checkpoint, Direction.DOWN);
         scene.idle(15);
         narrate(scene, util, 90,
-            "Place the Inbound Checkpoint against a container. The attached container becomes the transit warehouse.",
+            "Place the Inbound Checkpoint against a container, or leave it unattached and use Warehouse Stations with its transit address as the transit warehouses.",
             checkpointPos);
         scene.idle(60);
 
@@ -211,15 +211,6 @@ public final class VaultPonderScenes {
             "Right-click the checkpoint to set the transit address, priority and filters.",
             checkpointPos);
         scene.idle(30);
-        narrate(scene, util, 90,
-            "After setting the address, sneak-right-click the keeper to create a sorting task.",
-            new BlockPos(6, 1, 4));
-        scene.idle(40);
-
-        narrate(scene, util, 100,
-            "The task sorts by filter and moves items into sturdy or brass vaults by the configured thresholds.",
-            new BlockPos(1, 1, 2));
-        scene.idle(60);
 
         narrate(scene, util, 90,
             "Add more plain packagers and frogports to the transit warehouse to increase parallelism; set the limit per address in the checkpoint.",

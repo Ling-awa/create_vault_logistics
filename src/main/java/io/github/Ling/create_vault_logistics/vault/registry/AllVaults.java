@@ -24,7 +24,6 @@ import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBloc
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlock;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockItem;
-import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseTaskMenu;
 import io.github.Ling.create_vault_logistics.vault.item.MissingItem;
 
 import net.minecraft.core.component.DataComponentType;
@@ -88,10 +87,6 @@ public final class AllVaults {
         MENUS.register("inbound_checkpoint", () -> IMenuTypeExtension.create(
             (id, inventory, data) -> new InboundCheckpointMenu(
                 AllVaults.INBOUND_CHECKPOINT_MENU.get(), id, inventory, data)));
-    public static final DeferredHolder<MenuType<?>, MenuType<WarehouseTaskMenu>> WAREHOUSE_TASK_MENU =
-        MENUS.register("warehouse_task", () -> IMenuTypeExtension.create(
-            (id, inventory, data) -> new WarehouseTaskMenu(
-                AllVaults.WAREHOUSE_TASK_MENU.get(), id, inventory, data)));
     public static final DeferredHolder<MenuType<?>, MenuType<SortingConfigMenu>> SORTING_CONFIG_MENU =
         MENUS.register("sorting_config", () -> IMenuTypeExtension.create(
             (id, inventory, data) -> new SortingConfigMenu(

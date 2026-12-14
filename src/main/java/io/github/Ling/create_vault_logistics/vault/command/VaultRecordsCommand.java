@@ -114,10 +114,6 @@ public final class VaultRecordsCommand {
                     .executes(ctx -> auditWarehouses(ctx.getSource())))
                 .then(Commands.literal("packages")
                     .executes(ctx -> listChainPackages(ctx.getSource())))
-                .then(Commands.literal("tasks")
-                    .executes(ctx -> listWarehouseTasks(ctx.getSource())))
-                .then(Commands.literal("simulate")
-                    .executes(ctx -> simulateWarehouse(ctx.getSource())))
                 .then(Commands.argument("address", StringArgumentType.greedyString())
                     .executes(ctx -> listWarehouses(ctx.getSource(),
                         StringArgumentType.getString(ctx, "address")))))
@@ -356,67 +352,6 @@ public final class VaultRecordsCommand {
         source.sendSuccess(() -> Component.literal(
             "Audited " + audited + " warehouse(s) in " + level.dimension().location()), true);
         return audited;
-    }
-
-    private static int listWarehouseTasks(CommandSourceStack source) {
-        ServerLevel level = source.getLevel();
-        var tasks = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskSavedData
-            .get(level).all();
-        int shown = 0;
-        for (var task : tasks) {
-            if (shown++ >= 40) {
-                break;
-            }
-            source.sendSuccess(() -> Component.literal(String.format(
-                "%s state=%s checkpoint=%s sturdy<%d brass>%d inFlight=%d staging=%s",
-                shortId(task.id()), task.state(),
-                task.checkpointPos().toShortString(), task.sturdyThreshold(),
-                task.brassThreshold(), task.maxInFlight(),
-                task.stagingAddress().isBlank() ? "<unset>" : task.stagingAddress())), false);
-            if (task.state() == io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.PAUSED) {
-                String reason = task.pauseReason();
-                source.sendSuccess(() -> Component.literal("  reason: "
-                    + (reason.isBlank() ? "<not evaluated yet; wait ~10s or check latest.log>" : reason)), false);
-            }
-        }
-        source.sendSuccess(() -> Component.literal(
-            tasks.size() + " warehouse task(s) in " + level.dimension().location()), false);
-        return tasks.size();
-    }
-
-    private static int simulateWarehouse(CommandSourceStack source) {
-        ServerLevel level = source.getLevel();
-        var tasks = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskSavedData
-            .get(level).all();
-        var task = tasks.stream()
-            .filter(candidate -> candidate.state()
-                != io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.COMPLETED
-                && candidate.state()
-                != io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.CANCELLED
-                && candidate.state()
-                != io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskState.FAILED)
-            .findFirst().orElse(null);
-        if (task == null) {
-            source.sendFailure(Component.literal("No active warehouse task to simulate"));
-            return 0;
-        }
-        if (!(level.getBlockEntity(task.checkpointPos())
-            instanceof InboundCheckpointBlockEntity checkpoint)) {
-            source.sendFailure(Component.literal(
-                "No checkpoint at " + task.checkpointPos().toShortString()));
-            return 0;
-        }
-        var item = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseRebalancePlanner
-            .planEvacuation(level, checkpoint, task);
-        var fluid = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseFluidPlanner
-            .plan(level, checkpoint, task);
-        source.sendSuccess(() -> Component.literal(String.format(
-            "simulate %s itemBatches=%d itemUnresolved=%d fluidBatches=%d fluidUnresolved=%d",
-            shortId(task.id()), item.batches().size(),
-            item.unresolved().size(), fluid.batches().size(), fluid.unresolved().size())), false);
-        source.sendSuccess(() -> Component.literal(
-            "Simulation only: no packages were sent, no items/fluids were moved."), false);
-        return 1;
     }
 
     private static int listChainPackages(CommandSourceStack source) {

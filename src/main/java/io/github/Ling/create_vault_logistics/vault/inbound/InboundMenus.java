@@ -75,46 +75,6 @@ public final class InboundMenus {
         });
     }
 
-    /** 仓储管理员（烈焰人/坐骑）专用：整理任务设置，与检查站排序阈值界面分开。 */
-    public static void openTasks(Player player, InboundCheckpointBlockEntity checkpoint) {
-        checkpoint.sync();
-        player.openMenu(new MenuProvider() {
-            @Override
-            public Component getDisplayName() {
-                return Component.translatable("create_vault_logistics.gui.tasks_title");
-            }
-
-            @Override
-            public AbstractContainerMenu createMenu(int id, Inventory inventory, Player p) {
-                return new WarehouseTaskMenu(AllVaults.WAREHOUSE_TASK_MENU.get(), id, inventory, checkpoint);
-            }
-
-            @Override
-            public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
-                buffer.writeBlockPos(checkpoint.getBlockPos());
-                buffer.writeUtf(checkpoint.stagingAddress());
-                buffer.writeVarInt(checkpoint.taskSturdyThreshold());
-                buffer.writeVarInt(checkpoint.taskBrassThreshold());
-                buffer.writeVarInt(checkpoint.taskMaxInFlight());
-                java.util.List<io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask> tasks =
-                    java.util.List.of();
-                if (checkpoint.getLevel() instanceof net.minecraft.server.level.ServerLevel level) {
-                    tasks = io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTaskSavedData
-                        .get(level).tasksAt(checkpoint.getBlockPos());
-                }
-                buffer.writeVarInt(tasks.size());
-                for (var task : tasks) {
-                    buffer.writeUUID(task.id());
-                    buffer.writeVarInt(task.sturdyThreshold());
-                    buffer.writeVarInt(task.brassThreshold());
-                    buffer.writeVarInt(task.maxInFlight());
-                    buffer.writeUtf(task.state().name());
-                    buffer.writeUtf(task.stagingAddress());
-                }
-            }
-        });
-    }
-
     public static void openStation(Player player, WarehouseStationBlockEntity station) {
         station.setChanged();
         if (station.getLevel() != null) {

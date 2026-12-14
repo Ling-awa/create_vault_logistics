@@ -16,7 +16,6 @@ import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
-import io.github.Ling.create_vault_logistics.vault.warehouse.WarehouseTask;
 import io.github.Ling.create_vault_logistics.vault.warehouse.StockKey;
 
 import net.minecraft.core.BlockPos;
@@ -75,11 +74,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private long arrivalStart;
     private long sortRetryAt;
 
-    /** Last task settings, persisted so the task screen does not reset every time. */
-    private int taskSturdyThreshold = WarehouseTask.DEFAULT_STURDY_THRESHOLD;
-    private int taskBrassThreshold = WarehouseTask.DEFAULT_BRASS_THRESHOLD;
-    private int taskMaxInFlight = WarehouseTask.DEFAULT_MAX_IN_FLIGHT;
-
     /** Why the last dispatch could not move something (persisted across restarts). */
     private String lastFailure = "";
     private long lastFailureAt;
@@ -88,9 +82,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     private final FluidReservations fluidReservations = new FluidReservations();
     /** Gas balloons forwarded to a target but not unpacked yet. */
     private final GasReservations gasReservations = new GasReservations();
-    /** Packages moved by the last dispatch call; lets the task executor detect progress. */
+    /** Packages moved by the last dispatch call. */
     private int lastDispatchSent;
-    /** 整理任务的中转仓库地址；空表示未配置。 */
+    /** 中转仓库地址；同地址的仓储站点容器也会作为中转来源。 */
     private String stagingAddress = "";
     /** Active diagnostic file name under logs/create_vault_logistics/inbound/. */
     private String logFileName = "";
@@ -195,27 +189,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     public int sortGroupsLower() { return sortGroupsLower; }
     public int sortGroupsUpper() { return sortGroupsUpper; }
 
-    public int taskSturdyThreshold() { return taskSturdyThreshold; }
-    public int taskBrassThreshold() { return taskBrassThreshold; }
-    public int taskMaxInFlight() { return taskMaxInFlight; }
-
-    /** Remember the task-screen values so reopening it shows the last used numbers. */
-    public void setTaskDefaults(int sturdyThreshold, int brassThreshold, int maxInFlight) {
-        taskSturdyThreshold = Math.max(-1, sturdyThreshold);
-        taskBrassThreshold = Math.max(-1, brassThreshold);
-        taskMaxInFlight = Math.max(1,
-            Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT, maxInFlight));
-        log("CONFIG", "task defaults sturdy=" + taskSturdyThreshold
-            + " brass=" + taskBrassThreshold + " inFlight=" + taskMaxInFlight);
-        setChanged();
-    }
-
     public String stagingAddress() {
         return stagingAddress;
     }
 
     /**
-     * 手动设置整理任务的中转地址。
+     * 设置中转仓库地址。检查站可以直接贴在容器上使用；设置该地址后，同地址的仓储站点
+     * 链接的容器也会被当作中转仓库，此时检查站可以不贴任何容器。
      *
      * <p>staging 是**包裹路由地址**，不要求它是仓库站点：可以直接填 Frogport、锁链端口或其他
      * 包裹接收端的地址。真正能否送达由发送时的 Create 物流网络决定。
@@ -338,7 +318,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return worldPosition.relative(inputDirection());
     }
 
-    /** 分拣仓库：地址等于检查站 staging 地址的站点。它们不是存储仓库。 */
+    /** 中转仓库站点：地址等于检查站中转地址的站点。它们不是存储仓库。 */
     public List<WarehouseStationBlockEntity> stagingWarehouses() {
         if (level == null || level.isClientSide || frequency == null || stagingAddress.isBlank()) {
             return List.of();
@@ -372,6 +352,32 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             List<PackagerBlockEntity> ports = SendPorts.find(level, pos);
             ports.removeIf(port -> !SendPorts.isUsable(port));
             sources.add(new StagingSource(pos, handler, ports));
+        }
+        return sources;
+    }
+
+    /**
+     * All transit sources: the attached back container (if any) plus each staging-address
+     * station container. This is what lets an unattached checkpoint work when a station
+     * with its transit address supplies the container.
+     */
+    private List<StagingSource> transitSources() {
+        if (level == null || level.isClientSide) {
+            return List.of();
+        }
+        List<StagingSource> sources = new ArrayList<>();
+        IItemHandler back = inputHandler();
+        if (back != null) {
+            List<PackagerBlockEntity> ports = SendPorts.find(level, stagingAnchor());
+            ports.removeIf(port -> !SendPorts.isUsable(port));
+            sources.add(new StagingSource(stagingAnchor(), back, ports));
+        }
+        for (StagingSource source : stagingWarehouseSources()) {
+            boolean duplicate = sources.stream()
+                .anyMatch(existing -> existing.container().equals(source.container()));
+            if (!duplicate) {
+                sources.add(source);
+            }
         }
         return sources;
     }
@@ -514,9 +520,17 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (level == null || level.isClientSide || !GasCompatLoader.available()) {
             return TypeDispatch.NONE;
         }
-        IItemHandler transit = inputHandler();
+        int sent = 0;
+        for (StagingSource source : transitSources()) {
+            sent += dispatchGasPackages(source.handler(), source.ports(), includeRebalance);
+        }
+        return new TypeDispatch(sent);
+    }
+
+    private int dispatchGasPackages(IItemHandler transit, List<PackagerBlockEntity> ports,
+                                    boolean includeRebalance) {
         if (transit == null) {
-            return TypeDispatch.NONE;
+            return 0;
         }
         long now = level.getGameTime();
         List<ItemStack> candidates = new ArrayList<>();
@@ -531,13 +545,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             candidates.add(box.copy());
         }
         if (candidates.isEmpty()) {
-            return TypeDispatch.NONE;
+            return 0;
         }
         log("GAS", "staging balloons=" + candidates.size());
-        List<PackagerBlockEntity> ports = sendPorts();
         if (ports.isEmpty()) {
             fail("no send ports: no plain packager on the staging container");
-            return TypeDispatch.NONE;
+            return 0;
         }
         // Stable sort: normal inbound is always attempted before rebalance work.
         candidates.sort(Comparator.comparingInt(
@@ -586,7 +599,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 target.address());
         }
         log("GAS", "done sent=" + sent);
-        return new TypeDispatch(sent);
+        return sent;
     }
 
     /** Slots shift after an extraction, so match by value instead of a stale index. */
@@ -924,7 +937,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return;
         }
         IItemHandler transit = inputHandler();
-        if (transit == null) {
+        // The checkpoint may be placed without an attached container; staging-address
+        // stations still provide transit containers. Only bail when every source is absent.
+        if (transit == null && stagingWarehouseSources().isEmpty()) {
             return;
         }
         InputSnapshot input = readInput();
@@ -1004,9 +1019,17 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (level == null || level.isClientSide || frequency == null) {
             return TypeDispatch.NONE;
         }
-        IItemHandler transit = inputHandler();
+        int sent = 0;
+        for (StagingSource source : transitSources()) {
+            sent += dispatchFluidPackages(source.handler(), source.ports(), includeRebalance);
+        }
+        return new TypeDispatch(sent);
+    }
+
+    private int dispatchFluidPackages(IItemHandler transit, List<PackagerBlockEntity> ports,
+                                      boolean includeRebalance) {
         if (transit == null) {
-            return TypeDispatch.NONE;
+            return 0;
         }
         long now = level.getGameTime();
 
@@ -1034,13 +1057,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             sources.add(box.copy());
         }
         if (sources.isEmpty()) {
-            return TypeDispatch.NONE;
+            return 0;
         }
         log("FLUID", "staging packages=" + sources.size());
-        List<PackagerBlockEntity> ports = sendPorts();
         if (ports.isEmpty()) {
             fail("no send ports: no plain packager on the staging container");
-            return TypeDispatch.NONE;
+            return 0;
         }
 
         Map<String, FluidTargetCapacity> targets = new LinkedHashMap<>();
@@ -1119,7 +1141,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             }
         }
         log("FLUID", "done sent=" + sentPackages);
-        return new TypeDispatch(sentPackages);
+        return sentPackages;
     }
 
     /**
@@ -2559,9 +2581,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         tag.putInt("SortGroupsUpper", sortGroupsUpper);
         tag.putLong("SortArrivalStart", arrivalStart);
         tag.putLong("SortRetryAt", sortRetryAt);
-        tag.putInt("TaskSturdy", taskSturdyThreshold);
-        tag.putInt("TaskBrass", taskBrassThreshold);
-        tag.putInt("TaskMaxInFlight", taskMaxInFlight);
         tag.putString("LastFailure", lastFailure);
         tag.putLong("LastFailureAt", lastFailureAt);
         ListTag settingsTag = new ListTag();
@@ -2600,14 +2619,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         sortGroupsUpper = tag.getInt("SortGroupsUpper");
         arrivalStart = tag.getLong("SortArrivalStart");
         sortRetryAt = tag.getLong("SortRetryAt");
-        taskSturdyThreshold = tag.contains("TaskSturdy")
-            ? Math.max(-1, tag.getInt("TaskSturdy")) : WarehouseTask.DEFAULT_STURDY_THRESHOLD;
-        taskBrassThreshold = tag.contains("TaskBrass")
-            ? Math.max(-1, tag.getInt("TaskBrass")) : WarehouseTask.DEFAULT_BRASS_THRESHOLD;
-        taskMaxInFlight = tag.contains("TaskMaxInFlight")
-            ? Math.max(1, Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT,
-                tag.getInt("TaskMaxInFlight")))
-            : WarehouseTask.DEFAULT_MAX_IN_FLIGHT;
         lastFailure = tag.getString("LastFailure");
         lastFailureAt = tag.getLong("LastFailureAt");
         addressConfigs.clear();
