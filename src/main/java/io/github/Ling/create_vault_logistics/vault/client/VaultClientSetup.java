@@ -9,8 +9,10 @@ import com.simibubi.create.foundation.model.ModelSwapper;
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
 import io.github.Ling.create_vault_logistics.vault.VaultVariants;
+import io.github.Ling.create_vault_logistics.vault.client.ponder.VaultPonderPlugin;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 
+import net.createmod.ponder.foundation.PonderIndex;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockModelShaper;
@@ -18,9 +20,11 @@ import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 
@@ -60,6 +64,29 @@ public final class VaultClientSetup {
         event.enqueueWork(() -> {
             ItemBlockRenderTypes.setRenderLayer(AllVaults.INBOUND_CHECKPOINT.get(), RenderType.cutoutMipped());
         });
+    }
+
+    /**
+     * Register early: Ponder's own client setup calls PonderIndex.registerAll(), so a
+     * plugin added at the default priority may miss the first registration pass.
+     */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    static void registerPonderPlugin(FMLClientSetupEvent event) {
+        event.enqueueWork(() -> PonderIndex.addPlugin(new VaultPonderPlugin()));
+    }
+
+    /**
+     * If another mod's client setup already ran PonderIndex.registerAll(), adding our
+     * plugin afterwards is not enough; re-register once all mods are loaded.
+     */
+    @SubscribeEvent
+    static void ensurePonderScene(FMLLoadCompleteEvent event) {
+        if (!PonderIndex.getSceneAccess().doScenesExistForId(
+            CreateVaultLogistics.asResource("inbound_checkpoint"))) {
+            CreateVaultLogistics.LOGGER.warn(
+                "[ponder] inbound_checkpoint was not registered during client setup; reloading Ponder");
+            PonderIndex.reload();
+        }
     }
 
     @SubscribeEvent

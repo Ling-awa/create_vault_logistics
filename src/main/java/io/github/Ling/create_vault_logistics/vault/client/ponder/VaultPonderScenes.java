@@ -1,0 +1,314 @@
+package io.github.Ling.create_vault_logistics.vault.client.ponder;
+
+import java.util.Iterator;
+import java.util.List;
+
+import com.simibubi.create.content.kinetics.chainConveyor.ChainConveyorBlockEntity;
+import com.simibubi.create.content.kinetics.chainConveyor.ChainConveyorPackage;
+import com.simibubi.create.content.logistics.box.PackageItem;
+import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
+import com.simibubi.create.content.logistics.packagePort.frogport.FrogportBlockEntity;
+import com.simibubi.create.content.logistics.packagerLink.WiFiParticle;
+import com.simibubi.create.foundation.ponder.CreateSceneBuilder;
+
+import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
+
+import net.createmod.catnip.math.Pointing;
+import net.createmod.ponder.api.PonderPalette;
+import net.createmod.ponder.api.scene.SceneBuilder;
+import net.createmod.ponder.api.scene.SceneBuildingUtil;
+import net.createmod.ponder.api.scene.Selection;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * A single walk-through of the inbound checkpoint: bind the network, place the
+ * checkpoint and stations, insert a package, watch the transit packagers send it
+ * through frogports and chain conveyors, then configure the task/parallelism.
+ *
+ * <p>The Ponder world is only a stage: the animations below modify the same block
+ * entity fields that Create's own packager/frogport/chain-conveyor Ponder scenes use,
+ * instead of running the real logistics network.
+ */
+public final class VaultPonderScenes {
+
+    private VaultPonderScenes() {
+    }
+
+    public static void inboundCheckpoint(SceneBuilder builder, SceneBuildingUtil util) {
+        CreateSceneBuilder scene = new CreateSceneBuilder(builder);
+        scene.title("inbound_checkpoint", "Inbound Checkpoint");
+        scene.configureBasePlate(0, 0, 11);
+        scene.scaleSceneView(0.8f);
+        scene.setSceneOffsetY(-0.5f);
+        scene.showBasePlate();
+
+        Selection vaults = util.select()
+            .fromTo(1, 0, 2, 3, 0, 4)
+            .add(util.select().fromTo(5, 0, 2, 7, 0, 2));
+        Selection chain = util.select()
+            .position(3, 3, 3)
+            .add(util.select().fromTo(9, 0, 3, 9, 3, 3));
+        Selection stockTicker = util.select().position(7, 0, 3);
+        Selection checkpoint = util.select().position(6, 0, 3);
+        Selection stations = util.select().fromTo(1, 1, 3, 3, 1, 3);
+        Selection destinationPackagers = util.select().fromTo(1, 0, 5, 3, 0, 5);
+        Selection destinationLinks = util.select().fromTo(1, 0, 6, 3, 0, 6);
+        Selection senderFrogs = util.select().fromTo(1, 1, 5, 3, 1, 5);
+        Selection receiverFrogs = util.select().fromTo(1, 2, 2, 3, 2, 2);
+        Selection transitPackager = util.select().position(5, 1, 2);
+        Selection transitFrog = util.select().position(5, 2, 2);
+        Selection hatch = util.select().position(5, 0, 3);
+        Selection burners = util.select().position(6, 0, 4)
+            .add(util.select().position(7, 0, 4));
+
+        BlockPos stockTickerPos = new BlockPos(7, 0, 3);
+        BlockPos checkpointPos = new BlockPos(6, 0, 3);
+        BlockPos transitPackagerPos = new BlockPos(5, 1, 2);
+        BlockPos transitFrogPos = new BlockPos(5, 2, 2);
+        BlockPos hatchPos = new BlockPos(5, 0, 3);
+        BlockPos baseChainPos = new BlockPos(3, 3, 3);
+        BlockPos extensionChainPos = new BlockPos(9, 3, 3);
+
+        scene.idle(10);
+        show(scene, vaults, Direction.UP);
+        scene.idle(10);
+        show(scene, chain, Direction.DOWN);
+        scene.idle(20);
+        narrate(scene, util, 80,
+            "Vaults, shafts and chain conveyors form the basic warehouse structure.",
+            new BlockPos(3, 0, 3));
+        scene.idle(60);
+
+        show(scene, stockTicker, Direction.DOWN);
+        scene.idle(15);
+        scene.overlay()
+            .showControls(util.vector().topOf(stockTickerPos), Pointing.DOWN, 40)
+            .rightClick()
+            .withItem(AllVaults.INBOUND_CHECKPOINT_ITEM.get().getDefaultInstance());
+        scene.idle(10);
+        narrate(scene, util, 90,
+            "Hold the Inbound Checkpoint or a Warehouse Station and right-click the Stock Ticker to copy its frequency.",
+            stockTickerPos);
+        scene.idle(60);
+
+        show(scene, checkpoint, Direction.DOWN);
+        scene.idle(15);
+        narrate(scene, util, 90,
+            "Place the Inbound Checkpoint against a container. The attached container becomes the transit warehouse.",
+            checkpointPos);
+        scene.idle(60);
+
+        show(scene, stations, Direction.DOWN);
+        scene.idle(10);
+        narrate(scene, util, 90,
+            "Warehouse Stations must also be attached to a container; they report its contents and address.",
+            new BlockPos(2, 1, 3));
+        scene.idle(50);
+
+        narrate(scene, util, 80,
+            "Set each station's address with a clipboard, for example A, B and C.",
+            new BlockPos(2, 1, 3));
+        scene.idle(20);
+        label(scene, util, "A", new BlockPos(1, 1, 3));
+        scene.idle(10);
+        label(scene, util, "B", new BlockPos(2, 1, 3));
+        scene.idle(10);
+        label(scene, util, "C", new BlockPos(3, 1, 3));
+        scene.idle(50);
+
+        show(scene, destinationPackagers, Direction.DOWN);
+        scene.idle(5);
+        show(scene, destinationLinks, Direction.DOWN);
+        scene.idle(5);
+        show(scene, senderFrogs, Direction.DOWN);
+        scene.idle(5);
+        show(scene, receiverFrogs, Direction.DOWN);
+        scene.idle(15);
+        narrate(scene, util, 90,
+            "Destination packagers use Stock Links to join the network; frogports deliver packages to their matching address.",
+            new BlockPos(1, 0, 5));
+        scene.idle(60);
+
+        show(scene, transitPackager, Direction.DOWN);
+        scene.idle(5);
+        show(scene, transitFrog, Direction.DOWN);
+        scene.idle(5);
+        show(scene, hatch, Direction.DOWN);
+        scene.idle(10);
+        narrate(scene, util, 100,
+            "The transit warehouse needs a plain packager and a frogport. Do not link it to the network or power it.",
+            transitPackagerPos);
+        scene.idle(60);
+
+        show(scene, burners, Direction.DOWN);
+        scene.idle(10);
+        narrate(scene, util, 80,
+            "Both the checkpoint and the Stock Ticker need a Stock Keeper, such as a blaze burner.",
+            new BlockPos(6, 0, 4));
+        scene.idle(50);
+
+        narrate(scene, util, 110,
+            "Sneak-right-click the checkpoint to configure sorting. Every lower bound must be met, or any upper bound forces sorting.",
+            checkpointPos);
+        scene.idle(20);
+        scene.overlay()
+            .showControls(util.vector().topOf(checkpointPos), Pointing.DOWN, 40)
+            .rightClick();
+        scene.idle(50);
+
+        ItemStack boxA = box("A");
+        scene.overlay()
+            .showControls(util.vector().topOf(hatchPos), Pointing.DOWN, 40)
+            .rightClick()
+            .withItem(boxA);
+        scene.idle(10);
+        narrate(scene, util, 90,
+            "Insert a package into the transit warehouse through an Item Hatch. The checkpoint will read and sort it.",
+            hatchPos);
+        scene.idle(50);
+
+        scene.world().setKineticSpeed(chain, 32);
+        ItemStack boxB = box("B");
+        ItemStack boxC = box("C");
+        animateTransit(scene, transitPackagerPos, transitFrogPos, baseChainPos, extensionChainPos, boxA);
+        animateTransit(scene, transitPackagerPos, transitFrogPos, baseChainPos, extensionChainPos, boxB);
+        animateTransit(scene, transitPackagerPos, transitFrogPos, baseChainPos, extensionChainPos, boxC);
+        narrate(scene, util, 100,
+            "The checkpoint repacks the sorted contents with the transit packagers and sends them to A, B and C.",
+            transitPackagerPos);
+        scene.idle(70);
+
+        narrate(scene, util, 80,
+            "Frogports receive the packages, and the receiving packagers unpack them into the target vaults.",
+            new BlockPos(1, 2, 2));
+        scene.idle(20);
+        receive(scene, new BlockPos(1, 2, 2), boxA);
+        scene.idle(20);
+        unpack(scene, new BlockPos(1, 1, 2), boxA);
+        scene.idle(50);
+
+        wifi(scene, stockTickerPos);
+        wifi(scene, new BlockPos(1, 0, 6));
+        create(scene, new BlockPos(1, 0, 5), boxA);
+        narrate(scene, util, 100,
+            "Stock Links on destination packagers let the Stock Ticker order items from those warehouses. Right-click the keeper to order.",
+            new BlockPos(1, 0, 5));
+        scene.idle(60);
+
+        narrate(scene, util, 100,
+            "Right-click the checkpoint to set the transit address, priority and filters.",
+            checkpointPos);
+        scene.idle(30);
+        narrate(scene, util, 90,
+            "After setting the address, sneak-right-click the keeper to create a sorting task.",
+            new BlockPos(6, 0, 4));
+        scene.idle(40);
+
+        narrate(scene, util, 100,
+            "The task sorts by filter and moves items into sturdy or brass vaults by the configured thresholds.",
+            new BlockPos(1, 0, 2));
+        scene.idle(60);
+
+        narrate(scene, util, 90,
+            "Add more plain packagers and frogports to the transit warehouse to increase parallelism; set the limit per address in the checkpoint.",
+            transitPackagerPos);
+        scene.idle(40);
+        narrate(scene, util, 80,
+            "The number of packagers on the transit warehouse limits the maximum parallel speed.",
+            transitPackagerPos);
+        scene.idle(60);
+    }
+
+    private static void show(CreateSceneBuilder scene, Selection selection, Direction direction) {
+        scene.world().showSection(selection, direction);
+    }
+
+    private static void narrate(CreateSceneBuilder scene, SceneBuildingUtil util, int duration,
+                                String text, BlockPos point) {
+        scene.overlay()
+            .showText(duration)
+            .text(text)
+            .attachKeyFrame()
+            .placeNearTarget()
+            .pointAt(util.vector().centerOf(point));
+    }
+
+    private static void label(CreateSceneBuilder scene, SceneBuildingUtil util, String text, BlockPos point) {
+        scene.overlay()
+            .showText(40)
+            .text(text)
+            .colored(PonderPalette.BLUE)
+            .placeNearTarget()
+            .pointAt(util.vector().centerOf(point));
+    }
+
+    private static ItemStack box(String address) {
+        ItemStack box = PackageItem.containing(List.of(new ItemStack(Items.DIAMOND, 4)));
+        PackageItem.addAddress(box, address);
+        return box;
+    }
+
+    private static void animateTransit(CreateSceneBuilder scene, BlockPos packagerPos, BlockPos frogPos,
+                                       BlockPos fromChain, BlockPos toChain, ItemStack box) {
+        create(scene, packagerPos, box);
+        scene.idle(20);
+        clear(scene, packagerPos);
+        send(scene, frogPos, box);
+        scene.idle(20);
+        travel(scene, fromChain, toChain);
+        scene.idle(25);
+    }
+
+    private static void create(CreateSceneBuilder scene, BlockPos pos, ItemStack box) {
+        scene.world().modifyBlockEntity(pos, PackagerBlockEntity.class, be -> {
+            be.animationTicks = PackagerBlockEntity.CYCLE;
+            be.animationInward = false;
+            be.heldBox = box.copy();
+        });
+    }
+
+    private static void unpack(CreateSceneBuilder scene, BlockPos pos, ItemStack box) {
+        scene.world().modifyBlockEntity(pos, PackagerBlockEntity.class, be -> {
+            be.animationTicks = PackagerBlockEntity.CYCLE;
+            be.animationInward = true;
+            be.previouslyUnwrapped = box.copy();
+        });
+    }
+
+    private static void clear(CreateSceneBuilder scene, BlockPos pos) {
+        scene.world().modifyBlockEntity(pos, PackagerBlockEntity.class,
+            be -> be.heldBox = ItemStack.EMPTY);
+    }
+
+    private static void send(CreateSceneBuilder scene, BlockPos frogPos, ItemStack box) {
+        scene.world().modifyBlockEntity(frogPos, FrogportBlockEntity.class,
+            be -> be.startAnimation(box.copy(), true));
+    }
+
+    private static void receive(CreateSceneBuilder scene, BlockPos frogPos, ItemStack box) {
+        scene.world().modifyBlockEntity(frogPos, FrogportBlockEntity.class,
+            be -> be.startAnimation(box.copy(), false));
+    }
+
+    private static void travel(CreateSceneBuilder scene, BlockPos from, BlockPos to) {
+        scene.world().modifyBlockEntity(from, ChainConveyorBlockEntity.class, be -> {
+            for (Iterator<ChainConveyorPackage> iterator = be.getLoopingPackages().iterator(); iterator.hasNext(); ) {
+                ChainConveyorPackage pkg = iterator.next();
+                pkg.chainPosition = 0;
+                be.addTravellingPackage(pkg, to.subtract(from));
+                iterator.remove();
+            }
+        });
+    }
+
+    private static void wifi(CreateSceneBuilder scene, BlockPos pos) {
+        scene.addInstruction(s -> {
+            Vec3 vec = Vec3.atCenterOf(pos);
+            s.getWorld().addParticle(new WiFiParticle.Data(), vec.x, vec.y, vec.z, 1, 1, 1);
+        });
+    }
+}
