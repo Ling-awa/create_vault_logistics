@@ -73,7 +73,6 @@ public final class VaultPonderScenes {
         BlockPos transitFrogPos = new BlockPos(5, 3, 2);
         BlockPos hatchPos = new BlockPos(5, 1, 3);
         BlockPos baseChainPos = new BlockPos(3, 4, 3);
-        BlockPos extensionChainPos = new BlockPos(9, 4, 3);
 
         scene.idle(10);
         show(scene, vaults, Direction.UP);
@@ -178,9 +177,10 @@ public final class VaultPonderScenes {
         scene.world().setKineticSpeed(chain, 32);
         ItemStack boxB = box("B");
         ItemStack boxC = box("C");
-        animateTransit(scene, transitPackagerPos, transitFrogPos, baseChainPos, extensionChainPos, boxA);
-        animateTransit(scene, transitPackagerPos, transitFrogPos, baseChainPos, extensionChainPos, boxB);
-        animateTransit(scene, transitPackagerPos, transitFrogPos, baseChainPos, extensionChainPos, boxC);
+        animateTransit(scene, transitPackagerPos, transitFrogPos, boxA);
+        animateTransit(scene, transitPackagerPos, transitFrogPos, boxB);
+        animateTransit(scene, transitPackagerPos, transitFrogPos, boxC);
+        spreadLoopingPackages(scene, baseChainPos);
         narrate(scene, util, 100,
             "The checkpoint repacks the sorted contents with the transit packagers and sends them to A, B and C.",
             transitPackagerPos);
@@ -194,10 +194,10 @@ public final class VaultPonderScenes {
             "The inbound packagers are not linked. Their frogports receive packages and unpack them into the vaults.",
             new BlockPos(1, 3, 2));
         scene.idle(20);
-        receive(scene, new BlockPos(1, 3, 2), boxA);
-        scene.idle(20);
-        unpack(scene, new BlockPos(1, 2, 2), boxA);
-        scene.idle(50);
+        receiveAndUnpack(scene, baseChainPos, 1, boxA);
+        receiveAndUnpack(scene, baseChainPos, 2, boxB);
+        receiveAndUnpack(scene, baseChainPos, 3, boxC);
+        scene.idle(40);
 
         wifi(scene, stockTickerPos);
         wifi(scene, new BlockPos(1, 1, 6));
@@ -264,14 +264,42 @@ public final class VaultPonderScenes {
     }
 
     private static void animateTransit(CreateSceneBuilder scene, BlockPos packagerPos, BlockPos frogPos,
-                                       BlockPos fromChain, BlockPos toChain, ItemStack box) {
+                                       ItemStack box) {
         create(scene, packagerPos, box);
         scene.idle(20);
         clear(scene, packagerPos);
         send(scene, frogPos, box);
-        scene.idle(20);
-        travel(scene, fromChain, toChain);
         scene.idle(25);
+    }
+
+    private static void receiveAndUnpack(CreateSceneBuilder scene, BlockPos chainPos, int lane, ItemStack box) {
+        receive(scene, new BlockPos(lane, 3, 2), box);
+        scene.idle(15);
+        removeLoopingPackage(scene, chainPos, box);
+        unpack(scene, new BlockPos(lane, 2, 2), box);
+        scene.idle(35);
+    }
+
+    private static void removeLoopingPackage(CreateSceneBuilder scene, BlockPos chainPos, ItemStack box) {
+        String address = PackageItem.getAddress(box);
+        scene.world().modifyBlockEntity(chainPos, ChainConveyorBlockEntity.class, be -> {
+            for (Iterator<ChainConveyorPackage> iterator = be.getLoopingPackages().iterator(); iterator.hasNext(); ) {
+                ChainConveyorPackage pkg = iterator.next();
+                if (address == null || address.equals(PackageItem.getAddress(pkg.item))) {
+                    iterator.remove();
+                    return;
+                }
+            }
+        });
+    }
+
+    private static void spreadLoopingPackages(CreateSceneBuilder scene, BlockPos chainPos) {
+        scene.world().modifyBlockEntity(chainPos, ChainConveyorBlockEntity.class, be -> {
+            List<ChainConveyorPackage> packages = be.getLoopingPackages();
+            for (int i = 0; i < packages.size(); i++) {
+                packages.get(i).chainPosition = i * 1.5f;
+            }
+        });
     }
 
     private static void create(CreateSceneBuilder scene, BlockPos pos, ItemStack box) {
@@ -303,17 +331,6 @@ public final class VaultPonderScenes {
     private static void receive(CreateSceneBuilder scene, BlockPos frogPos, ItemStack box) {
         scene.world().modifyBlockEntity(frogPos, FrogportBlockEntity.class,
             be -> be.startAnimation(box.copy(), false));
-    }
-
-    private static void travel(CreateSceneBuilder scene, BlockPos from, BlockPos to) {
-        scene.world().modifyBlockEntity(from, ChainConveyorBlockEntity.class, be -> {
-            for (Iterator<ChainConveyorPackage> iterator = be.getLoopingPackages().iterator(); iterator.hasNext(); ) {
-                ChainConveyorPackage pkg = iterator.next();
-                pkg.chainPosition = 0;
-                be.addTravellingPackage(pkg, to.subtract(from));
-                iterator.remove();
-            }
-        });
     }
 
     private static void wifi(CreateSceneBuilder scene, BlockPos pos) {
