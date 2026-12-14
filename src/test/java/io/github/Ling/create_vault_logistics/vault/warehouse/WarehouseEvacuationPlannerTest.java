@@ -121,6 +121,34 @@ class WarehouseEvacuationPlannerTest {
     }
 
     @Test
+    void negativeThresholdsMeanFilterOnly() {
+        WarehouseRebalancePlanner.Plan plan = planWithThresholds(-1, -1,
+            general("general", 2, stack(Items.OAK_PLANKS, 10)),
+            sturdy("sturdy", 100),
+            brass("brass", 5));
+
+        assertTrue(plan.batches().isEmpty());
+    }
+
+    @Test
+    void negativeSturdyKeepsUnstackablesOutOfSturdy() {
+        WarehouseRebalancePlanner.Plan plan = planWithThresholds(-1, 1280,
+            general("general", 4, stack(Items.IRON_SWORD, 3)),
+            sturdy("sturdy", 100));
+
+        assertTrue(plan.batches().isEmpty());
+    }
+
+    @Test
+    void negativeSturdyLeavesBrassClassificationEnabled() {
+        WarehouseRebalancePlanner.Plan plan = planWithThresholds(-1, 1280,
+            general("general", 64, stack(Items.OAK_PLANKS, 2000)),
+            brass("brass", 5));
+
+        assertEquals(2000, moved(plan, "general", "brass"));
+    }
+
+    @Test
     void reservedCapacityCannotBePlannedTwice() {
         WarehouseRebalancePlanner.Container sturdy = sturdy("sturdy", 10);
         sturdy.reserve(stack(Items.OAK_PLANKS, 10));

@@ -75,6 +75,8 @@
   "create_vault_logistics.task.limit": "Only one task is allowed per checkpoint; delete the existing task first",
   "create_vault_logistics.task.list": "Tasks",
   "create_vault_logistics.task.max_in_flight": "Max in-flight packages",
+  "create_vault_logistics.task.off": "off",
+  "create_vault_logistics.task.threshold_hint": "0 disables only this threshold; leave blank or -1 to turn this classification off. If both are off, only filter sorting runs.",
   "create_vault_logistics.task.more": "+%s more",
   "create_vault_logistics.task.no_staging": "Set a staging address first",
   "create_vault_logistics.task.none": "No tasks yet",

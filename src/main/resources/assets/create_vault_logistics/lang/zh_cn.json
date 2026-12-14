@@ -75,6 +75,8 @@
   "create_vault_logistics.task.limit": "每个检查站只能有一个任务；请先删除现有任务",
   "create_vault_logistics.task.list": "任务列表",
   "create_vault_logistics.task.max_in_flight": "最大在途包裹",
+  "create_vault_logistics.task.off": "关闭",
+  "create_vault_logistics.task.threshold_hint": "0 只关闭该阈值；留空或 -1 表示关闭该分类。两者都关闭时只进行过滤整理。",
   "create_vault_logistics.task.more": "还有 %s 个",
   "create_vault_logistics.task.no_staging": "请先填写暂存地址",
   "create_vault_logistics.task.none": "暂无任务",

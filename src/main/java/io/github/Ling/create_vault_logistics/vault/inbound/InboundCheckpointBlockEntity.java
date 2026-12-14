@@ -201,8 +201,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
     /** Remember the task-screen values so reopening it shows the last used numbers. */
     public void setTaskDefaults(int sturdyThreshold, int brassThreshold, int maxInFlight) {
-        taskSturdyThreshold = Math.max(0, sturdyThreshold);
-        taskBrassThreshold = Math.max(0, brassThreshold);
+        taskSturdyThreshold = Math.max(-1, sturdyThreshold);
+        taskBrassThreshold = Math.max(-1, brassThreshold);
         taskMaxInFlight = Math.max(1,
             Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT, maxInFlight));
         log("CONFIG", "task defaults sturdy=" + taskSturdyThreshold
@@ -2587,9 +2587,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         arrivalStart = tag.getLong("SortArrivalStart");
         sortRetryAt = tag.getLong("SortRetryAt");
         taskSturdyThreshold = tag.contains("TaskSturdy")
-            ? Math.max(0, tag.getInt("TaskSturdy")) : WarehouseTask.DEFAULT_STURDY_THRESHOLD;
+            ? Math.max(-1, tag.getInt("TaskSturdy")) : WarehouseTask.DEFAULT_STURDY_THRESHOLD;
         taskBrassThreshold = tag.contains("TaskBrass")
-            ? Math.max(0, tag.getInt("TaskBrass")) : WarehouseTask.DEFAULT_BRASS_THRESHOLD;
+            ? Math.max(-1, tag.getInt("TaskBrass")) : WarehouseTask.DEFAULT_BRASS_THRESHOLD;
         taskMaxInFlight = tag.contains("TaskMaxInFlight")
             ? Math.max(1, Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT,
                 tag.getInt("TaskMaxInFlight")))

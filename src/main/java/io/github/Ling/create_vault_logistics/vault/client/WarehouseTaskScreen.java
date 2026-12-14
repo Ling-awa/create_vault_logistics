@@ -75,11 +75,11 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
 
         int rowY = topPos + HEADER_HEIGHT;
         sturdyBox = addNumberBox(leftPos + 47, rowY + 15, sturdy,
-            "create_vault_logistics.task.sturdy_threshold");
+            "create_vault_logistics.task.sturdy_threshold", true);
         brassBox = addNumberBox(leftPos + 47, rowY + ROW_HEIGHT + 15, brass,
-            "create_vault_logistics.task.brass_threshold");
+            "create_vault_logistics.task.brass_threshold", true);
         inFlightBox = addNumberBox(leftPos + 47, rowY + ROW_HEIGHT * 2 + 15, inFlight,
-            "create_vault_logistics.task.max_in_flight");
+            "create_vault_logistics.task.max_in_flight", false);
 
         int buttonY = topPos + HEADER_HEIGHT + ROW_HEIGHT * ROWS + 8;
         confirmButton = new IconButton(leftPos + 167, buttonY, AllIcons.I_CONFIRM);
@@ -91,14 +91,19 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         updateButtonState();
     }
 
-    private EditBox addNumberBox(int x, int y, int value, String hintKey) {
+    private EditBox addNumberBox(int x, int y, int value, String hintKey, boolean thresholdHint) {
         EditBox box = new EditBox(font, x, y, 60, 10, Component.translatable(hintKey));
         box.setBordered(false);
         box.setMaxLength(9);
-        box.setFilter(text -> text.matches("\\d*"));
-        box.setValue(String.valueOf(Math.max(0, value)));
+        box.setFilter(text -> text.matches("-?\\d*"));
+        box.setValue(value < 0 ? "" : String.valueOf(Math.max(0, value)));
         box.setTextColor(0xEEEEEE);
-        box.setTooltip(Tooltip.create(Component.translatable(hintKey)));
+        Component tooltip = Component.translatable(hintKey);
+        if (thresholdHint) {
+            tooltip = tooltip.copy().append("\n")
+                .append(Component.translatable("create_vault_logistics.task.threshold_hint"));
+        }
+        box.setTooltip(Tooltip.create(tooltip));
         addRenderableWidget(box);
         return box;
     }
@@ -153,16 +158,22 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         Component state = Component.translatable(
             "create_vault_logistics.task.state." + task.state().toLowerCase(Locale.ROOT));
         return state.copy().append(Component.translatable(
-            "create_vault_logistics.task.summary", task.sturdyThreshold(),
-            task.brassThreshold(), task.maxInFlight()));
+            "create_vault_logistics.task.summary", thresholdText(task.sturdyThreshold()),
+            thresholdText(task.brassThreshold()), task.maxInFlight()));
+    }
+
+    private static String thresholdText(int threshold) {
+        return threshold < 0
+            ? Component.translatable("create_vault_logistics.task.off").getString()
+            : Integer.toString(threshold);
     }
 
     private void createTask() {
         if (menu.checkpointPos == null) {
             return;
         }
-        int sturdy = parse(sturdyBox);
-        int brass = parse(brassBox);
+        int sturdy = parseThreshold(sturdyBox);
+        int brass = parseThreshold(brassBox);
         int inFlight = Math.max(1, Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT, parse(inFlightBox)));
         String staging = menu.stagingAddress == null ? "" : menu.stagingAddress.trim();
         sendTaskSettings(sturdy, brass, inFlight);
@@ -200,6 +211,22 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
             return Math.max(0, Integer.parseInt(text));
         } catch (NumberFormatException ignored) {
             return 0;
+        }
+    }
+
+    /** Blank and -1 both mean "this classification is off"; 0 keeps the legacy disabled-threshold meaning. */
+    private static int parseThreshold(EditBox box) {
+        if (box == null) {
+            return -1;
+        }
+        String text = box.getValue().trim();
+        if (text.isEmpty() || "-".equals(text)) {
+            return -1;
+        }
+        try {
+            return Math.max(-1, Integer.parseInt(text));
+        } catch (NumberFormatException ignored) {
+            return -1;
         }
     }
 
@@ -251,7 +278,7 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
     @Override
     public void onClose() {
         if (menu.checkpointPos != null) {
-            sendTaskSettings(parse(sturdyBox), parse(brassBox),
+            sendTaskSettings(parseThreshold(sturdyBox), parseThreshold(brassBox),
                 Math.max(1, Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT, parse(inFlightBox))));
         }
         super.onClose();

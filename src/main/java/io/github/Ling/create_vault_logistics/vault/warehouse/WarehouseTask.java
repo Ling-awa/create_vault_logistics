@@ -29,8 +29,8 @@ public record WarehouseTask(UUID id, UUID network, BlockPos checkpointPos,
     public static final int MAX_IN_FLIGHT_LIMIT = 64;
 
     public WarehouseTask {
-        sturdyThreshold = Math.max(0, sturdyThreshold);
-        brassThreshold = Math.max(0, brassThreshold);
+        sturdyThreshold = Math.max(-1, sturdyThreshold);
+        brassThreshold = Math.max(-1, brassThreshold);
         maxInFlight = Math.max(1, Math.min(MAX_IN_FLIGHT_LIMIT, maxInFlight));
         stagingAddress = stagingAddress == null ? "" : stagingAddress;
         state = state == null ? WarehouseTaskState.PLANNED : state;

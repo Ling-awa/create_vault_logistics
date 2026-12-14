@@ -40,6 +40,7 @@ public final class WarehouseRebalancePlanner {
     }
 
     static Plan planEvacuationWithContainers(List<Container> containers, WarehouseTask task) {
+        boolean filterOnly = task.sturdyThreshold() < 0 && task.brassThreshold() < 0;
         Map<StockKey, Long> totals = new LinkedHashMap<>();
         for (Container container : containers) {
             for (StockKey key : container.storage.keys()) {
@@ -71,7 +72,7 @@ public final class WarehouseRebalancePlanner {
                     List<Container> acceptors = filteredAcceptors.getOrDefault(key, List.of());
                     if (!acceptors.isEmpty()) {
                         shouldMove = true;
-                    } else if (container.kind != preferred
+                    } else if (!filterOnly && container.kind != preferred
                         && (container.kind == Kind.STURDY
                         || container.kind == Kind.BRASS
                         || preferred != Kind.GENERAL)) {
@@ -90,10 +91,22 @@ public final class WarehouseRebalancePlanner {
                 // (BRASS) must never fall back into a GENERAL or STURDY vault just because
                 // that one happens to have room.
                 List<Container> domain = filteredAcceptors.getOrDefault(key, List.of());
-                if (domain.isEmpty()) {
+                if (domain.isEmpty() && !filterOnly) {
                     domain = containers.stream()
                         .filter(candidate -> !candidate.hasFilter && candidate.kind == preferred)
                         .toList();
+                }
+                // A filter-rejected item cannot stay. If there is no filtered acceptor either,
+                // send it to staging so the normal inbound sorter can route it.
+                if (domain.isEmpty()) {
+                    if (mustMove) {
+                        List<ItemStack> stacks = container.storage.stacks(key);
+                        container.storage.extract(key, amount);
+                        for (ItemStack stack : stacks) {
+                            moves.add(new Move(container.address, "", stack));
+                        }
+                    }
+                    continue;
                 }
                 // Never evacuate just to put the item straight back. If the only eligible
                 // container is the source itself, this item has nowhere better to go.
@@ -137,13 +150,15 @@ public final class WarehouseRebalancePlanner {
     }
 
     private static Kind evacuationKind(long total, ItemStack prototype, WarehouseTask task) {
+        boolean sturdyOff = task.sturdyThreshold() < 0;
+        boolean brassOff = task.brassThreshold() < 0;
         if (prototype.getMaxStackSize() <= 1) {
+            return sturdyOff ? Kind.GENERAL : Kind.STURDY;
+        }
+        if (!sturdyOff && task.sturdyThreshold() > 0 && total < task.sturdyThreshold()) {
             return Kind.STURDY;
         }
-        if (task.sturdyThreshold() > 0 && total < task.sturdyThreshold()) {
-            return Kind.STURDY;
-        }
-        if (task.brassThreshold() > 0 && total > task.brassThreshold()) {
+        if (!brassOff && task.brassThreshold() > 0 && total > task.brassThreshold()) {
             return Kind.BRASS;
         }
         return Kind.GENERAL;
