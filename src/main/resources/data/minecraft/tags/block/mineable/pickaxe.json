@@ -23,6 +23,8 @@
     "create_vault_logistics:netherite_copper_vault",
     "create_vault_logistics:netherite_brass_vault",
     "create_vault_logistics:netherite_sturdy_vault",
-    "create_vault_logistics:netherite_air_vault"
+    "create_vault_logistics:netherite_air_vault",
+    "create_vault_logistics:inbound_checkpoint",
+    "create_vault_logistics:warehouse_station"
   ]
 }

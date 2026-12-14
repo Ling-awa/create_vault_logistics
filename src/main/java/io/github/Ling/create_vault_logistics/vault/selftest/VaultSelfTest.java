@@ -1519,7 +1519,7 @@ public final class VaultSelfTest {
         long count = level.getRecipeManager().getRecipes().stream()
             .filter(holder -> holder.id().getNamespace().equals(CreateVaultLogistics.MODID))
             .count();
-        int expectedRecipes = VaultVariants.airEnabled() ? 26 : 22;
+        int expectedRecipes = VaultVariants.airEnabled() ? 28 : 24;
         if (count != expectedRecipes) {
             return fail("expected " + expectedRecipes + " recipes in "
                 + CreateVaultLogistics.MODID + ", found " + count);
@@ -1596,8 +1596,35 @@ public final class VaultSelfTest {
             return fail("netherite upgrade kit recipe produced " + netheriteKit);
         }
 
+        ItemStack andesiteAlloy = new ItemStack(BuiltInRegistries.ITEM.get(
+            ResourceLocation.fromNamespaceAndPath("create", "andesite_alloy")));
+        ItemStack andesiteCasing = new ItemStack(BuiltInRegistries.ITEM.get(
+            ResourceLocation.fromNamespaceAndPath("create", "andesite_casing")));
+        ItemStack brassCasing = new ItemStack(BuiltInRegistries.ITEM.get(
+            ResourceLocation.fromNamespaceAndPath("create", "brass_casing")));
+        ItemStack transmitter = new ItemStack(BuiltInRegistries.ITEM.get(
+            ResourceLocation.fromNamespaceAndPath("create", "transmitter")));
+        if (andesiteAlloy.isEmpty() || andesiteCasing.isEmpty()
+            || brassCasing.isEmpty() || transmitter.isEmpty()) {
+            return fail("Create casings/alloy/transmitter missing, cannot verify checkpoint/station recipes");
+        }
+
+        ItemStack checkpoint = craft(level, CraftingInput.of(3, 3, List.of(
+            ItemStack.EMPTY, andesiteAlloy, ItemStack.EMPTY,
+            new ItemStack(Items.IRON_INGOT), andesiteCasing, new ItemStack(Items.IRON_INGOT),
+            ItemStack.EMPTY, transmitter, ItemStack.EMPTY)));
+        if (!checkpoint.is(AllVaults.INBOUND_CHECKPOINT_ITEM.get())) {
+            return fail("inbound checkpoint recipe produced " + checkpoint);
+        }
+
+        ItemStack station = craft(level, CraftingInput.of(1, 3, List.of(
+            transmitter.copy(), brassCasing.copy(), new ItemStack(Items.COMPARATOR))));
+        if (!station.is(AllVaults.WAREHOUSE_STATION_ITEM.get())) {
+            return fail("warehouse station recipe produced " + station);
+        }
+
         CreateVaultLogistics.LOGGER.info(
-            "[selftest] recipes: {} loaded, function / gold / netherite / upgrade-kits all craft correctly",
+            "[selftest] recipes: {} loaded, function / gold / netherite / upgrade-kits / checkpoint / station all craft correctly",
             expectedRecipes);
         return true;
     }
