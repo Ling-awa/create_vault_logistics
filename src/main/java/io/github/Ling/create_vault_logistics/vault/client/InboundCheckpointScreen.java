@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
+import com.simibubi.create.AllBlocks;
 import com.simibubi.create.foundation.gui.AllGuiTextures;
 import com.simibubi.create.foundation.gui.AllIcons;
 import com.simibubi.create.foundation.gui.menu.AbstractSimiContainerScreen;
@@ -21,11 +22,14 @@ import net.createmod.catnip.animation.LerpedFloat.Chaser;
 import net.createmod.catnip.gui.element.GuiGameElement;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -33,10 +37,13 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public class InboundCheckpointScreen extends AbstractSimiContainerScreen<InboundCheckpointMenu> {
 
     private final List<Entry> entries = new ArrayList<>();
+    private final ItemStack stagingIcon = AllBlocks.PACKAGE_POSTBOXES.get(DyeColor.WHITE).asStack();
     private IconButton confirmButton;
     private IconButton editorConfirm;
     private ScrollInput maxWorkersInput;
     private Label maxWorkersLabel;
+    private EditBox stagingBox;
+    private String stagingDraft;
     private int editing = -1;
     private final LerpedFloat scroll = LerpedFloat.linear().startWithValue(0);
 
@@ -68,13 +75,31 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         confirmButton = new IconButton(leftPos + 192 - 25, topPos + imageHeight - 25, AllIcons.I_CONFIRM);
         confirmButton.withCallback(() -> minecraft.player.closeContainer());
         addRenderableWidget(confirmButton);
+        int footerY = topPos + imageHeight - 33;
+        stagingBox = new EditBox(font, leftPos + 36, footerY + 11, 120, 10,
+            Component.translatable("create_vault_logistics.gui.staging_address"));
+        stagingBox.setBordered(false);
+        stagingBox.setMaxLength(64);
+        stagingBox.setValue(stagingDraft != null ? stagingDraft
+            : (menu.stagingAddress == null ? "" : menu.stagingAddress));
+        stagingBox.setHint(Component.translatable("create_vault_logistics.gui.staging_address"));
+        stagingBox.setTextColor(0xEEEEEE);
+        stagingBox.setTooltip(Tooltip.create(
+            Component.translatable("create_vault_logistics.gui.staging_hint")));
+        addRenderableWidget(stagingBox);
         editing = -1;
+        stagingBox.visible = true;
         menu.slotsActive = false;
     }
 
     private void startEditing(int index) {
         if (index < 0 || index >= entries.size()) {
             return;
+        }
+        stagingDraft = stagingBox == null ? null : stagingBox.getValue();
+        if (stagingBox != null) {
+            stagingBox.visible = false;
+            stagingBox.setFocused(false);
         }
         editing = index;
         menu.slotsActive = true;
@@ -113,6 +138,10 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         maxWorkersLabel = null;
         // Drop the server-side ghost copy; the saved config is authoritative again.
         requestFilterSync("");
+        if (stagingDraft != null) {
+            menu.stagingAddress = stagingDraft;
+            stagingDraft = null;
+        }
         init();
     }
 
@@ -140,6 +169,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         graphics.drawString(font, title, leftPos + 96 - font.width(title) / 2, topPos + 4, 0x3D3C48, false);
 
         if (editing < 0) {
+            graphics.renderItem(stagingIcon, leftPos + 16, topPos + imageHeight - 33 + 8);
             renderCards(graphics, mouseX, mouseY);
             return;
         }
@@ -326,6 +356,9 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
                 list.add(tag);
             }
             config.put("Addresses", list);
+            String staging = stagingBox != null ? stagingBox.getValue().trim()
+                : (menu.stagingAddress == null ? "" : menu.stagingAddress);
+            config.putString("Staging", staging);
             PacketDistributor.sendToServer(new InboundConfigNetwork.CheckpointConfigPayload(
                 menu.contentHolder.getBlockPos(), config));
         }

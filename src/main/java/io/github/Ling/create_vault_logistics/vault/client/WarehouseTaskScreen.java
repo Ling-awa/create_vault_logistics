@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.logistics.box.PackageStyles;
 import com.simibubi.create.foundation.gui.AllGuiTextures;
 import com.simibubi.create.foundation.gui.AllIcons;
@@ -26,7 +25,6 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -34,17 +32,17 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * 仓储管理员的统一整理任务界面。
  *
  * <p>界面用 Create 库存管理员分类界面的拼块（标题条 / 分类条 / 底栏）。每行左侧是图标：
- * 白色邮箱 = 暂存地址，坚固板保险库 = 坚固阈值，黄铜保险库 = 黄铜阈值，包裹 = 最大在途。
+ * 坚固板保险库 = 坚固阈值，黄铜保险库 = 黄铜阈值，包裹 = 最大在途。
+ * 暂存地址不在这里配置，已移到入库检查站的设置界面。
  * 底栏左侧显示当前任务，右侧按钮在“创建（勾）”和“取消（叉）”之间切换；两个操作都不关闭界面。
  */
 public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTaskMenu> {
 
     private static final int HEADER_HEIGHT = 18;
     private static final int ROW_HEIGHT = 38;
-    private static final int ROWS = 4;
+    private static final int ROWS = 3;
     private static final int FOOTER_HEIGHT = 33;
 
-    private final ItemStack stagingIcon = AllBlocks.PACKAGE_POSTBOXES.get(DyeColor.WHITE).asStack();
     private final ItemStack sturdyIcon = new ItemStack(AllVaults.item(
         VaultVariants.byId("iron_sturdy_vault").orElse(VaultVariants.IRON_ANDESITE)));
     private final ItemStack brassIcon = new ItemStack(AllVaults.item(
@@ -52,20 +50,16 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
     private final ItemStack packageIcon = PackageStyles.getDefaultBox();
 
     private final List<WarehouseTaskMenu.TaskView> tasks;
-    private EditBox stagingBox;
     private EditBox sturdyBox;
     private EditBox brassBox;
     private EditBox inFlightBox;
     private IconButton confirmButton;
     private IconButton cancelButton;
-    private String lastSentStaging;
-    private int stagingIdleTicks;
     private int refreshTicks;
 
     public WarehouseTaskScreen(WarehouseTaskMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
         tasks = new ArrayList<>(menu.tasks);
-        lastSentStaging = menu.stagingAddress;
     }
 
     @Override
@@ -80,21 +74,11 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         int inFlight = current != null ? current.maxInFlight() : menu.maxInFlight;
 
         int rowY = topPos + HEADER_HEIGHT;
-        stagingBox = new EditBox(font, leftPos + 47, rowY + 15, 124, 10,
-            Component.translatable("create_vault_logistics.gui.staging_address"));
-        stagingBox.setBordered(false);
-        stagingBox.setMaxLength(64);
-        stagingBox.setValue(menu.stagingAddress);
-        stagingBox.setTextColor(0xEEEEEE);
-        stagingBox.setTooltip(Tooltip.create(
-            Component.translatable("create_vault_logistics.gui.staging_hint")));
-        addRenderableWidget(stagingBox);
-
-        sturdyBox = addNumberBox(leftPos + 47, rowY + ROW_HEIGHT + 15, sturdy,
+        sturdyBox = addNumberBox(leftPos + 47, rowY + 15, sturdy,
             "create_vault_logistics.task.sturdy_threshold");
-        brassBox = addNumberBox(leftPos + 47, rowY + ROW_HEIGHT * 2 + 15, brass,
+        brassBox = addNumberBox(leftPos + 47, rowY + ROW_HEIGHT + 15, brass,
             "create_vault_logistics.task.brass_threshold");
-        inFlightBox = addNumberBox(leftPos + 47, rowY + ROW_HEIGHT * 3 + 15, inFlight,
+        inFlightBox = addNumberBox(leftPos + 47, rowY + ROW_HEIGHT * 2 + 15, inFlight,
             "create_vault_logistics.task.max_in_flight");
 
         int buttonY = topPos + HEADER_HEIGHT + ROW_HEIGHT * ROWS + 8;
@@ -147,10 +131,9 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         graphics.drawString(font, title, leftPos + 96 - font.width(title) / 2, topPos + 5, 0x3D3C48, false);
 
         int rowY = topPos + HEADER_HEIGHT;
-        renderRow(graphics, rowY, stagingIcon);
-        renderRow(graphics, rowY + ROW_HEIGHT, sturdyIcon);
-        renderRow(graphics, rowY + ROW_HEIGHT * 2, brassIcon);
-        renderRow(graphics, rowY + ROW_HEIGHT * 3, packageIcon);
+        renderRow(graphics, rowY, sturdyIcon);
+        renderRow(graphics, rowY + ROW_HEIGHT, brassIcon);
+        renderRow(graphics, rowY + ROW_HEIGHT * 2, packageIcon);
 
         int footerY = topPos + HEADER_HEIGHT + ROW_HEIGHT * ROWS;
         AllGuiTextures.STOCK_KEEPER_CATEGORY_FOOTER.render(graphics, leftPos, footerY);
@@ -169,8 +152,9 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         }
         Component state = Component.translatable(
             "create_vault_logistics.task.state." + task.state().toLowerCase(Locale.ROOT));
-        return state.copy().append(Component.literal("  坚固<" + task.sturdyThreshold()
-            + "  黄铜>" + task.brassThreshold() + "  在途" + task.maxInFlight()));
+        return state.copy().append(Component.translatable(
+            "create_vault_logistics.task.summary", task.sturdyThreshold(),
+            task.brassThreshold(), task.maxInFlight()));
     }
 
     private void createTask() {
@@ -180,12 +164,10 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
         int sturdy = parse(sturdyBox);
         int brass = parse(brassBox);
         int inFlight = Math.max(1, Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT, parse(inFlightBox)));
-        String staging = stagingBox.getValue().trim();
+        String staging = menu.stagingAddress == null ? "" : menu.stagingAddress.trim();
         sendTaskSettings(sturdy, brass, inFlight);
         PacketDistributor.sendToServer(new InboundConfigNetwork.CreateWarehouseTaskPayload(
             menu.checkpointPos, sturdy, brass, inFlight, staging));
-        lastSentStaging = staging;
-        menu.stagingAddress = staging;
         requestTaskList();
     }
 
@@ -228,19 +210,6 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
             refreshTicks = 0;
             requestTaskList();
         }
-        if (stagingBox == null || menu.checkpointPos == null) {
-            return;
-        }
-        String current = stagingBox.getValue().trim();
-        if (current.equals(lastSentStaging)) {
-            stagingIdleTicks = 0;
-            return;
-        }
-        if (++stagingIdleTicks < 10) {
-            return;
-        }
-        sendStaging(current);
-        stagingIdleTicks = 0;
     }
 
     /** Replace the task snapshot with the server's current state (called every second). */
@@ -271,16 +240,6 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
             && !"FAILED".equals(state);
     }
 
-    private void sendStaging(String staging) {
-        if (menu.checkpointPos == null || staging.equals(lastSentStaging)) {
-            return;
-        }
-        lastSentStaging = staging;
-        menu.stagingAddress = staging;
-        PacketDistributor.sendToServer(new InboundConfigNetwork.WarehouseTaskConfigPayload(
-            menu.checkpointPos, staging));
-    }
-
     private void sendTaskSettings(int sturdy, int brass, int inFlight) {
         if (menu.checkpointPos == null) {
             return;
@@ -296,13 +255,5 @@ public class WarehouseTaskScreen extends AbstractSimiContainerScreen<WarehouseTa
                 Math.max(1, Math.min(WarehouseTask.MAX_IN_FLIGHT_LIMIT, parse(inFlightBox))));
         }
         super.onClose();
-    }
-
-    @Override
-    public void removed() {
-        if (stagingBox != null) {
-            sendStaging(stagingBox.getValue().trim());
-        }
-        super.removed();
     }
 }

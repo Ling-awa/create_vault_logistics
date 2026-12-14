@@ -14,6 +14,7 @@ import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -29,6 +30,8 @@ public class InboundCheckpointMenu extends MenuBase<InboundCheckpointBlockEntity
 
     public boolean slotsActive;
     public ItemStackHandler proxyInventory;
+    /** Staging address is configured on the checkpoint itself, not on the task screen. */
+    public String stagingAddress;
     private List<AddressView> clientAddresses;
 
     public record AddressView(String address, ItemStack filter, int maxWorkers, ItemStack icon) {
@@ -51,11 +54,15 @@ public class InboundCheckpointMenu extends MenuBase<InboundCheckpointBlockEntity
         proxyInventory = new ItemStackHandler(1);
         // 服务端保持槽位可用；客户端 Screen 打开时再把它设为 false，编辑时设回 true。
         slotsActive = true;
+        if (checkpoint != null && checkpoint.getLevel() instanceof ServerLevel) {
+            stagingAddress = checkpoint.stagingAddress();
+        }
     }
 
     @Override
     protected InboundCheckpointBlockEntity createOnClient(RegistryFriendlyByteBuf data) {
         BlockPos pos = data.readBlockPos();
+        stagingAddress = data.readUtf();
         int count = data.readVarInt();
         List<AddressView> views = new ArrayList<>();
         for (int i = 0; i < count; i++) {

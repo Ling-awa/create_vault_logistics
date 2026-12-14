@@ -32,6 +32,7 @@ public final class InboundMenus {
             @Override
             public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
                 buffer.writeBlockPos(checkpoint.getBlockPos());
+                buffer.writeUtf(checkpoint.stagingAddress());
                 java.util.List<String> addresses = checkpoint.addresses();
                 buffer.writeVarInt(addresses.size());
                 for (String address : addresses) {

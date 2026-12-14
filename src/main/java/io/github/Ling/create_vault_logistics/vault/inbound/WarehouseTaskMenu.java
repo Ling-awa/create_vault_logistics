@@ -21,8 +21,8 @@ import net.minecraft.world.item.ItemStack;
 /**
  * 仓储管理员（检查站旁的烈焰人/坐骑）打开的整理任务界面。
  *
- * <p>这个界面与检查站方块的整理阈值界面分开：这里管 staging 和任务列表，
- * 检查站方块潜行右键仍然只改排序阈值。
+ * <p>这个界面与检查站方块的整理阈值界面分开：这里管任务列表和阈值；
+ * staging 地址由检查站设置界面维护，任务创建时读取检查站当前值。
  */
 public class WarehouseTaskMenu extends MenuBase<InboundCheckpointBlockEntity> {
 

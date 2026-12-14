@@ -85,6 +85,7 @@
   "create_vault_logistics.task.state.planned": "待执行",
   "create_vault_logistics.task.state.running": "执行中",
   "create_vault_logistics.task.sturdy_threshold": "坚固阈值",
+  "create_vault_logistics.task.summary": "  坚固<%s  黄铜>%s  在途%s",
   "create_vault_logistics.tooltip.andesite": "类似物品保险库，每个保险库可以存放 _%s 组_ 物品，但是可以连接得_更长_。",
   "create_vault_logistics.tooltip.brass": "每个保险库可以存放 _%s 种_ 物品，每种物品都可以存_几乎无限多_。适合存放_大量相同物品_。",
   "create_vault_logistics.tooltip.copper": "每个保险库可以存放一种流体最多 _%s B_，适合_混合存储流体_。",

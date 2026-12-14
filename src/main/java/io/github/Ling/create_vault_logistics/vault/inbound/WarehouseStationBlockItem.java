@@ -22,6 +22,7 @@ public class WarehouseStationBlockItem extends LogisticallyLinkedBlockItem {
 
     @Override
     public InteractionResult useOn(UseOnContext context) {
+        boolean client = context.getLevel().isClientSide;
         if (networkFromStack(context.getItemInHand()) == null) {
             Player player = context.getPlayer();
             BlockEntity target = context.getLevel().getBlockEntity(context.getClickedPos());
@@ -33,11 +34,17 @@ public class WarehouseStationBlockItem extends LogisticallyLinkedBlockItem {
                 // Create's normal behavior: right-click a Stock Link to tune this item.
                 return super.useOn(context);
             }
-            if (player != null) {
+            if (!client && player != null) {
                 player.displayClientMessage(Component.translatable(
                     "create_vault_logistics.station.no_frequency"), true);
             }
             return InteractionResult.FAIL;
+        }
+        if (client) {
+            // Placement is server-authoritative. If the client predicts a placement that
+            // getStateForPlacement() rejects (e.g. a second station on the same container),
+            // the block briefly appears and is then removed by the server correction.
+            return InteractionResult.SUCCESS;
         }
         if (WarehouseStationBlockEntity.hasStationOn(context.getLevel(), context.getClickedPos())) {
             Player player = context.getPlayer();

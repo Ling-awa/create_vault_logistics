@@ -75,6 +75,9 @@ public final class InboundConfigNetwork {
             if (!(level.getBlockEntity(payload.pos()) instanceof InboundCheckpointBlockEntity checkpoint)) {
                 return;
             }
+            if (payload.config().contains("Staging", Tag.TAG_STRING)) {
+                checkpoint.setStagingAddress(payload.config().getString("Staging"));
+            }
             ListTag list = payload.config().getList("Addresses", Tag.TAG_COMPOUND);
             for (int i = 0; i < list.size(); i++) {
                 CompoundTag entry = list.getCompound(i);

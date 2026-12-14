@@ -85,6 +85,7 @@
   "create_vault_logistics.task.state.planned": "Planned",
   "create_vault_logistics.task.state.running": "Running",
   "create_vault_logistics.task.sturdy_threshold": "Sturdy threshold",
+  "create_vault_logistics.task.summary": "  Sturdy < %s   Brass > %s   In-flight %s",
   "create_vault_logistics.tooltip.andesite": "Similar to an item vault, each vault block stores _%s stacks_ of items, but it can be built _longer_.",
   "create_vault_logistics.tooltip.brass": "Each vault block stores _%s item types_, each _effectively unlimited_. Good for _bulk storage of the same item_.",
   "create_vault_logistics.tooltip.copper": "Each vault block stores one fluid, up to _%s mB_. Good for _mixed fluid storage_.",
