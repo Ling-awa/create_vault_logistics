@@ -1636,7 +1636,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 StagedStack staged = source.get(i);
                 ItemStack stack = staged.stack();
                 if (stack.isEmpty()
-                    || !ItemStack.isSameItemSameComponents(stack, wanted)) {
+                    || !sameForTransfer(stack, wanted)) {
                     continue;
                 }
                 int take = Math.min(remaining, stack.getCount());
@@ -1647,6 +1647,20 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 }
             }
         }
+    }
+
+    /**
+     * The planner strips the rebalance routing marker from package contents before
+     * queueing them, while staging package items still carry it. Compare without that
+     * internal marker, otherwise a successfully sent task package is never removed from
+     * staging and is re-sent forever.
+     */
+    private static boolean sameForTransfer(ItemStack first, ItemStack second) {
+        ItemStack a = first.copy();
+        ItemStack b = second.copy();
+        a.remove(AllVaults.REBALANCE_TARGET.get());
+        b.remove(AllVaults.REBALANCE_TARGET.get());
+        return ItemStack.isSameItemSameComponents(a, b);
     }
 
     /**
