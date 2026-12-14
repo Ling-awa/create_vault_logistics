@@ -1,8 +1,6 @@
 package io.github.Ling.create_vault_logistics.vault.inbound;
 
-import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllShapes;
-import com.simibubi.create.content.equipment.clipboard.ClipboardEntry;
 import com.simibubi.create.foundation.block.IBE;
 import com.mojang.serialization.MapCodec;
 
@@ -10,7 +8,6 @@ import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
@@ -114,27 +111,9 @@ public class WarehouseStationBlock extends FaceAttachedHorizontalDirectionalBloc
         if (!(level.getBlockEntity(pos) instanceof WarehouseStationBlockEntity station)) {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
-        if (level.isClientSide) {
-            return ItemInteractionResult.SUCCESS;
-        }
-        if (stack.isEmpty()) {
+        if (!level.isClientSide) {
             InboundMenus.openStation(player, station);
-            return ItemInteractionResult.SUCCESS;
         }
-        if (!station.hasFrequency()) {
-            player.displayClientMessage(Component.translatable(
-                "create_vault_logistics.station.no_frequency"), true);
-            return ItemInteractionResult.SUCCESS;
-        }
-        String address = readClipboardAddress(stack);
-        if (!address.isBlank()) {
-            boolean accepted = station.setAddress(address);
-            player.displayClientMessage(accepted
-                ? Component.translatable("create_vault_logistics.station.address_set", address)
-                : Component.translatable("create_vault_logistics.station.address_duplicate", address), true);
-            return ItemInteractionResult.SUCCESS;
-        }
-        showCurrentAddress(player, station);
         return ItemInteractionResult.SUCCESS;
     }
 
@@ -145,35 +124,5 @@ public class WarehouseStationBlock extends FaceAttachedHorizontalDirectionalBloc
             InboundMenus.openStation(player, station);
         }
         return InteractionResult.SUCCESS;
-    }
-
-    private static void showCurrentAddress(Player player, WarehouseStationBlockEntity station) {
-        if (station.address().isBlank()) {
-            player.displayClientMessage(Component.translatable("create_vault_logistics.station.no_address"), true);
-        } else {
-            player.displayClientMessage(Component.translatable(
-                "create_vault_logistics.station.current_address", station.address()), true);
-        }
-    }
-
-    private static String readClipboardAddress(ItemStack stack) {
-        if (!AllBlocks.CLIPBOARD.isIn(stack)) {
-            return "";
-        }
-        for (java.util.List<ClipboardEntry> page : ClipboardEntry.readAll(stack)) {
-            for (ClipboardEntry entry : page) {
-                if (entry.checked || entry.text == null) {
-                    continue;
-                }
-                String text = entry.text.getString().trim();
-                if (text.startsWith("#")) {
-                    text = text.substring(1).trim();
-                }
-                if (!text.isBlank()) {
-                    return text;
-                }
-            }
-        }
-        return "";
     }
 }

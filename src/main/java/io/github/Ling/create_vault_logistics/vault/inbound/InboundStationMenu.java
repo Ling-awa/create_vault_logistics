@@ -2,6 +2,9 @@ package io.github.Ling.create_vault_logistics.vault.inbound;
 
 import com.simibubi.create.foundation.gui.menu.MenuBase;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -15,9 +18,14 @@ public class InboundStationMenu extends MenuBase<WarehouseStationBlockEntity> {
 
     private String initialAddress;
     private ItemStack icon;
+    private List<String> candidateAddresses;
 
     public String initialAddress() {
         return initialAddress == null ? "" : initialAddress;
+    }
+
+    public List<String> candidateAddresses() {
+        return candidateAddresses == null ? List.of() : candidateAddresses;
     }
 
     public ItemStack icon() {
@@ -31,8 +39,10 @@ public class InboundStationMenu extends MenuBase<WarehouseStationBlockEntity> {
         super(type, id, inv, data);
     }
 
-    public InboundStationMenu(MenuType<?> type, int id, Inventory inv, WarehouseStationBlockEntity station) {
+    public InboundStationMenu(MenuType<?> type, int id, Inventory inv, WarehouseStationBlockEntity station,
+                              List<String> candidates) {
         super(type, id, inv, station);
+        candidateAddresses = List.copyOf(candidates);
     }
 
     @Override
@@ -44,6 +54,12 @@ public class InboundStationMenu extends MenuBase<WarehouseStationBlockEntity> {
         BlockPos pos = data.readBlockPos();
         initialAddress = data.readUtf();
         icon = ItemStack.OPTIONAL_STREAM_CODEC.decode(data);
+        int count = data.readVarInt();
+        List<String> candidates = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            candidates.add(data.readUtf());
+        }
+        candidateAddresses = List.copyOf(candidates);
         return Minecraft.getInstance().level.getBlockEntity(pos) instanceof WarehouseStationBlockEntity station
             ? station : null;
     }

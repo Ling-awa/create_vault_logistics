@@ -81,6 +81,10 @@ public final class InboundMenus {
             station.getLevel().sendBlockUpdated(station.getBlockPos(), station.getBlockState(),
                 station.getBlockState(), 3);
         }
+        java.util.List<String> candidates = station.getLevel()
+            instanceof net.minecraft.server.level.ServerLevel level
+            ? StationAddressCandidates.forStation(level, player, station)
+            : java.util.List.of();
         player.openMenu(new MenuProvider() {
             @Override
             public Component getDisplayName() {
@@ -89,7 +93,8 @@ public final class InboundMenus {
 
             @Override
             public AbstractContainerMenu createMenu(int id, Inventory inventory, Player p) {
-                return new InboundStationMenu(AllVaults.WAREHOUSE_STATION_MENU.get(), id, inventory, station);
+                return new InboundStationMenu(AllVaults.WAREHOUSE_STATION_MENU.get(), id, inventory,
+                    station, candidates);
             }
 
             @Override
@@ -97,6 +102,10 @@ public final class InboundMenus {
                 buffer.writeBlockPos(station.getBlockPos());
                 buffer.writeUtf(station.address());
                 ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, station.icon());
+                buffer.writeVarInt(candidates.size());
+                for (String candidate : candidates) {
+                    buffer.writeUtf(candidate);
+                }
             }
         });
     }

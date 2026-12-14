@@ -112,7 +112,7 @@ public final class VaultPonderScenes {
         scene.idle(50);
 
         narrate(scene, util, 80,
-            "Right-click a Warehouse Station with an empty hand to edit its address.",
+            "Right-click a Warehouse Station to edit its address.",
             new BlockPos(2, 2, 3));
         scene.idle(20);
         scene.overlay()

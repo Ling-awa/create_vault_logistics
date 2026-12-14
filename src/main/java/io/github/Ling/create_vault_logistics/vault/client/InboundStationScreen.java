@@ -8,14 +8,17 @@ import com.simibubi.create.foundation.gui.widget.IconButton;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundStationMenu;
 import io.github.Ling.create_vault_logistics.vault.network.InboundConfigNetwork;
 
+import java.util.List;
+
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-/** 浠撳簱绔欑偣閰嶇疆锛氬崟鍗＄墖 + 鍦板潃 EditBox銆?*/
+/** 仓库站点配置：地址输入 + 玩家剪贴板中的可用地址候选。 */
 public class InboundStationScreen extends AbstractSimiContainerScreen<InboundStationMenu> {
 
     private EditBox addressBox;
@@ -27,7 +30,7 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
 
     @Override
     protected void init() {
-        setWindowSize(192, 96);
+        setWindowSize(192, 150);
         super.init();
         clearWidgets();
 
@@ -44,6 +47,16 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
         confirmButton = new IconButton(leftPos + 36 + 131, topPos + 59, AllIcons.I_CONFIRM);
         confirmButton.withCallback(() -> minecraft.player.closeContainer());
         addRenderableWidget(confirmButton);
+
+        List<String> candidates = menu.candidateAddresses();
+        for (int i = 0; i < candidates.size(); i++) {
+            String address = candidates.get(i);
+            Button button = Button.builder(Component.literal(address), clicked -> {
+                addressBox.setValue(address);
+                addressBox.setFocused(true);
+            }).bounds(leftPos + 36, topPos + 76 + i * 14, 140, 12).build();
+            addRenderableWidget(button);
+        }
     }
 
     @Override
@@ -54,6 +67,18 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
         AllGuiTextures.STOCK_KEEPER_CATEGORY_EDIT.render(graphics, leftPos, y);
         y += AllGuiTextures.STOCK_KEEPER_CATEGORY_EDIT.getHeight();
         AllGuiTextures.STOCK_KEEPER_CATEGORY_FOOTER.render(graphics, leftPos, y);
+
+        // Candidate list gets its own darker extension below the normal station panel.
+        graphics.fill(leftPos, topPos + 54, leftPos + 192, topPos + 142, 0xD0101014);
+        List<String> candidates = menu.candidateAddresses();
+        graphics.drawString(font,
+            Component.translatable("create_vault_logistics.gui.station_clipboard_candidates"),
+            leftPos + 36, topPos + 58, 0xEEEEEE, false);
+        if (candidates.isEmpty()) {
+            graphics.drawString(font,
+                Component.translatable("create_vault_logistics.gui.station_no_clipboard_candidates"),
+                leftPos + 36, topPos + 77, 0x888888, false);
+        }
 
         Component title = Component.translatable("block.create_vault_logistics.warehouse_station");
         graphics.drawString(font, title, leftPos + 96 - font.width(title) / 2, topPos - 1, 0x3D3C48, false);
