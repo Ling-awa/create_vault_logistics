@@ -59,6 +59,7 @@ public final class VaultPonderScenes {
         Selection destinationPackagers = util.select().fromTo(1, 1, 5, 3, 1, 5);
         Selection destinationLinks = util.select().fromTo(1, 1, 6, 3, 1, 6);
         Selection senderFrogs = util.select().fromTo(1, 2, 5, 3, 2, 5);
+        Selection inboundPackagers = util.select().fromTo(1, 2, 2, 3, 2, 2);
         Selection receiverFrogs = util.select().fromTo(1, 3, 2, 3, 3, 2);
         Selection transitPackager = util.select().position(5, 2, 2);
         Selection transitFrog = util.select().position(5, 3, 2);
@@ -132,7 +133,7 @@ public final class VaultPonderScenes {
         show(scene, senderFrogs, Direction.DOWN);
         scene.idle(15);
         narrate(scene, util, 90,
-            "Destination packagers use Stock Links to join the network; frogports deliver packages to their matching address.",
+            "These are the outbound packagers: link them to the network with Stock Links; their frogports send ordered items out.",
             new BlockPos(1, 1, 5));
         scene.idle(60);
 
@@ -185,12 +186,14 @@ public final class VaultPonderScenes {
             transitPackagerPos);
         scene.idle(70);
 
+        show(scene, inboundPackagers, Direction.DOWN);
+        scene.idle(5);
+        show(scene, receiverFrogs, Direction.DOWN);
+        scene.idle(10);
         narrate(scene, util, 80,
-            "Frogports receive the packages, and the receiving packagers unpack them into the target vaults.",
+            "The inbound packagers are not linked. Their frogports receive packages and unpack them into the vaults.",
             new BlockPos(1, 3, 2));
         scene.idle(20);
-        show(scene, receiverFrogs, Direction.DOWN);
-        scene.idle(15);
         receive(scene, new BlockPos(1, 3, 2), boxA);
         scene.idle(20);
         unpack(scene, new BlockPos(1, 2, 2), boxA);
