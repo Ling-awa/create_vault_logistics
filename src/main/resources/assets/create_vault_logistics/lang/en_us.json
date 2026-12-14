@@ -122,7 +122,7 @@
   "create_vault_logistics.ponder.inbound_checkpoint.text_2": "Hold the Inbound Checkpoint or a Warehouse Station and right-click the Stock Ticker to copy its frequency.",
   "create_vault_logistics.ponder.inbound_checkpoint.text_3": "Place the Inbound Checkpoint against a container. The attached container becomes the transit warehouse.",
   "create_vault_logistics.ponder.inbound_checkpoint.text_4": "Warehouse Stations must also be attached to a container; they report its contents and address.",
-  "create_vault_logistics.ponder.inbound_checkpoint.text_5": "Set each station's address with a clipboard, for example A, B and C.",
+  "create_vault_logistics.ponder.inbound_checkpoint.text_5": "Right-click a Warehouse Station with an empty hand to edit its address.",
   "create_vault_logistics.ponder.inbound_checkpoint.text_6": "A",
   "create_vault_logistics.ponder.inbound_checkpoint.text_7": "B",
   "create_vault_logistics.ponder.inbound_checkpoint.text_8": "C",

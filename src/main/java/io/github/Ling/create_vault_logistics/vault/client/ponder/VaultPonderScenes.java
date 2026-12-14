@@ -57,7 +57,7 @@ public final class VaultPonderScenes {
         Selection checkpoint = util.select().position(6, 1, 3);
         Selection stations = util.select().fromTo(1, 2, 3, 3, 2, 3);
         Selection destinationPackagers = util.select().fromTo(1, 1, 5, 3, 1, 5);
-        Selection destinationLinks = util.select().fromTo(1, 2, 5, 3, 2, 5);
+        Selection destinationLinks = util.select().fromTo(1, 1, 6, 3, 1, 6);
         Selection senderFrogs = util.select().fromTo(1, 2, 5, 3, 2, 5);
         Selection receiverFrogs = util.select().fromTo(1, 3, 2, 3, 3, 2);
         Selection transitPackager = util.select().position(5, 2, 2);
@@ -78,6 +78,7 @@ public final class VaultPonderScenes {
         show(scene, vaults, Direction.UP);
         scene.idle(10);
         show(scene, chain, Direction.DOWN);
+        scene.world().setKineticSpeed(chain, 32);
         scene.idle(20);
         narrate(scene, util, 80,
             "Vaults, shafts and chain conveyors form the basic warehouse structure.",
@@ -111,9 +112,12 @@ public final class VaultPonderScenes {
         scene.idle(50);
 
         narrate(scene, util, 80,
-            "Set each station's address with a clipboard, for example A, B and C.",
+            "Right-click a Warehouse Station with an empty hand to edit its address.",
             new BlockPos(2, 2, 3));
         scene.idle(20);
+        scene.overlay()
+            .showControls(util.vector().topOf(new BlockPos(1, 2, 3)), Pointing.DOWN, 25)
+            .rightClick();
         label(scene, util, "A", new BlockPos(1, 2, 3));
         scene.idle(10);
         label(scene, util, "B", new BlockPos(2, 2, 3));
@@ -126,8 +130,6 @@ public final class VaultPonderScenes {
         show(scene, destinationLinks, Direction.DOWN);
         scene.idle(5);
         show(scene, senderFrogs, Direction.DOWN);
-        scene.idle(5);
-        show(scene, receiverFrogs, Direction.DOWN);
         scene.idle(15);
         narrate(scene, util, 90,
             "Destination packagers use Stock Links to join the network; frogports deliver packages to their matching address.",
@@ -187,13 +189,15 @@ public final class VaultPonderScenes {
             "Frogports receive the packages, and the receiving packagers unpack them into the target vaults.",
             new BlockPos(1, 3, 2));
         scene.idle(20);
+        show(scene, receiverFrogs, Direction.DOWN);
+        scene.idle(15);
         receive(scene, new BlockPos(1, 3, 2), boxA);
         scene.idle(20);
         unpack(scene, new BlockPos(1, 2, 2), boxA);
         scene.idle(50);
 
         wifi(scene, stockTickerPos);
-        wifi(scene, new BlockPos(1, 2, 5));
+        wifi(scene, new BlockPos(1, 1, 6));
         create(scene, new BlockPos(1, 1, 5), boxA);
         narrate(scene, util, 100,
             "Stock Links on destination packagers let the Stock Ticker order items from those warehouses. Right-click the keeper to order.",
@@ -242,12 +246,12 @@ public final class VaultPonderScenes {
 
     private static void label(CreateSceneBuilder scene, SceneBuildingUtil util, String text, BlockPos point) {
         scene.overlay()
-            .showText(40)
+            .showText(20)
             .text(text)
             .colored(PonderPalette.BLUE)
             .placeNearTarget()
             .pointAt(util.vector().centerOf(point));
-        scene.idle(45);
+        scene.idle(25);
     }
 
     private static ItemStack box(String address) {
