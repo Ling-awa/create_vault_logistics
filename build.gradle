@@ -152,7 +152,7 @@ dependencies {
 
     // Create: Crafted Beginning (optional). Gas storage/logistics API only; the runtime
     // classes are loaded only when the "createcraftedbeginning" mod is present.
-    compileOnly(files("libs/createcraftedbeginning-0.1.1.jar"))
+    compileOnly(files("libs/createcraftedbeginning-0.2.1.jar"))
 
     // Jade (optional) compile-time API for the vault summary tooltip.
     compileOnly(files("libs/jade-15.10.6.jar"))

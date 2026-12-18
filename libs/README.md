@@ -29,3 +29,12 @@ Third-party jars needed at **compile time only**. Nothing in this folder is repa
   If Sable is not installed, the compat classes are never loaded (`ModList.isLoaded("sable")`).
 - Upgrade rule: when Sable changes, update the Modrinth version in `build.gradle` and re-extract the
   nested companion jar with the matching version.
+
+## createcraftedbeginning-0.2.1.jar
+
+- Optional compile-time API for Create: Crafted Beginning (CCB).
+- CCB 0.2.1 is the current target. Gas pipes use the new gas pressure/storage-port API; older
+  CCB 0.1.1 does not have `GasStoragePortProvider` / `GasStorageOwner` and cannot load the air
+  vault classes from this build, so 0.2.1 is required for gas support.
+- The old `createcraftedbeginning-0.1.1.jar` is retained only as a historical compile reference
+  and is not referenced by `build.gradle`; do not use it with the current gas vault code.

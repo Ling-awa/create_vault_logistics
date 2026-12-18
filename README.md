@@ -208,7 +208,7 @@ This is an alpha release. Expect bugs.
 
 | Mod | Optional support |
 |---|---|
-| Create: Crafted Beginning (`createcraftedbeginning`) | Air/gas vaults, gas package handling, merged gas Jade entries |
+| Create: Crafted Beginning (`createcraftedbeginning`) | Air/gas vaults, gas packages, gas pipes and merged gas Jade entries; built against 0.2.1 |
 | Create: Fluid Logistics (`fluidlogistics`) | Fluid packages in checkpoint sorting |
 | Jade (`jade`) | Vault and logistics tooltips |
 | Sable (`sable`) | Sub-level / mounted structure compatibility |
@@ -480,7 +480,7 @@ Create and all other mod names are trademarks of their respective owners. This a
 
 | 模组 | 可选支持 |
 |---|---|
-| Create: Crafted Beginning（`createcraftedbeginning`） | 空气/气体保险库、气体包裹、Jade 气体合并显示 |
+| Create: Crafted Beginning（`createcraftedbeginning`） | 空气/气体保险库、气体包裹、气体管道、Jade 气体合并显示；按 0.2.1 编译 |
 | Create: Fluid Logistics（`fluidlogistics`） | 检查站分拣中的流体包裹 |
 | Jade（`jade`） | 保险库和物流提示 |
 | Sable（`sable`） | 子层级/装置结构兼容 |

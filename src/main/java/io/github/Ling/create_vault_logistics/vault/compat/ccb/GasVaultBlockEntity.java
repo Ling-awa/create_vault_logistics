@@ -17,13 +17,16 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 
 import net.ty.createcraftedbeginning.api.gas.handler.GasStorageHandler;
 import net.ty.createcraftedbeginning.api.gas.logistics.GasInventoryIdentifierProvider;
+import net.ty.createcraftedbeginning.gas.storage.GasStorageOwner;
+import net.ty.createcraftedbeginning.gas.storage.GasStoragePortProvider;
 import net.ty.createcraftedbeginning.gas.storage.handler.CombinedGasStorageHandler;
 
 /**
  * 气密保险库方块实体：和铜库一样是多方块，但每个方块提供一个气体槽。
  * 能力只在 CCB 存在时注册；没有 CCB 时这个类不会被加载。
  */
-public class GasVaultBlockEntity extends VaultBlockEntity implements GasInventoryIdentifierProvider {
+public class GasVaultBlockEntity extends VaultBlockEntity
+    implements GasInventoryIdentifierProvider, GasStorageOwner, GasStoragePortProvider {
 
     private GasStorageHandler gasCapability;
 
@@ -34,8 +37,7 @@ public class GasVaultBlockEntity extends VaultBlockEntity implements GasInventor
     public GasStorageHandler getGasHandlerForSide() {
         if (getControllerBE() instanceof GasVaultBlockEntity controller && controller != this) {
             return controller.getGasHandlerForSide();
-        }
-        if (gasCapability != null && gasCapability.getTanks() == Math.max(1, parts().size())) {
+        }        if (gasCapability != null && gasCapability.getTanks() == Math.max(1, parts().size())) {
             return gasCapability;
         }
         List<GasStorageHandler> handlers = new ArrayList<>();
@@ -61,6 +63,21 @@ public class GasVaultBlockEntity extends VaultBlockEntity implements GasInventor
             }
         }
         return gasCapability;
+    }
+
+    /**
+     * CCB 0.2.1+ gas pipes discover multi-tank storage through this provider and require
+     * the same handler instance returned by the block capability. Return the cached
+     * controller handler for every part of the gas vault.
+     */
+    @Override
+    public GasStorageHandler findGasPortHandler() {
+        return getGasHandlerForSide();
+    }
+
+    @Override
+    public net.minecraft.world.level.block.entity.BlockEntity getGasStorageOwner() {
+        return getControllerBE() instanceof GasVaultBlockEntity controller ? controller : this;
     }
 
     @Override

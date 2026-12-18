@@ -2,7 +2,7 @@ package io.github.Ling.create_vault_logistics.vault.compat.ccb;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
+import java.util.Set;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -15,8 +15,6 @@ import net.ty.createcraftedbeginning.compat.jade.JadePlugin;
 import net.ty.createcraftedbeginning.compat.jade.gas.GasStorageDataProvider;
 import net.ty.createcraftedbeginning.gas.storage.GasTank;
 import net.ty.createcraftedbeginning.gas.storage.handler.CombinedGasStorageHandler;
-
-import snownee.jade.api.view.ViewGroup;
 
 /**
  * Jade-only bridge: replace CCB's per-block gas entries with one merged entry per gas
@@ -73,11 +71,9 @@ public final class CCBGasJadeCompat {
         }
         CombinedGasStorageHandler merged = new CombinedGasStorageHandler(
             mergedTanks.toArray(net.ty.createcraftedbeginning.api.gas.handler.GasStorageHandler[]::new));
-        List<ViewGroup<CompoundTag>> groups = GasStorageDataProvider.fromGasHandler(
-            merged, false, true, false);
-        ViewGroup.saveList(tag, GasStorageDataProvider.COMPOUND_KEY_STORAGE, groups,
-            Function.identity());
-        tag.putString(GasStorageDataProvider.COMPOUND_KEY_STORAGE_UID,
-            JadePlugin.GAS_STORAGE_BLOCK_TOOLTIP.toString());
+        // CCB 0.2.1 moved fromGasHandler behind readData and changed its data shape;
+        // use the public helper so the merged data matches CCB's own Jade codec.
+        GasStorageDataProvider.readData(tag, Set.of(merged),
+            JadePlugin.GAS_STORAGE_BLOCK_TOOLTIP, false, true);
     }
 }
