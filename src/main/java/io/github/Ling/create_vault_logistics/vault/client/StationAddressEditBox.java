@@ -47,10 +47,9 @@ public class StationAddressEditBox extends EditBox {
     private final String previousValue = "=)";
 
     public StationAddressEditBox(Screen screen, Font font, int x, int y, int width, int height,
-                                 boolean anchorToBottom, String localAddress,
-                                 List<String> occupiedAddresses) {
+                                 boolean anchorToBottom, List<String> occupiedAddresses) {
         super(font, x, y, width, height, Component.empty());
-        List<IntAttached<String>> options = collectOptions(localAddress, occupiedAddresses);
+        List<IntAttached<String>> options = collectOptions(occupiedAddresses);
         suggestions = new DestinationSuggestions(
             Minecraft.getInstance(), screen, this, font, options, anchorToBottom,
             -72 + y + (anchorToBottom ? 0 : height));
@@ -68,15 +67,9 @@ public class StationAddressEditBox extends EditBox {
         setMaxLength(64);
     }
 
-    private static List<IntAttached<String>> collectOptions(String localAddress,
-                                                            List<String> occupiedAddresses) {
+    private static List<IntAttached<String>> collectOptions(List<String> occupiedAddresses) {
         List<IntAttached<String>> options = new ArrayList<>();
         Set<String> alreadyAdded = new HashSet<>();
-        if (localAddress != null && !localAddress.isBlank()) {
-            options.add(IntAttached.with(-1, localAddress.trim()));
-            alreadyAdded.add(localAddress.trim());
-        }
-
         Minecraft minecraft = Minecraft.getInstance();
         Player player = minecraft.player;
         if (player == null || minecraft.level == null) {
