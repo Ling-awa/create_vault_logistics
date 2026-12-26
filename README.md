@@ -4,6 +4,8 @@
 
 English first, then Chinese. / 先英文，后中文。
 
+> Short introduction / 精简介绍: [INTRODUCTION.md](INTRODUCTION.md)
+
 ---
 
 # English
@@ -16,11 +18,13 @@ English first, then Chinese. / 先英文，后中文。
 - an **Inbound Checkpoint** that reads packages, plans destinations and sends them back into the Create package network;
 - **Warehouse Stations** that expose a container's contents, capacity and package address;
 - **transit / staging warehouses** and a configurable transit address;
+- **address conflict detection** (duplicate storage addresses or multiple stations on one container), red address marks in the checkpoint UI, and red outlines with goggles;
+- **goggles diagnostics** for checkpoint configuration and sorting failure reasons;
 - client UI, Ponder scenes, Jade integration, diagnostics and optional compatibility with other Create addons.
 
 The design goal is to reuse Create mechanics wherever possible: package items, packagers, frogports, chain conveyors, Stock Links, Stock Tickers, filters, brass/sturdy storage semantics and Ponder.
 
-> **Status: stable (1.0.1).** Back up worlds before updating.
+> **Status: stable (1.1.0).** Back up worlds before updating.
 
 ---
 
@@ -109,12 +113,13 @@ Rules:
 - a station needs a plain packager on its container to send packages;
 - stations are bound to a logistics frequency through Create's Stock Ticker interaction.
 
-**Right-click a Warehouse Station** to open its UI. The UI supports:
+**Right-click a Warehouse Station** to open its UI. The station address is edited directly in a Create-style address tag row:
 
-- manual address editing;
-- **clipboard address candidates** read from the player's main inventory and off-hand;
-- automatic filtering of addresses already used by other stations on the same network;
-- confirmation through the Create-style station screen.
+- the address quick-input uses Create's address dropdown and no-shadow address typography;
+- `#`-prefixed, unchecked clipboard lines are read from the main inventory, the off-hand and clipboard blocks within 32 blocks;
+- addresses already used by another storage station on the same network are excluded from the dropdown;
+- transit addresses are allowed to repeat; they are not treated as occupied storage addresses;
+- the X on the tag row clears the field, and the check button saves and closes the screen.
 
 ### Transit warehouse and staging warehouses
 
@@ -133,6 +138,19 @@ Transit/staging containers are **not storage destinations**. They:
 - hold packages temporarily, as manual buffers or overflow;
 - need their own plain packagers and frogports to send.
 
+### Address conflicts and goggles diagnostics
+
+Storage addresses are the input side of the network and must stay unique. Transit addresses are outbound-only and may be shared.
+
+The checkpoint detects two conflict cases:
+
+1. **Duplicate storage address** on the same logistics network;
+2. **Multiple stations attached to the same container or vault**.
+
+All stations involved in a conflict are excluded from sorting, fluid/gas targeting and the warehouse ledger. In the checkpoint's address list the affected address is shown in red, and hovering it explains whether the cause is a duplicate address or a shared container. Wearing Create goggles also draws a red, Create-style outline (`0xFF7171`) around the conflicting station blocks.
+
+Looking at an Inbound Checkpoint with goggles shows its configuration (frequency, transit address, sorting thresholds and address settings with priority, parallelism and filter). If sorting failed, it also shows a human-readable failure category: item/fluid/gas capacity, no valid target, missing send port, full send queue, unreadable source package, unsupported mixed package or unknown/other. Sneaking reveals the raw last-failure detail.
+
 ### Send ports and package movement
 
 A send port is a **plain packager** attached to a transit container. Packagers that are Stock-Linked or redstone-powered are deliberately skipped. Each port also needs a frogport (or another valid package path) to clear its queue.
@@ -147,7 +165,7 @@ The checkpoint plans packages per source container, reserves target capacity, an
 
 ### Removed feature: warehouse tasks
 
-The older **warehouse rebalancing task** feature (task UI, task executor, rebalancing planners and their tests) has been removed. Existing task data is not executed, and no new task packages are generated. The transit address and staging warehouses remain because they are still used by the Inbound Checkpoint as transit sources.
+The older **warehouse rebalancing task** feature (task UI, task executor, rebalancing planners and their tests) has been removed. Existing task data is not executed, and no new task packages are generated. The legacy `rebalance_target` component has also been removed; old task packages are not supported. The transit address and staging warehouses remain because they are still used by the Inbound Checkpoint as transit sources.
 
 If you are upgrading from a build that had tasks, clean up any old task packages or staging leftovers after taking a backup.
 
@@ -155,12 +173,13 @@ If you are upgrading from a build that had tasks, clean up any old task packages
 
 ## Other features
 
-- **Ponder**: an Inbound Checkpoint scene explains frequency binding, station addresses, outbound packagers, transit packagers, sorting thresholds, filtering/priority order, package movement and parallelism.
+- **Ponder**: an Inbound Checkpoint scene explains frequency binding, station addresses and clipboard quick-input, outbound packagers, transit packagers, sorting thresholds, filtering/priority order, package movement and parallelism.
+- **Goggles**: checkpoint configuration and sorting failure reasons; conflicting station blocks are outlined in Create-style red.
 - **Jade**: vault and logistics information; when CCB + Jade are present, gas entries are merged per gas type.
 - **Create threshold switch**: an additional slot-occupancy display source.
 - **Sable**: compatibility for vault blocks moved into Sable sub-levels; vault records remain reference-based so contents are not duplicated or lost when structures move.
 - **Deployer**: optional compatibility for package request handling.
-- **Diagnostics**: `/vaultlogistics inbound`, `/vaultlogistics warehouse`, `/vaultlogistics warehouse audit`, `/vaultlogistics warehouse packages`, and checkpoint logging under `logs/create_vault_logistics/inbound/`.
+- **Diagnostics**: `/vaultlogistics inbound`, `/vaultlogistics warehouse`, `/vaultlogistics warehouse audit`, `/vaultlogistics warehouse packages`, and opt-in checkpoint logging under `logs/create_vault_logistics/inbound/`. Gas forwarding retries back off and summarize failures instead of flooding the log; checkpoint log writes are buffered, and expensive log details are only built while logging is active.
 - **Localization**: English and Simplified Chinese.
 
 ---
@@ -181,7 +200,7 @@ If you are upgrading from a build that had tasks, clean up any old task packages
 
 ## Possible risks and limitations
 
-This is the 1.0.1 release. Back up worlds before updating.
+This is the 1.1.0 release. Back up worlds before updating.
 
 - **Data loss or duplication**: package routing, vault records, multiblock changes, upgrades and Sable movement are all complex. Back up the world before testing or updating.
 - **Package loops and stuck ports**: a malformed or blocked package path can leave packages in transit, fill packager queues, or cause repeated dispatch. Check frogports, packager queues and the diagnostic logs. Recent infinite-package bugs were fixed, but regressions are possible.
@@ -208,7 +227,7 @@ This is the 1.0.1 release. Back up worlds before updating.
 
 | Mod | Optional support |
 |---|---|
-| Create: Crafted Beginning (`createcraftedbeginning`) | Air/gas vaults, gas packages, gas pipes and merged gas Jade entries; built against 0.2.1 |
+| Create: Crafted Beginning (`createcraftedbeginning`) | Air/gas vaults, gas packages, gas pipes and merged gas Jade entries; requires 0.2.1+ (older versions disable gas features with a warning) |
 | Create: Fluid Logistics (`fluidlogistics`) | Fluid packages in checkpoint sorting |
 | Jade (`jade`) | Vault and logistics tooltips |
 | Sable (`sable`) | Sub-level / mounted structure compatibility |
@@ -288,11 +307,13 @@ Create and all other mod names are trademarks of their respective owners. This a
 - **入库检查站**：读取包裹、规划目标并把包裹重新发回机械动力包裹网络；
 - **仓库站点**：报告容器内容、容量和包裹地址；
 - **中转/暂存仓库**与可配置的中转地址；
+- **地址冲突检测**：重复存储地址或同一容器上挂多个站点，检查站地址列表标红，佩戴护目镜时站点方块显示红色轮廓；
+- **护目镜诊断**：查看检查站配置与无法分拣的原因；
 - 客户端界面、Ponder 思索场景、Jade 集成、诊断日志，以及与其他机械动力附属的可选兼容。
 
 设计目标是在能复用机械动力机制的地方尽量复用：包裹、打包机、蛙港、锁链传动轮、仓储链接站、仓储发报机、过滤器、黄铜/坚固板存储语义以及 Ponder。
 
-> **状态：正式版（1.0.1）。** 更新前请备份世界。
+> **状态：正式版（1.1.0）。** 更新前请备份世界。
 
 ---
 
@@ -381,12 +402,13 @@ Create and all other mod names are trademarks of their respective owners. This a
 - 站点所贴的容器上需要有普通打包机才能发件；
 - 站点通过机械动力的仓储发报机交互绑定物流频率。
 
-**右键仓库站点**会打开界面。界面支持：
+**右键仓库站点**会打开界面。站点地址直接在上方的 Create 风格地址标签行中编辑：
 
-- 手动编辑地址；
-- 从玩家主背包和副手的**剪贴板地址候选**中选取；
-- 自动排除同一网络中其他站点已经使用的地址；
-- 通过机械动力风格的界面确认保存。
+- 地址输入使用 Create 地址框的下拉提示和无阴影字体；
+- 从主背包、副手以及 32 格内的剪贴板方块读取未勾选、以 `#` 开头的剪贴板条目；
+- 自动排除同一网络中其他**存储站点**已经使用的地址；
+- 中转地址允许重复，不作为已占用的存储地址过滤；
+- 标签行右侧的 X 清空输入框，底部确认按钮保存并关闭界面。
 
 ### 中转仓库与暂存仓库
 
@@ -405,6 +427,19 @@ Create and all other mod names are trademarks of their respective owners. This a
 - 只临时暂存包裹，作为手动缓冲或溢流；
 - 需要自己的普通打包机和蛙港才能发件。
 
+### 地址冲突与护目镜诊断
+
+存储地址属于网络的输入侧，必须唯一；中转地址只用于输出，可以由多个站点共用。
+
+检查站会检测两类冲突：
+
+1. 同一物流网络上的**重复存储地址**；
+2. **多个站点连接在同一个容器或保险库上**。
+
+所有涉及冲突的站点都会从物品、流体、气体分拣目标以及仓库账本中排除。检查站的地址列表中，对应地址会显示为红色，鼠标悬停时可以查看冲突原因（重复地址或同容器多站点）。佩戴 Create 护目镜时，冲突的站点方块还会显示 Create 风格的红色轮廓（`0xFF7171`）。
+
+佩戴护目镜查看入库检查站时，会显示其配置（频率、中转地址、排序阈值，以及各地址的优先级、并行上限和过滤器）。如果最近一次分拣失败，还会显示可读的原因类别：物品/流体/气体容量不足、没有可用目标、缺少发送端口、发送队列已满、中转包裹无法读取、不支持的混合包裹或其他未知原因。潜行时会额外显示原始失败详情。
+
 ### 发送端口与包裹移动
 
 发送端口是贴在中转容器上的**普通打包机**。接了仓储链接站或通电的打包机会被跳过。每个端口还需要蛙港（或其他有效包裹通道）清空队列。
@@ -419,7 +454,7 @@ Create and all other mod names are trademarks of their respective owners. This a
 
 ### 已移除的功能：仓库整理任务
 
-旧版的**仓库整理任务**（任务界面、任务执行器、整理规划器及测试）已经移除。旧任务数据不会执行，也不会产生新的任务包裹。中转地址和暂存仓库保留，因为入库检查站仍会把它们当作中转来源。
+旧版的**仓库整理任务**（任务界面、任务执行器、整理规划器及测试）已经移除。旧任务数据不会执行，也不会产生新的任务包裹。旧的 `rebalance_target` 组件也已删除，旧整理任务包裹不再支持。中转地址和暂存仓库保留，因为入库检查站仍会把它们当作中转来源。
 
 如果你从带整理任务的旧版本升级，请先备份，再清理旧的整理任务包裹或暂存残留。
 
@@ -427,12 +462,13 @@ Create and all other mod names are trademarks of their respective owners. This a
 
 ## 其他功能
 
-- **Ponder**：入库检查站思索场景会讲解频率绑定、站点地址、出库打包机、中转打包机、排序阈值、过滤/优先级顺序、包裹移动和并行。
+- **Ponder**：入库检查站思索场景会讲解频率绑定、站点地址与剪贴板快速输入、出库打包机、中转打包机、排序阈值、过滤/优先级顺序、包裹移动和并行。
+- **护目镜**：显示检查站配置和无法分拣的原因；冲突的站点方块会显示 Create 风格红色轮廓。
 - **Jade**：显示保险库和物流信息；同时安装 CCB 与 Jade 时，气体会按类型合并显示。
 - **机械动力阈值开关**：额外的槽位占用显示源。
 - **Sable**：让被搬入 Sable 子层级的保险库方块保持兼容；保险库记录使用引用方式，结构移动时不会复制或丢失内容。
 - **Deployer**：可选的包裹请求/打包机兼容。
-- **诊断**：`/vaultlogistics inbound`、`/vaultlogistics warehouse`、`/vaultlogistics warehouse audit`、`/vaultlogistics warehouse packages`，以及 `logs/create_vault_logistics/inbound/` 下的检查站日志。
+- **诊断**：`/vaultlogistics inbound`、`/vaultlogistics warehouse`、`/vaultlogistics warehouse audit`、`/vaultlogistics warehouse packages`，以及按需开启的 `logs/create_vault_logistics/inbound/` 检查站日志。气体转发失败时会退避并汇总日志，检查站日志采用缓冲写入，且只在日志开启时构建详细的日志字符串。
 - **本地化**：英文和简体中文。
 
 ---
@@ -453,7 +489,7 @@ Create and all other mod names are trademarks of their respective owners. This a
 
 ## 可能的风险与限制
 
-这是 1.0.1 正式版。更新前请备份世界。
+这是 1.1.0 正式版。更新前请备份世界。
 
 - **数据丢失或复制**：包裹路径、保险库记录、多方块变化、升级和 Sable 移动都很复杂。测试或升级前请备份世界。
 - **包裹循环和端口堵塞**：错误或堵塞的包裹路径可能让包裹卡在中转、塞满打包机队列，或反复发送。请检查蛙港、打包机队列和诊断日志。最近的无限包裹问题已修复，但仍可能出现回归。
@@ -480,7 +516,7 @@ Create and all other mod names are trademarks of their respective owners. This a
 
 | 模组 | 可选支持 |
 |---|---|
-| Create: Crafted Beginning（`createcraftedbeginning`） | 空气/气体保险库、气体包裹、气体管道、Jade 气体合并显示；按 0.2.1 编译 |
+| Create: Crafted Beginning（`createcraftedbeginning`） | 空气/气体保险库、气体包裹、气体管道、Jade 气体合并显示；要求 0.2.1+（更旧版本会输出警告并禁用气体功能） |
 | Create: Fluid Logistics（`fluidlogistics`） | 检查站分拣中的流体包裹 |
 | Jade（`jade`） | 保险库和物流提示 |
 | Sable（`sable`） | 子层级/装置结构兼容 |
