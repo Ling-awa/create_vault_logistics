@@ -1,5 +1,6 @@
 package io.github.Ling.create_vault_logistics.vault.client;
 
+import com.simibubi.create.content.trains.station.NoShadowFontWrapper;
 import com.simibubi.create.foundation.gui.AllGuiTextures;
 import com.simibubi.create.foundation.gui.AllIcons;
 import com.simibubi.create.foundation.gui.menu.AbstractSimiContainerScreen;
@@ -41,10 +42,10 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
             initial = menu.contentHolder.address();
         }
         int entryY = topPos + AllGuiTextures.STOCK_KEEPER_CATEGORY_HEADER.getHeight() + 1;
-        addressBox = new StationAddressEditBox(this, font, leftPos + 7 + 35, entryY + 4,
-            100, 10, false, menu.occupiedAddresses());
+        addressBox = new StationAddressEditBox(this, new NoShadowFontWrapper(font),
+            leftPos + 7 + 35, entryY + 4, 100, 10, false, menu.occupiedAddresses());
         addressBox.setValue(initial);
-        addressBox.setTextColor(0x656565);
+        addressBox.setTextColor(0x714A40);
         addressBox.setHint(Component.translatable("create_vault_logistics.gui.station_unset"));
         addressBox.setClipboardIconVisible(false);
         addRenderableWidget(addressBox);
