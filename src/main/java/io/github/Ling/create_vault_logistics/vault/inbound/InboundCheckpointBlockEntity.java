@@ -547,6 +547,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
 
         int sent = 0;
+        Map<String, Integer> noTarget = new LinkedHashMap<>();
+        Map<String, Integer> noPort = new LinkedHashMap<>();
+        Map<String, Integer> enqueueFailed = new LinkedHashMap<>();
         for (ItemStack candidate : candidates) {
             int slot = findGasSlot(transit, candidate);
             if (slot < 0) {
@@ -559,18 +562,18 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 ItemStack virtualGas = GasCompatLoader.gasVirtual(balloon);
                 String gasName = virtualGas.isEmpty() ? "?"
                     : virtualGas.getHoverName().getString();
-                fail("no gas target accepted " + gasName);
+                noTarget.merge(gasName, 1, Integer::sum);
                 continue;
             }
             PackagerBlockEntity port = ports.stream()
                 .filter(candidatePort -> SendPorts.canAccept(candidatePort, target.address()))
                 .findFirst().orElse(null);
             if (port == null) {
-                fail("no gas send port for " + target.address());
+                noPort.merge(target.address(), 1, Integer::sum);
                 continue;
             }
             if (!SendPorts.enqueuePackage(port, target.address(), balloon)) {
-                fail("gas send port enqueue failed for " + target.address());
+                enqueueFailed.merge(target.address(), 1, Integer::sum);
                 continue;
             }
             // Enqueue first, then consume the staging balloon; if extraction fails,
@@ -589,6 +592,15 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 "[gas] checkpoint {} forwarded a balloon to {}", worldPosition,
                 target.address());
         }
+        // One summary per gas/address per cycle; a batch of 16 rejected balloons must
+        // not emit 16 identical ERROR lines every retry.
+        noTarget.forEach((gas, count) ->
+            fail("no gas target accepted " + gas + (count > 1 ? " x" + count : "")));
+        noPort.forEach((address, count) ->
+            fail("no gas send port for " + address + (count > 1 ? " x" + count : "")));
+        enqueueFailed.forEach((address, count) ->
+            fail("gas send port enqueue failed for " + address
+                + (count > 1 ? " x" + count : "")));
         log("GAS", "done sent=" + sent);
         return sent;
     }
@@ -866,13 +878,22 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             boolean gasOnly = input.packages().stream()
                 .anyMatch(GasCompatLoader::isGasBalloon);
             if (gasOnly) {
+                if (now < sortRetryAt) {
+                    arrivalStart = 0;
+                    return;
+                }
                 try {
-                    dispatch(null);
+                    if (dispatch(null)) {
+                        sortRetryAt = 0;
+                    } else {
+                        sortRetryAt = now + 200;
+                    }
                 } catch (RuntimeException failure) {
                     CreateVaultLogistics.LOGGER.error(
                         "[inbound] gas-only dispatch failed at {}; keeping staging contents",
                         worldPosition, failure);
                     log("ERROR", "gas-only dispatch exception: " + failure);
+                    sortRetryAt = now + 400;
                 }
             }
             arrivalStart = 0;

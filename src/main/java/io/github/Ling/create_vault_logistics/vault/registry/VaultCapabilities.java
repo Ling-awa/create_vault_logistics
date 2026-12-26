@@ -7,7 +7,6 @@ import io.github.Ling.create_vault_logistics.vault.VaultVariants;
 import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 
 import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
@@ -47,7 +46,7 @@ public final class VaultCapabilities {
                 );
             }
         }
-        if (ModList.get().isLoaded("createcraftedbeginning")) {
+        if (GasCompatLoader.available()) {
             GasCompatLoader.registerCapabilities(event);
         }
     }

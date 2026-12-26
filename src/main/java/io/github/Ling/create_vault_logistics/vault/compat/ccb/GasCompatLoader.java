@@ -4,6 +4,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.List;
 
+import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
@@ -31,12 +32,55 @@ public final class GasCompatLoader {
 
     private static final String BRIDGE = "io.github.Ling.create_vault_logistics.vault.compat.ccb.CCBGasCompat";
     private static final String GAS_BE = "io.github.Ling.create_vault_logistics.vault.compat.ccb.GasVaultBlockEntity";
+    private static boolean warnedIncompatibleVersion;
 
     private GasCompatLoader() {
     }
 
     public static boolean available() {
-        return ModList.get().isLoaded("createcraftedbeginning");
+        if (!ModList.get().isLoaded("createcraftedbeginning")) {
+            return false;
+        }
+        boolean compatible = ModList.get().getModContainerById("createcraftedbeginning")
+            .map(container -> isAtLeastVersion(
+                container.getModInfo().getVersion().toString(), 0, 2, 1))
+            .orElse(false);
+        if (!compatible && !warnedIncompatibleVersion) {
+            warnedIncompatibleVersion = true;
+            CreateVaultLogistics.LOGGER.warn(
+                "[gas] Create: Crafted Beginning 0.2.1 or newer is required; "
+                    + "air vaults and gas cooperation are disabled");
+        }
+        return compatible;
+    }
+
+    /** CCB 0.2.1 introduced the gas storage-port/pressure API used by our pipe bridge. */
+    static boolean isAtLeastVersion(String version, int major, int minor, int patch) {
+        int[] actual = new int[3];
+        int index = 0;
+        for (String part : version.split("[^0-9]+")) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            if (index < 3) {
+                try {
+                    actual[index] = Integer.parseInt(part);
+                } catch (NumberFormatException ignored) {
+                    actual[index] = 0;
+                }
+                index++;
+            }
+            if (index >= 3) {
+                break;
+            }
+        }
+        int[] wanted = {major, minor, patch};
+        for (int i = 0; i < 3; i++) {
+            if (actual[i] != wanted[i]) {
+                return actual[i] > wanted[i];
+            }
+        }
+        return true;
     }
 
     public static VaultStorage createStorage(VaultVariant variant) {

@@ -6,9 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import io.github.Ling.create_vault_logistics.vault.data.VaultTier;
-
-import net.neoforged.fml.ModList;
 
 /**
  * 变体清单：4 个容量等级 × 5 个功能类型 = 20 格矩阵，**减去** {@code iron_item} 那一格
@@ -46,7 +45,7 @@ public final class VaultVariants {
                 }
                 // 气密库需要 CCB 的 GasStack/GasTank API；没有 CCB 时整组都不注册。
                 if (function == VaultFunction.AIR
-                    && !ModList.get().isLoaded("createcraftedbeginning")) {
+                    && !GasCompatLoader.available()) {
                     continue;
                 }
                 all.add(new VaultVariant(function, tier));
@@ -79,6 +78,6 @@ public final class VaultVariants {
 
     /** CCB is optional; the air variants only exist when its gas API is present. */
     public static boolean airEnabled() {
-        return ModList.get().isLoaded("createcraftedbeginning");
+        return GasCompatLoader.available();
     }
 }
