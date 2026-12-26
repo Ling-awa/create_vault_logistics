@@ -40,12 +40,13 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
         if (initial.isBlank() && menu.contentHolder != null) {
             initial = menu.contentHolder.address();
         }
-        int footerY = topPos + imageHeight - AllGuiTextures.STOCK_KEEPER_CATEGORY_FOOTER.getHeight();
-        addressBox = new StationAddressEditBox(this, font, leftPos + 36, footerY + 11,
-            110, 10, true, menu.occupiedAddresses());
+        int entryY = topPos + AllGuiTextures.STOCK_KEEPER_CATEGORY_HEADER.getHeight() + 1;
+        addressBox = new StationAddressEditBox(this, font, leftPos + 7 + 35, entryY + 4,
+            100, 10, false, menu.occupiedAddresses());
         addressBox.setValue(initial);
-        addressBox.setTextColor(0xEEEEEE);
-        addressBox.setHint(Component.translatable("create_vault_logistics.gui.station_address"));
+        addressBox.setTextColor(0x656565);
+        addressBox.setHint(Component.translatable("create_vault_logistics.gui.station_unset"));
+        addressBox.setClipboardIconVisible(false);
         addRenderableWidget(addressBox);
 
         confirmButton = new IconButton(leftPos + 192 - 25, topPos + imageHeight - 25,
@@ -81,14 +82,7 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
         AllGuiTextures.STOCK_KEEPER_CATEGORY_ENTRY.render(graphics, entryX, entryY);
         graphics.renderItem(icon, entryX + 14, entryY + 1);
 
-        String address = addressBox == null ? "" : addressBox.getValue().trim();
-        Component label = address.isBlank()
-            ? Component.translatable("create_vault_logistics.gui.station_unset")
-            : Component.literal(address);
-        graphics.drawString(font, label, entryX + 35, entryY + 5,
-            address.isBlank() ? 0x9A8A7A : 0x656565, false);
-
-        // 底部编辑栏的物理物品图标
+        // 底部栏保留站点图标和确认按钮，地址输入已经合并到上面的标签行。
         graphics.renderItem(icon, leftPos + 16, y + 8);
     }
 
@@ -105,11 +99,13 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
             if (x >= 0 && x < 171 && y >= 0 && y < 18) {
                 if (x >= 145) {
                     addressBox.setValue("");
-                } else {
+                    return true;
+                }
+                if (x < 35) {
                     addressBox.setFocused(true);
                     addressBox.moveCursorToEnd(false);
+                    return true;
                 }
-                return true;
             }
         }
         return super.mouseClicked(mouseX, mouseY, button);

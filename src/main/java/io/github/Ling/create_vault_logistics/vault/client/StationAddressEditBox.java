@@ -45,6 +45,7 @@ public class StationAddressEditBox extends EditBox {
     private final DestinationSuggestions suggestions;
     private final Consumer<String> mainResponder;
     private final String previousValue = "=)";
+    private boolean clipboardIconVisible = true;
 
     public StationAddressEditBox(Screen screen, Font font, int x, int y, int width, int height,
                                  boolean anchorToBottom, List<String> occupiedAddresses) {
@@ -191,6 +192,9 @@ public class StationAddressEditBox extends EditBox {
         if (!suggestions.isEmpty()) {
             return;
         }
+        if (!clipboardIconVisible) {
+            return;
+        }
         int itemX = getX() + width + 4;
         int itemY = getY() - 4;
         graphics.renderItem(AllBlocks.CLIPBOARD.asStack(), itemX, itemY);
@@ -213,6 +217,10 @@ public class StationAddressEditBox extends EditBox {
     @Override
     public void setResponder(Consumer<String> responder) {
         super.setResponder(responder == mainResponder ? mainResponder : mainResponder.andThen(responder));
+    }
+
+    protected void setClipboardIconVisible(boolean visible) {
+        clipboardIconVisible = visible;
     }
 
     public void tick() {
