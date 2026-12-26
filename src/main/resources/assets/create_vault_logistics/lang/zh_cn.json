@@ -98,7 +98,7 @@
   "create_vault_logistics.ponder.inbound_checkpoint.text_2": "手持入库检查站或仓库站点，右键仓储发报机即可复制频率。",
   "create_vault_logistics.ponder.inbound_checkpoint.text_3": "把入库检查站贴在容器上；也可以不贴容器，改用与中转地址相同的仓库站点所链接的容器作为中转仓库。",
   "create_vault_logistics.ponder.inbound_checkpoint.text_4": "仓库站点也必须贴着容器；它向检查站报告容器内容和地址。",
-  "create_vault_logistics.ponder.inbound_checkpoint.text_5": "右键仓库站点即可编辑它的地址。",
+  "create_vault_logistics.ponder.inbound_checkpoint.text_5": "右键仓库站点即可编辑它的地址。可以从剪贴板中以 # 开头的条目读取地址；网络中已有的重复地址会自动排除。",
   "create_vault_logistics.ponder.inbound_checkpoint.text_6": "A",
   "create_vault_logistics.ponder.inbound_checkpoint.text_7": "B",
   "create_vault_logistics.ponder.inbound_checkpoint.text_8": "C",

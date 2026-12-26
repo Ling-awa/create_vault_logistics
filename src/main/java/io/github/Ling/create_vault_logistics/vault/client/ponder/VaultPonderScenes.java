@@ -111,8 +111,8 @@ public final class VaultPonderScenes {
             new BlockPos(2, 2, 3));
         scene.idle(50);
 
-        narrate(scene, util, 80,
-            "Right-click a Warehouse Station to edit its address.",
+        narrate(scene, util, 110,
+            "Right-click a Warehouse Station to edit its address. Addresses can be read from clipboard entries starting with #; duplicate addresses already used on the network are filtered out.",
             new BlockPos(2, 2, 3));
         scene.idle(20);
         scene.overlay()
