@@ -30,7 +30,10 @@ public final class StationAddressCandidates {
                 continue;
             }
             String address = other.address();
-            if (address != null && !address.isBlank()) {
+            // Transit (staging) stations are outbound-only and may share an address.
+            // Only storage addresses are exclusive network-wide.
+            if (address != null && !address.isBlank()
+                && !InboundNetwork.isStagingAddress(level, station.frequency(), address)) {
                 occupied.add(address);
             }
         }
