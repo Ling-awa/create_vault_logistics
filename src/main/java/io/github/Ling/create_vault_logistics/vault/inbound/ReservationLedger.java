@@ -16,16 +16,11 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * 在途容量预留账本。检查站发出包裹前先 reserve；仓库容量快照先减去所有未释放预留，
+ * 在途容量预留：检查站发出包裹前先 reserve；仓库容量快照先减去所有未释放的预留，
  * 再交给 ShipmentPlanner，避免多个在途包裹同时超卖。
  *
- * <p>预留在目标真正收到物品后不再重复扣减：每条预留记住发出时目标的已有数量，
- * {@link #adjust(String, List, CapacitySnapshot)} 只扣“还没到达”的差额。否则包裹到达后
- * 实际库存和预留会被算两遍，仓库会凭空变满。
- *
- * <p>只有已经离开源仓库的预留会落盘（{@code sent = true}）。整理任务在规划阶段为整批
- * 目标预留的容量尚未发送，重启后计划本身会丢失，因此这些条目只留在内存里，由重新规划
- * 重建，避免重启后出现“计划没了、预留还在”的幽灵占用。
+ * <p>预留会在目标真正收到物品后不再重复扣量：每条预留在发出时记住目标已有数量，
+ * {@link #adjust(String, List, CapacitySnapshot)} 只扣“还没到达”的差额。
  */
 public final class ReservationLedger {
 
@@ -35,7 +30,7 @@ public final class ReservationLedger {
     private long nextId = 1;
 
     public long reserve(String address, List<ItemStack> contents, long now, long ttlTicks) {
-        return reserve(address, contents, now, ttlTicks, stack -> 0, true);
+        return reserve(address, contents, now, ttlTicks, stack -> 0);
     }
 
     /**
@@ -43,15 +38,6 @@ public final class ReservationLedger {
      */
     public long reserve(String address, List<ItemStack> contents, long now, long ttlTicks,
                         ToIntFunction<ItemStack> currentAmount) {
-        return reserve(address, contents, now, ttlTicks, currentAmount, true);
-    }
-
-    /**
-     * @param sent true when the package already left its source warehouse; only these
-     *             reservations are persisted across a restart
-     */
-    public long reserve(String address, List<ItemStack> contents, long now, long ttlTicks,
-                        ToIntFunction<ItemStack> currentAmount, boolean sent) {
         long id = nextId++;
         List<ReservedStack> copies = new ArrayList<>(contents.size());
         for (ItemStack stack : contents) {
@@ -63,23 +49,8 @@ public final class ReservationLedger {
             copies.add(new ReservedStack(stack.copy(), stack.getCount(), baseline));
         }
         reservations.put(id, new Reservation(id, address, List.copyOf(copies),
-            now + Math.max(1, ttlTicks), sent));
+            now + Math.max(1, ttlTicks)));
         return id;
-    }
-
-    /**
-     * Mark a plan-time reservation as sent. From this point it must survive a restart.
-     *
-     * @return true when the flag changed
-     */
-    public boolean markSent(long id) {
-        Reservation reservation = reservations.get(id);
-        if (reservation == null || reservation.sent()) {
-            return false;
-        }
-        reservations.put(id, new Reservation(reservation.id(), reservation.address(),
-            reservation.contents(), reservation.expiresAt(), true));
-        return true;
     }
 
     public void release(long id) {
@@ -204,22 +175,14 @@ public final class ReservationLedger {
 
     // ------------------------------------------------------------------ NBT
 
-    /**
-     * Persist only sent reservations. Unsent plan reservations are deliberately dropped:
-     * the matching plan lives in memory, so keeping these across a restart would reserve
-     * target capacity for batches that will never be sent.
-     */
+    /** Persist all in-flight reservations. */
     public void write(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag list = new ListTag();
         for (Reservation reservation : reservations.values()) {
-            if (!reservation.sent()) {
-                continue;
-            }
             CompoundTag item = new CompoundTag();
             item.putLong("Id", reservation.id());
             item.putString("Address", reservation.address());
             item.putLong("ExpiresAt", reservation.expiresAt());
-            item.putBoolean("Sent", true);
             ListTag contents = new ListTag();
             for (ReservedStack reserved : reservation.contents()) {
                 CompoundTag stack = new CompoundTag();
@@ -261,12 +224,12 @@ public final class ReservationLedger {
             if (contents.isEmpty()) {
                 continue;
             }
-            boolean sent = !item.contains("Sent") || item.getBoolean("Sent");
-            if (!sent) {
+            if (item.contains("Sent") && !item.getBoolean("Sent")) {
+                // Legacy unsent task-plan entries are not in flight and must not block space.
                 continue;
             }
             reservations.put(id, new Reservation(id, address, List.copyOf(contents),
-                item.getLong("ExpiresAt"), true));
+                item.getLong("ExpiresAt")));
             nextId = Math.max(nextId, id + 1);
         }
     }
@@ -292,15 +255,9 @@ public final class ReservationLedger {
     }
 
     public record Reservation(long id, String address, List<ReservedStack> contents,
-                              long expiresAt, boolean sent) {
+                              long expiresAt) {
         public Reservation {
             contents = List.copyOf(contents);
-        }
-
-        /** Backwards-compatible constructor for callers that only create sent reservations. */
-        public Reservation(long id, String address, List<ReservedStack> contents,
-                           long expiresAt) {
-            this(id, address, contents, expiresAt, true);
         }
     }
 }

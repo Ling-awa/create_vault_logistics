@@ -300,23 +300,6 @@ public final class GasCompatLoader {
         }
     }
 
-    public static ItemStack createGasBalloon(WarehouseStationBlockEntity station,
-                                             ItemStack virtualGas, long amount,
-                                             String stagingAddress, String targetAddress) {
-        if (!available()) {
-            return ItemStack.EMPTY;
-        }
-        try {
-            Method method = Class.forName(BRIDGE).getMethod("createGasBalloon",
-                WarehouseStationBlockEntity.class, ItemStack.class, long.class,
-                String.class, String.class);
-            return (ItemStack) method.invoke(null, station, virtualGas, amount,
-                stagingAddress, targetAddress);
-        } catch (ReflectiveOperationException failure) {
-            return ItemStack.EMPTY;
-        }
-    }
-
     public static boolean selfTest(ServerLevel level, BlockPos pos) {
         if (!available()) {
             return true;

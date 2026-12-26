@@ -7,7 +7,6 @@ import java.util.Map;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.VaultFunction;
-import io.github.Ling.create_vault_logistics.vault.VaultFunction;
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
 import io.github.Ling.create_vault_logistics.vault.VaultVariants;
 import io.github.Ling.create_vault_logistics.vault.block.VaultBlock;
@@ -20,7 +19,6 @@ import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBloc
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointMenu;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundStationMenu;
 import io.github.Ling.create_vault_logistics.vault.inbound.SortingConfigMenu;
-import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlock;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlock;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockItem;
@@ -32,6 +30,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -74,14 +73,23 @@ public final class AllVaults {
             .networkSynchronized(ByteBufCodecs.BOOL)
             .build());
     /**
-     * 整理包裹的“最终目标地址”。它只存在于 staging 之前的物品上；检查站分拣时读取并剥掉，
-     * 从而保证规划器选的目标不会被检查站自己的优先级改掉。
+     * Legacy only. This component used to route warehouse task packages to a fixed
+     * destination. Tasks no longer exist, so nothing creates or reads it for routing;
+     * it remains registered so old worlds can still deserialize stacks that carry it,
+     * and it is stripped whenever such contents are ingested or unpacked.
      */
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<String>> REBALANCE_TARGET =
         DATA_COMPONENTS.register("rebalance_target", () -> DataComponentType.<String>builder()
             .persistent(Codec.STRING)
             .networkSynchronized(ByteBufCodecs.STRING_UTF8)
             .build());
+
+    /** Strip the legacy task routing marker before storing or sending an item. */
+    public static void stripLegacyRebalanceTarget(ItemStack stack) {
+        if (stack != null && !stack.isEmpty()) {
+            stack.remove(REBALANCE_TARGET.get());
+        }
+    }
 
     public static final DeferredHolder<MenuType<?>, MenuType<InboundCheckpointMenu>> INBOUND_CHECKPOINT_MENU =
         MENUS.register("inbound_checkpoint", () -> IMenuTypeExtension.create(

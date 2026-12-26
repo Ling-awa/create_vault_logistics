@@ -8,22 +8,11 @@ import net.minecraft.world.item.ItemStack;
 /** 检查站计算出的发货方案；只是数据，不生成真实包裹。 */
 public record ShipmentPlan(Map<String, List<PackagePlan>> packagesByAddress, List<ItemStack> unassigned) {
 
-    /**
-     * @param contents           everything the package will carry
-     * @param unreservedContents the part that still needs a capacity reservation at the
-     *                           destination; rebalance packages already reserved their
-     *                           target before leaving the source warehouse
-     */
-    public record PackagePlan(String address, List<ItemStack> contents,
-                              List<ItemStack> unreservedContents) {
+    /** One planned package: the address and the stacks it will carry. */
+    public record PackagePlan(String address, List<ItemStack> contents) {
 
         public PackagePlan {
             contents = List.copyOf(contents);
-            unreservedContents = List.copyOf(unreservedContents);
-        }
-
-        public PackagePlan(String address, List<ItemStack> contents) {
-            this(address, contents, contents);
         }
     }
 

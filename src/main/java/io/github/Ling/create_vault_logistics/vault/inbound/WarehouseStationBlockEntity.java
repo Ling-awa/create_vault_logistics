@@ -198,7 +198,7 @@ public class WarehouseStationBlockEntity extends BlockEntity {
             : level.getCapability(Capabilities.ItemHandler.BLOCK, target, null);
     }
 
-    /** 直接访问所贴容器的物品处理器；整理任务从这里精确抽取，不依赖 Packager 的目标缓存。 */
+    /** 直接访问所贴容器的物品处理器；不依赖 Packager 的目标缓存。 */
     public IItemHandler itemHandler() {
         return targetHandler();
     }

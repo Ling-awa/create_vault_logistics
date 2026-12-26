@@ -7,9 +7,8 @@ import net.minecraft.world.item.ItemStack;
 /**
  * 物品库存键：只比较“物品 + 数据组件”，不比较数量。
  *
- * <p>不同 NBT/组件 = 不同键；这是整理任务里“不可堆叠/低数量物品”判断的基础。
- * {@code rebalance_target} 是包裹路由用的内部标记，不属于物品身份，因此比较前会剥掉；
- * 否则同一个物品从整理任务回到仓库后会变成一个“新物品”，永远无法与普通库存归并。
+ * <p>旧存档中的物品可能仍带有已移除的整理任务标记。该标记不属于物品身份，
+ * 因此比较前会被剥掉，保证同一物品仍然归并到同一个库存键。
  */
 public final class StockKey {
 
@@ -30,7 +29,7 @@ public final class StockKey {
 
     private static ItemStack clean(ItemStack stack) {
         ItemStack clean = stack.copy();
-        clean.remove(AllVaults.REBALANCE_TARGET.get());
+        AllVaults.stripLegacyRebalanceTarget(clean);
         return clean;
     }
 

@@ -30,7 +30,6 @@ import net.ty.createcraftedbeginning.api.gas.GasCapabilities;
 import net.ty.createcraftedbeginning.api.gas.GasStack;
 import net.ty.createcraftedbeginning.api.gas.handler.GasHandler;
 import net.ty.createcraftedbeginning.api.gas.handler.GasStorageHandler;
-import net.ty.createcraftedbeginning.content.airtights.balloon.BalloonFactory;
 import net.ty.createcraftedbeginning.content.airtights.balloon.BalloonItem;
 import net.ty.createcraftedbeginning.content.airtights.balloon.BalloonPressureSemantics;
 import net.ty.createcraftedbeginning.content.airtights.gasfilter.GasFilters;
@@ -268,32 +267,6 @@ public final class CCBGasCompat {
         return result;
     }
 
-    public static ItemStack createGasBalloon(WarehouseStationBlockEntity station,
-                                             ItemStack virtualGas, long amount,
-                                             String stagingAddress, String targetAddress) {
-        GasHandler handler = gasHandler(station);
-        if (handler == null || virtualGas.isEmpty() || amount <= 0) {
-            return ItemStack.EMPTY;
-        }
-        GasStack sample = VirtualGasItems.readGasSample(virtualGas);
-        if (sample.isEmpty()) {
-            return ItemStack.EMPTY;
-        }
-        GasStack drained = handler.drain(sample.copyWithAmount(amount), GasAction.EXECUTE);
-        if (drained.isEmpty()) {
-            return ItemStack.EMPTY;
-        }
-        ItemStack balloon = BalloonFactory.create(drained, stagingAddress);
-        if (balloon.isEmpty()) {
-            handler.fill(drained, GasAction.EXECUTE);
-            return ItemStack.EMPTY;
-        }
-        if (targetAddress != null && !targetAddress.isBlank()) {
-            balloon.set(AllVaults.REBALANCE_TARGET.get(), targetAddress);
-        }
-        return balloon;
-    }
-
     /** Selftest: prove the block's gas capability can accept a real registered gas. */
     public static boolean selfTest(ServerLevel level, net.minecraft.core.BlockPos pos) {
         if (!(level.getBlockEntity(pos) instanceof GasVaultBlockEntity gas)) {
@@ -441,14 +414,6 @@ public final class CCBGasCompat {
         }
         GasStack gas = VirtualGasItems.readGasSample(virtualGas);
         return !gas.isEmpty() && GasFilters.matches(filter, gas);
-    }
-
-    public static ItemStack createBalloon(GasStack gas, String address, String targetHint) {
-        ItemStack balloon = BalloonFactory.create(gas, address);
-        if (!balloon.isEmpty() && targetHint != null && !targetHint.isBlank()) {
-            balloon.set(AllVaults.REBALANCE_TARGET.get(), targetHint);
-        }
-        return balloon;
     }
 
     public static GasStack drainBalloon(ItemStack balloon) {

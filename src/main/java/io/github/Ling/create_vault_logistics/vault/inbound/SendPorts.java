@@ -205,14 +205,6 @@ public final class SendPorts {
     }
 
     public static ItemStack createPackage(String address, List<ItemStack> contents) {
-        return createPackage(address, contents, null);
-    }
-
-    /**
-     * 整理任务用：给包裹内每件物品写入最终目标地址。检查站读到后会只按这个地址分拣，
-     * 并在生成下一段包裹前剥掉该组件，避免组件污染真实仓库库存。
-     */
-    public static ItemStack createPackage(String address, List<ItemStack> contents, String targetHint) {
         ItemStackHandler packageContents = new ItemStackHandler(PackageItem.SLOTS);
         int slot = 0;
         for (ItemStack stack : contents) {
@@ -223,12 +215,8 @@ public final class SendPorts {
                 return ItemStack.EMPTY;
             }
             ItemStack copy = stack.copy();
-            // The routing marker belongs to the package, never to the stored item.
-            // Strip any stale marker before applying the new destination hint.
-            copy.remove(AllVaults.REBALANCE_TARGET.get());
-            if (targetHint != null && !targetHint.isBlank()) {
-                copy.set(AllVaults.REBALANCE_TARGET.get(), targetHint);
-            }
+            // Old worlds may still carry the removed task routing marker.
+            AllVaults.stripLegacyRebalanceTarget(copy);
             packageContents.setStackInSlot(slot++, copy);
         }
         if (slot == 0) {

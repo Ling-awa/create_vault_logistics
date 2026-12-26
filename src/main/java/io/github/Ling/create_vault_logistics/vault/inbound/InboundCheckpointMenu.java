@@ -30,7 +30,7 @@ public class InboundCheckpointMenu extends MenuBase<InboundCheckpointBlockEntity
 
     public boolean slotsActive;
     public ItemStackHandler proxyInventory;
-    /** Staging address is configured on the checkpoint itself, not on the task screen. */
+    /** Staging address is configured on the checkpoint itself, not on the station screen. */
     public String stagingAddress;
     private List<AddressView> clientAddresses;
 

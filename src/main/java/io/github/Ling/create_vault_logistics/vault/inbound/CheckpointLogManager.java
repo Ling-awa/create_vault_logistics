@@ -289,7 +289,7 @@ public final class CheckpointLogManager {
         return components.isBlank() ? text : text + " components={" + components + "}";
     }
 
-    /** Hide vanilla defaults and the internal routing marker; show only real deviations. */
+    /** Hide vanilla defaults and the legacy task marker; show only real deviations. */
     private static String interestingComponents(ItemStack stack) {
         ItemStack defaults = new ItemStack(stack.getItem());
         StringBuilder text = new StringBuilder();

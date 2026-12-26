@@ -97,25 +97,20 @@ class ReservationLedgerTest {
     }
 
     @Test
-    void onlySentReservationsSurviveARestart() {        HolderLookup.Provider registries = StorageTestSupport.registries();
+    void reservationsSurviveARestart() {
+        HolderLookup.Provider registries = StorageTestSupport.registries();
         ReservationLedger ledger = new ReservationLedger();
-        ledger.reserve("A", List.of(new ItemStack(Items.STONE, 60)), 100, 50);
-        ledger.reserve("A", List.of(new ItemStack(Items.DIRT, 10)), 100, 50,
-            stack -> 0, false);
-        long marked = ledger.reserve("A", List.of(new ItemStack(Items.APPLE, 5)), 100, 50,
-            stack -> 0, false);
-        assertTrue(ledger.markSent(marked));
+        long marked = ledger.reserve("A", List.of(new ItemStack(Items.STONE, 60)), 100, 50);
+        ledger.reserve("A", List.of(new ItemStack(Items.APPLE, 5)), 100, 50);
 
         CompoundTag tag = new CompoundTag();
         ledger.write(tag, registries);
         ReservationLedger loaded = new ReservationLedger();
         loaded.read(tag, registries);
 
-        assertEquals(2, loaded.inFlight(), "sent and marked entries survive; unsent is dropped");
+        assertEquals(2, loaded.inFlight());
         assertEquals(60, amount(loaded.outstanding("A", List.of(), 110), Items.STONE));
         assertEquals(5, amount(loaded.outstanding("A", List.of(), 110), Items.APPLE));
-        assertEquals(0, amount(loaded.outstanding("A", List.of(), 110), Items.DIRT));
-        assertTrue(loaded.all().stream().allMatch(ReservationLedger.Reservation::sent));
 
         // The id counter is restored too, so a new reservation cannot reuse an old id.
         long next = loaded.reserve("B", List.of(new ItemStack(Items.STONE, 1)), 110, 50);

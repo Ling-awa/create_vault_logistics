@@ -20,7 +20,7 @@ English first, then Chinese. / 先英文，后中文。
 
 The design goal is to reuse Create mechanics wherever possible: package items, packagers, frogports, chain conveyors, Stock Links, Stock Tickers, filters, brass/sturdy storage semantics and Ponder.
 
-> **Status: alpha (0.1.0), work in progress.** Back up worlds before testing. This is not production-ready software.
+> **Status: alpha (1.0.1), work in progress.** Back up worlds before testing. This is not production-ready software.
 
 ---
 
@@ -292,7 +292,7 @@ Create and all other mod names are trademarks of their respective owners. This a
 
 设计目标是在能复用机械动力机制的地方尽量复用：包裹、打包机、蛙港、锁链传动轮、仓储链接站、仓储发报机、过滤器、黄铜/坚固板存储语义以及 Ponder。
 
-> **状态：alpha（0.1.0），仍在开发中。** 测试前请备份世界。这不是生产级软件。
+> **状态：alpha（1.0.1），仍在开发中。** 测试前请备份世界。这不是生产级软件。
 
 ---
 

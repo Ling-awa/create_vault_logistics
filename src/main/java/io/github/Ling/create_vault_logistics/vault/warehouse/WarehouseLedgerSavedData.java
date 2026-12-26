@@ -117,7 +117,7 @@ public final class WarehouseLedgerSavedData extends SavedData {
         return new ArrayList<>(dirty);
     }
 
-    /** 已存在的快照键；整理任务只能在这些地址中选仓库。 */
+    /** 已存在的快照键；仓库目标只能在这些地址中选择。 */
     public Set<LedgerKey> keys() {
         return new LinkedHashSet<>(snapshots.keySet());
     }

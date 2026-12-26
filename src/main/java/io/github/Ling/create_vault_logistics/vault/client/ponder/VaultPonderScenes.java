@@ -27,7 +27,7 @@ import net.minecraft.world.phys.Vec3;
 /**
  * A single walk-through of the inbound checkpoint: bind the network, place the
  * checkpoint and stations, insert a package, watch the transit packagers send it
- * through frogports and chain conveyors, then configure the task/parallelism.
+ * through frogports and chain conveyors, then configure the checkpoint/parallelism.
  *
  * <p>The Ponder world is only a stage: the animations below modify the same block
  * entity fields that Create's own packager/frogport/chain-conveyor Ponder scenes use,

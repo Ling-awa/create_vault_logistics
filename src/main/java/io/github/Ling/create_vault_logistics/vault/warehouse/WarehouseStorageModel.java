@@ -208,7 +208,7 @@ abstract class WarehouseStorageModel {
 
     private static ItemStack clean(ItemStack stack) {
         ItemStack clean = stack.copy();
-        clean.remove(AllVaults.REBALANCE_TARGET.get());
+        AllVaults.stripLegacyRebalanceTarget(clean);
         return clean;
     }
 

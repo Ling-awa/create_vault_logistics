@@ -65,7 +65,7 @@ public final class VaultUnpackingHandler implements UnpackingHandler {
         List<ItemStack> result = new ArrayList<>(items.size());
         for (ItemStack stack : items) {
             ItemStack copy = stack.copy();
-            copy.remove(AllVaults.REBALANCE_TARGET.get());
+            AllVaults.stripLegacyRebalanceTarget(copy);
             result.add(copy);
         }
         return result;

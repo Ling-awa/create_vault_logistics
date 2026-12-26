@@ -2387,7 +2387,7 @@ public final class VaultSelfTest {
         if (!checkpoint.setStagingAddress("ledger_test")) {
             return fail("checkpoint could not use an existing station as transit");
         }
-        if (checkpoint.stagingWarehouses().isEmpty() || !checkpoint.hasNormalStagingWork()) {
+        if (checkpoint.stagingWarehouses().isEmpty() || !checkpoint.hasStagingWork()) {
             return fail("checkpoint without an attached container did not see the staging station");
         }
         CreateVaultLogistics.LOGGER.info(

@@ -431,7 +431,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return snapshot.incoming();
     }
 
-    /** 整理任务执行器用：中转仓（含分拣仓库）里是否还有待分拣的东西。 */
+    /** 中转仓（含分拣仓库）里是否还有待分拣的东西。 */
     public boolean hasStagingWork() {
         for (IItemHandler handler : inputHandlers()) {
             for (int slot = 0; slot < handler.getSlots(); slot++) {
@@ -501,7 +501,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             + " lines=" + CheckpointLogManager.lineCount(server, worldPosition);
     }
 
-    /** Central hook for all checkpoint/rebalance events; no-op unless logging is active. */
+    /** Central hook for all checkpoint events; no-op unless logging is active. */
     public void log(String category, String message) {
         if (!(level instanceof ServerLevel server)) {
             return;
@@ -512,23 +512,19 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         CheckpointLogManager.log(server, worldPosition, category, message);
     }
 
-    /**
-     * Forward gas balloons in normal-first order. Rebalance balloons are only allowed
-     * when no normal inbound work is waiting, matching the item/fluid gate.
-     */
-    private TypeDispatch dispatchGasPackages(boolean includeRebalance) {
+    /** Forward gas balloons to an accepting gas warehouse station. */
+    private TypeDispatch dispatchGasPackages() {
         if (level == null || level.isClientSide || !GasCompatLoader.available()) {
             return TypeDispatch.NONE;
         }
         int sent = 0;
         for (StagingSource source : transitSources()) {
-            sent += dispatchGasPackages(source.handler(), source.ports(), includeRebalance);
+            sent += dispatchGasPackages(source.handler(), source.ports());
         }
         return new TypeDispatch(sent);
     }
 
-    private int dispatchGasPackages(IItemHandler transit, List<PackagerBlockEntity> ports,
-                                    boolean includeRebalance) {
+    private int dispatchGasPackages(IItemHandler transit, List<PackagerBlockEntity> ports) {
         if (transit == null) {
             return 0;
         }
@@ -537,9 +533,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         for (int slot = 0; slot < transit.getSlots(); slot++) {
             ItemStack box = transit.getStackInSlot(slot);
             if (!GasCompatLoader.isGasBalloon(box)) {
-                continue;
-            }
-            if (!includeRebalance && packageHasRebalanceTarget(box)) {
                 continue;
             }
             candidates.add(box.copy());
@@ -552,9 +545,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             fail("no send ports: no plain packager on the staging container");
             return 0;
         }
-        // Stable sort: normal inbound is always attempted before rebalance work.
-        candidates.sort(Comparator.comparingInt(
-            candidate -> packageHasRebalanceTarget(candidate) ? 1 : 0));
 
         int sent = 0;
         for (ItemStack candidate : candidates) {
@@ -563,6 +553,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 continue;
             }
             ItemStack balloon = transit.getStackInSlot(slot).copy();
+            AllVaults.stripLegacyRebalanceTarget(balloon);
             WarehouseStationBlockEntity target = gasTargetFor(balloon);
             if (target == null) {
                 ItemStack virtualGas = GasCompatLoader.gasVirtual(balloon);
@@ -628,21 +619,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
 
     private WarehouseStationBlockEntity gasTargetFor(ItemStack balloon) {
         ItemStack virtualGas = GasCompatLoader.gasVirtual(balloon);
-        String hint = balloon.get(AllVaults.REBALANCE_TARGET.get());
-        if (hint != null && !hint.isBlank()) {
-            if (hint.equals(stagingAddress)) {
-                return null;
-            }
-            WarehouseStationBlockEntity hinted =
-                InboundNetwork.station(level, frequency, hint);
-            if (hinted != null && GasCompatLoader.isGasStation(hinted)
-                && addressSettings(hint).acceptsGas(virtualGas)
-                && gasTargetAccepts(hinted, balloon)) {
-                return hinted;
-            }
-            // A task's target hint is authoritative; never silently reroute it.
-            return null;
-        }
         String address = PackageItem.getAddress(balloon);
         if (!address.isBlank() && !address.equals(stagingAddress)) {
             WarehouseStationBlockEntity addressed =
@@ -729,72 +705,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         private static final TypeDispatch NONE = new TypeDispatch(0);
     }
 
-    public boolean hasNormalStagingWork() {
-        for (IItemHandler handler : inputHandlers()) {
-            for (int slot = 0; slot < handler.getSlots(); slot++) {
-                ItemStack stack = handler.getStackInSlot(slot);
-                if (stack.isEmpty()) {
-                    continue;
-                }
-                if (PackageItem.isPackage(stack)) {
-                    if (!packageHasRebalanceTarget(stack)) {
-                        return true;
-                    }
-                } else if (!stack.has(AllVaults.REBALANCE_TARGET.get())) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    public boolean hasRebalanceStagingWork() {
-        for (IItemHandler handler : inputHandlers()) {
-            for (int slot = 0; slot < handler.getSlots(); slot++) {
-                ItemStack stack = handler.getStackInSlot(slot);
-                if (stack.isEmpty()) {
-                    continue;
-                }
-                if (PackageItem.isPackage(stack)) {
-                    if (packageHasRebalanceTarget(stack)) {
-                        return true;
-                    }
-                } else if (stack.has(AllVaults.REBALANCE_TARGET.get())) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static boolean packageHasRebalanceTarget(ItemStack box) {
-        if (box.isEmpty() || !PackageItem.isPackage(box)) {
-            return false;
-        }
-        if (box.has(AllVaults.REBALANCE_TARGET.get())) {
-            return true;
-        }
-        ItemStackHandler contents = PackageItem.getContents(box);
-        for (int slot = 0; slot < contents.getSlots(); slot++) {
-            if (contents.getStackInSlot(slot).has(AllVaults.REBALANCE_TARGET.get())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private InputSnapshot readInput() {
-        return readInput(true);
-    }
-
-    /** 所有来源的合并快照：阈值判断、诊断、任务执行器共用。 */
-    private InputSnapshot readInput(boolean includeRebalance) {
         List<ItemStack> packages = new ArrayList<>();
         List<ItemStack> loose = new ArrayList<>();
         List<ItemStack> fluidPackages = new ArrayList<>();
         List<ItemStack> incoming = new ArrayList<>();
         for (IItemHandler handler : inputHandlers()) {
-            InputSnapshot part = readInput(handler, includeRebalance);
+            InputSnapshot part = readInput(handler);
             packages.addAll(part.packages());
             loose.addAll(part.loose());
             fluidPackages.addAll(part.fluidPackages());
@@ -805,7 +722,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     /** 单个来源的快照；分拣按来源分别规划，不混装。 */
-    private InputSnapshot readInput(IItemHandler handler, boolean includeRebalance) {
+    private InputSnapshot readInput(IItemHandler handler) {
         List<ItemStack> packages = new ArrayList<>();
         List<ItemStack> loose = new ArrayList<>();
         List<ItemStack> fluidPackages = new ArrayList<>();
@@ -820,9 +737,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 continue;
             }
             if (PackageItem.isPackage(stack)) {
-                if (!includeRebalance && packageHasRebalanceTarget(stack)) {
-                    continue;
-                }
                 packages.add(stack);
                 if (GasCompatLoader.isGasBalloon(stack)) {
                     // The gas path forwards the whole balloon; its item contents (if any)
@@ -841,15 +755,16 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 for (int contentSlot = 0; contentSlot < contents.getSlots(); contentSlot++) {
                     ItemStack item = contents.getStackInSlot(contentSlot);
                     if (!item.isEmpty()) {
-                        incoming.add(item.copy());
+                        ItemStack copy = item.copy();
+                        AllVaults.stripLegacyRebalanceTarget(copy);
+                        incoming.add(copy);
                     }
                 }
             } else {
-                if (!includeRebalance && stack.has(AllVaults.REBALANCE_TARGET.get())) {
-                    continue;
-                }
-                loose.add(stack.copy());
-                incoming.add(stack.copy());
+                ItemStack copy = stack.copy();
+                AllVaults.stripLegacyRebalanceTarget(copy);
+                loose.add(copy);
+                incoming.add(copy.copy());
             }
         }
         return new InputSnapshot(List.copyOf(packages), List.copyOf(loose),
@@ -1015,19 +930,18 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         }
     }
 
-    private TypeDispatch dispatchFluidPackages(boolean includeRebalance) {
+    private TypeDispatch dispatchFluidPackages() {
         if (level == null || level.isClientSide || frequency == null) {
             return TypeDispatch.NONE;
         }
         int sent = 0;
         for (StagingSource source : transitSources()) {
-            sent += dispatchFluidPackages(source.handler(), source.ports(), includeRebalance);
+            sent += dispatchFluidPackages(source.handler(), source.ports());
         }
         return new TypeDispatch(sent);
     }
 
-    private int dispatchFluidPackages(IItemHandler transit, List<PackagerBlockEntity> ports,
-                                      boolean includeRebalance) {
+    private int dispatchFluidPackages(IItemHandler transit, List<PackagerBlockEntity> ports) {
         if (transit == null) {
             return 0;
         }
@@ -1039,9 +953,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         for (int slot = 0; slot < transit.getSlots(); slot++) {
             ItemStack box = transit.getStackInSlot(slot);
             if (!PackageItem.isPackage(box) || !FluidPackageCompat.hasResources(box)) {
-                continue;
-            }
-            if (!includeRebalance && packageHasRebalanceTarget(box)) {
                 continue;
             }
             // A mixed package is split before dispatch. If splitting failed, leave it
@@ -1085,7 +996,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             // cannot be fully placed must not leave its partial claim behind.
             Map<String, FluidTargetCapacity> trial = copyFluidTargets(targets);
             List<FluidChunk> chunks = new ArrayList<>();
-            if (!allocateFluidPackage(box, fluids, trial, chunks, now) || chunks.isEmpty()) {
+            if (!allocateFluidPackage(fluids, trial, chunks, now) || chunks.isEmpty()) {
                 FluidStack first = fluids.get(0);
                 fail("fluid " + first.getHoverName().getString() + " x"
                     + first.getAmount() + "mB has no target capacity/filter");
@@ -1148,43 +1059,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
      * Allocate every fluid in one source package. Returns false when any part does not
      * fit, so the caller can leave the whole package in staging and try another one.
      */
-    private boolean allocateFluidPackage(ItemStack box, List<FluidStack> fluids,
+    private boolean allocateFluidPackage(List<FluidStack> fluids,
                                          Map<String, FluidTargetCapacity> targets,
                                          List<FluidChunk> chunks, long now) {
-        String targetHint = box.get(AllVaults.REBALANCE_TARGET.get());
-        if (targetHint != null && !targetHint.isBlank()) {
-            if (targetHint.equals(stagingAddress)) {
-                return false;
-            }
-            WarehouseStationBlockEntity station =
-                InboundNetwork.station(level, frequency, targetHint);
-            if (station == null || station.targetFluidHandler() == null) {
-                return false;
-            }
-            CheckpointAddressSettings settings = addressSettings(targetHint);
-            if (!settings.enabled()) {
-                return false;
-            }
-            for (FluidStack fluid : fluids) {
-                ItemStack key = FluidPackageCompat.key(fluid);
-                if (!key.isEmpty() && !settings.accepts(level, key)) {
-                    return false;
-                }
-                int remaining = fluid.getAmount();
-                int max = maxFluidPerPackage(fluid);
-                FluidTargetCapacity capacity = fluidCapacity(targets, targetHint, station, now);
-                while (remaining > 0) {
-                    int amount = Math.min(remaining, max);
-                    if (capacity.reserve(fluid, amount) < amount) {
-                        return false;
-                    }
-                    chunks.add(new FluidChunk(targetHint, fluid.copyWithAmount(amount), amount));
-                    remaining -= amount;
-                }
-            }
-            return true;
-        }
-
         for (FluidStack fluid : fluids) {
             int remaining = fluid.getAmount();
             int max = maxFluidPerPackage(fluid);
@@ -1299,16 +1176,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             setChanged();
         }
         normalizeMixedPackages();
+        log("DISPATCH", "start");
 
-        boolean normalWork = hasNormalStagingWork();
-        boolean rebalanceWork = hasRebalanceStagingWork();
-        // Rebalance may only use the remaining bandwidth when normal inbound exists.
-        boolean includeRebalance = !(normalWork && rebalanceWork);
-        log("DISPATCH", "start normalWork=" + normalWork + " rebalanceWork=" + rebalanceWork
-            + " includeRebalance=" + includeRebalance);
-
-        TypeDispatch gas = dispatchGasPackages(includeRebalance);
-        TypeDispatch fluid = dispatchFluidPackages(includeRebalance);
+        TypeDispatch gas = dispatchGasPackages();
+        TypeDispatch fluid = dispatchFluidPackages();
         int sent = gas.sentCount() + fluid.sentCount();
 
         // One unroutable fluid/gas package must not stop item sorting. Each type is
@@ -1318,11 +1189,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         // attached to, so the back container and each staging warehouse dispatch
         // separately. They share the worker budget and the reservation ledger.
         Map<String, Integer> workerBudget = new HashMap<>();
-        InputSnapshot backInput = readInput(inputHandler(), includeRebalance);
+        InputSnapshot backInput = readInput(inputHandler());
         if (!backInput.incoming().isEmpty()) {
             log("ITEM", "staging incoming stacks=" + backInput.incoming().size()
                 + " contents=" + describeStacks(backInput.incoming()));
-            sent += dispatchItemPackages(player, includeRebalance, inputHandler(),
+            sent += dispatchItemPackages(player, inputHandler(),
                 sendPorts(), worldPosition, workerBudget, true);
         }
         for (StagingSource source : stagingWarehouseSources()) {
@@ -1331,61 +1202,25 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             if (source.container().equals(stagingAnchor())) {
                 continue;
             }
-            InputSnapshot stationInput = readInput(source.handler(), includeRebalance);
+            InputSnapshot stationInput = readInput(source.handler());
             if (stationInput.incoming().isEmpty()) {
                 continue;
             }
             log("ITEM", "staging warehouse " + source.container() + " incoming stacks="
                 + stationInput.incoming().size() + " contents="
                 + describeStacks(stationInput.incoming()));
-            sent += dispatchItemPackages(player, includeRebalance, source.handler(),
+            sent += dispatchItemPackages(player, source.handler(),
                 source.ports(), source.container(), workerBudget, false);
         }
 
         lastDispatchSent = sent;
-        boolean workLeft = includeRebalance ? hasStagingWork() : hasNormalStagingWork();
+        boolean workLeft = hasStagingWork();
         if (workLeft && sent == 0 && lastFailure.isBlank()) {
             fail("nothing moved; inspect work/itemPlan/port lines");
         }
         log("DISPATCH", "done sent=" + sent + " workLeft=" + workLeft
             + " failure=" + (lastFailure.isBlank() ? "<none>" : lastFailure));
         return !workLeft;
-    }
-
-    /**
-     * Promise capacity at {@code address} for a rebalance package that is about to leave
-     * its source warehouse. The package will pass through staging; its reservation is
-     * already counted when staging builds the next plan, so staging must not reserve the
-     * same contents twice.
-     */
-    public long reserveRebalanceTarget(String address, List<ItemStack> contents) {
-        if (address == null || address.isBlank() || contents.isEmpty()) {
-            return -1L;
-        }
-        long now = level == null ? 0L : level.getGameTime();
-        long id = reservations.reserve(address, contents, now,
-            ReservationLedger.DEFAULT_TTL_TICKS, stack -> itemCount(address, stack), false);
-        log("RESERVE", "item target=" + address + " id=" + id
-            + " contents=" + describeStacks(contents));
-        setChanged();
-        return id;
-    }
-
-    /** Mark a plan-time target reservation as actually sent, so it survives a restart. */
-    public void markItemReservationSent(long id) {
-        if (reservations.markSent(id)) {
-            log("RESERVE", "item sent id=" + id);
-            setChanged();
-        }
-    }
-
-    /** Release a reservation created by {@link #reserveRebalanceTarget}. */
-    public void releaseItemReservation(long id) {
-        if (id >= 0) {
-            reservations.release(id);
-            log("RESERVE", "item release id=" + id);
-            setChanged();
-        }
     }
 
     /**
@@ -1424,14 +1259,14 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         return (int) Math.min(Integer.MAX_VALUE, total);
     }
 
-    private int dispatchItemPackages(Player player, boolean includeRebalance,
+    private int dispatchItemPackages(Player player,
                                      IItemHandler source, List<PackagerBlockEntity> ports,
                                      BlockPos dropPos, Map<String, Integer> workerBudget,
                                      boolean report) {
         if (source == null) {
             return 0;
         }
-        ShipmentPlan plan = buildPlan(player, includeRebalance, source);
+        ShipmentPlan plan = buildPlan(player, source);
         if (plan == null) {
             fail("item plan unavailable (frequency/stations)");
             return 0;
@@ -1476,14 +1311,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
             List<Long> ids = new ArrayList<>();
             for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
-                // Task packages already reserved their target when they left the source
-                // warehouse; only the normal part of a mixed package still needs a
-                // reservation here.
-                List<ItemStack> unreserved = pkg.unreservedContents();
-                ids.add(unreserved.isEmpty() ? -1L
-                    : reservations.reserve(entry.getKey(), unreserved, now,
-                        ReservationLedger.DEFAULT_TTL_TICKS,
-                        stack -> itemCount(entry.getKey(), stack)));
+                ids.add(reservations.reserve(entry.getKey(), pkg.contents(), now,
+                    ReservationLedger.DEFAULT_TTL_TICKS,
+                    stack -> itemCount(entry.getKey(), stack)));
             }
             reservationsByAddress.put(entry.getKey(), ids);
         }
@@ -1579,7 +1409,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         // Unpack every item-path package/loose stack into plain contents. The plan and
         // the rollback both work in contents, so a package wrapper can never be
         // restored while its payload was already re-packed for a destination.
-        List<StagedStack> sourceStacks = extractStagingContents(transit, includeRebalance);
+        List<StagedStack> sourceStacks = extractStagingContents(transit);
 
         int sent = 0;
         boolean failed = false;
@@ -1658,7 +1488,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 StagedStack staged = source.get(i);
                 ItemStack stack = staged.stack();
                 if (stack.isEmpty()
-                    || !sameForTransfer(stack, wanted)) {
+                    || !ItemStack.isSameItemSameComponents(stack, wanted)) {
                     continue;
                 }
                 int take = Math.min(remaining, stack.getCount());
@@ -1669,20 +1499,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 }
             }
         }
-    }
-
-    /**
-     * The planner strips the rebalance routing marker from package contents before
-     * queueing them, while staging package items still carry it. Compare without that
-     * internal marker, otherwise a successfully sent task package is never removed from
-     * staging and is re-sent forever.
-     */
-    private static boolean sameForTransfer(ItemStack first, ItemStack second) {
-        ItemStack a = first.copy();
-        ItemStack b = second.copy();
-        a.remove(AllVaults.REBALANCE_TARGET.get());
-        b.remove(AllVaults.REBALANCE_TARGET.get());
-        return ItemStack.isSameItemSameComponents(a, b);
     }
 
     /**
@@ -1752,9 +1568,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
      * Extract the packages/loose stacks this dispatch may consume and return their plain
      * contents. Package wrappers are discarded here; the plan and the rollback work in
      * contents so a sent wrapper can never be restored with its payload duplicated.
-     * Gas balloons, fluid packages and (when excluded) rebalance packages stay in staging.
+     * Gas balloons and fluid packages stay in staging.
      */
-    private List<StagedStack> extractStagingContents(IItemHandler transit, boolean includeRebalance) {
+    private List<StagedStack> extractStagingContents(IItemHandler transit) {
         List<StagedStack> contents = new ArrayList<>();
         int slot = 0;
         while (slot < transit.getSlots()) {
@@ -1775,17 +1591,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 slot++;
                 continue;
             }
-            if (!includeRebalance) {
-                if (PackageItem.isPackage(stack) && packageHasRebalanceTarget(stack)) {
-                    slot++;
-                    continue;
-                }
-                if (!PackageItem.isPackage(stack)
-                    && stack.has(AllVaults.REBALANCE_TARGET.get())) {
-                    slot++;
-                    continue;
-                }
-            }
             ItemStack extracted = transit.extractItem(slot, stack.getCount(), false);
             if (extracted.isEmpty()) {
                 slot++;
@@ -1798,10 +1603,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 for (int i = 0; i < inner.getSlots(); i++) {
                     ItemStack item = inner.getStackInSlot(i);
                     if (!item.isEmpty()) {
-                        contents.add(new StagedStack(hint, item.copy()));
+                        ItemStack copy = item.copy();
+                        AllVaults.stripLegacyRebalanceTarget(copy);
+                        contents.add(new StagedStack(hint, copy));
                     }
                 }
             } else {
+                AllVaults.stripLegacyRebalanceTarget(extracted);
                 contents.add(new StagedStack("", extracted));
             }
             // Slots shift after a removal; do not increment yet.
@@ -1909,12 +1717,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             + " groups=" + groups + " items=" + itemPackages
             + " fluidPackages=" + input.fluidPackages().size()
             + " gasBalloons=" + gasBalloons + " mixed=" + mixedPackages);
-        boolean normalWork = hasNormalStagingWork();
-        boolean rebalanceWork = hasRebalanceStagingWork();
-        boolean includeRebalance = !(normalWork && rebalanceWork);
-        lines.add("work normal=" + normalWork + " rebalance=" + rebalanceWork
-            + " includeRebalance=" + includeRebalance
-            + " lastDispatchSent=" + lastDispatchSent);
+        boolean work = hasStagingWork();
+        lines.add("work=" + work + " lastDispatchSent=" + lastDispatchSent);
         lines.add("lastFailure=" + (lastFailure.isBlank() ? "<none>" : lastFailure)
             + " at=" + lastFailureAt);
         long age = arrivalStart <= 0 || level == null ? 0 : Math.max(0, level.getGameTime() - arrivalStart);
@@ -1945,9 +1749,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         if (portCount == 0 && packageUnits > 0) {
             why += "; no send ports";
         }
-        if (normalWork && rebalanceWork) {
-            why += "; rebalance deferred (normal priority)";
-        }
         if (retryIn > 0) {
             why += lastFailure.isBlank()
                 ? " (no failure recorded; check work/ports)"
@@ -1965,7 +1766,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             lines.add("binding=" + binding.address() + " status=" + binding.status()
                 + " packagers=" + binding.packagers().size());
         }
-        ShipmentPlan plan = buildPlan(null, includeRebalance);
+        ShipmentPlan plan = buildPlan(null);
         if (plan == null) {
             lines.add("itemPlan=null (no item input, or no stations)");
         } else {
@@ -2050,22 +1851,16 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
     }
 
     private ShipmentPlan buildPlan(Player player) {
-        return buildPlan(player, true);
+        return buildPlan(player, inputHandler());
     }
 
-    private ShipmentPlan buildPlan(Player player, boolean includeRebalance) {
-        return buildPlan(player, includeRebalance, inputHandler());
-    }
-
-    private ShipmentPlan buildPlan(Player player, boolean includeRebalance, IItemHandler source) {
+    private ShipmentPlan buildPlan(Player player, IItemHandler source) {
         if (frequency == null) {
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_frequency"), true);
             return null;
         }
-        List<ItemStack> incoming = InboundOrdering.normalFirst(
-            readInput(source, includeRebalance).incoming(),
-            stack -> stack.has(AllVaults.REBALANCE_TARGET.get()));
+        List<ItemStack> incoming = readInput(source).incoming();
         if (incoming.isEmpty()) {
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_packages"), true);
@@ -2127,14 +1922,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 continue;
             }
             ItemStack clean = stack.copy();
-            clean.remove(AllVaults.REBALANCE_TARGET.get());
             if (clean.isEmpty()) {
                 continue;
             }
-            String target = stack.get(AllVaults.REBALANCE_TARGET.get());
-            if (target == null || target.isBlank()) {
-                target = preallocatedTarget(clean, now);
-            }
+            String target = preallocatedTarget(clean, now);
             if (target == null || target.isBlank() || target.equals(stagingAddress)) {
                 continue;
             }
@@ -2152,9 +1943,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             return "";
         }
         for (ReservationLedger.Reservation reservation : reservations.all()) {
-            if (!reservation.sent()) {
-                continue;
-            }
             boolean reserved = reservation.contents().stream()
                 .anyMatch(entry -> ItemStack.isSameItemSameComponents(entry.stack(), stack));
             if (!reserved) {
