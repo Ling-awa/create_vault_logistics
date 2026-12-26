@@ -20,7 +20,7 @@ English first, then Chinese. / 先英文，后中文。
 
 The design goal is to reuse Create mechanics wherever possible: package items, packagers, frogports, chain conveyors, Stock Links, Stock Tickers, filters, brass/sturdy storage semantics and Ponder.
 
-> **Status: alpha (1.0.1), work in progress.** Back up worlds before testing. This is not production-ready software.
+> **Status: stable (1.0.1).** Back up worlds before updating.
 
 ---
 
@@ -181,7 +181,7 @@ If you are upgrading from a build that had tasks, clean up any old task packages
 
 ## Possible risks and limitations
 
-This is an alpha release. Expect bugs.
+This is the 1.0.1 release. Back up worlds before updating.
 
 - **Data loss or duplication**: package routing, vault records, multiblock changes, upgrades and Sable movement are all complex. Back up the world before testing or updating.
 - **Package loops and stuck ports**: a malformed or blocked package path can leave packages in transit, fill packager queues, or cause repeated dispatch. Check frogports, packager queues and the diagnostic logs. Recent infinite-package bugs were fixed, but regressions are possible.
@@ -292,7 +292,7 @@ Create and all other mod names are trademarks of their respective owners. This a
 
 设计目标是在能复用机械动力机制的地方尽量复用：包裹、打包机、蛙港、锁链传动轮、仓储链接站、仓储发报机、过滤器、黄铜/坚固板存储语义以及 Ponder。
 
-> **状态：alpha（1.0.1），仍在开发中。** 测试前请备份世界。这不是生产级软件。
+> **状态：正式版（1.0.1）。** 更新前请备份世界。
 
 ---
 
@@ -453,7 +453,7 @@ Create and all other mod names are trademarks of their respective owners. This a
 
 ## 可能的风险与限制
 
-这是 alpha 版本，请预期会有 bug。
+这是 1.0.1 正式版。更新前请备份世界。
 
 - **数据丢失或复制**：包裹路径、保险库记录、多方块变化、升级和 Sable 移动都很复杂。测试或升级前请备份世界。
 - **包裹循环和端口堵塞**：错误或堵塞的包裹路径可能让包裹卡在中转、塞满打包机队列，或反复发送。请检查蛙港、打包机队列和诊断日志。最近的无限包裹问题已修复，但仍可能出现回归。
