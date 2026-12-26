@@ -34,7 +34,8 @@ public class InboundCheckpointMenu extends MenuBase<InboundCheckpointBlockEntity
     public String stagingAddress;
     private List<AddressView> clientAddresses;
 
-    public record AddressView(String address, ItemStack filter, int maxWorkers, ItemStack icon) {
+    public record AddressView(String address, ItemStack filter, int maxWorkers, ItemStack icon,
+                              java.util.Set<InboundNetwork.ConflictReason> conflicts) {
     }
 
     public List<AddressView> clientAddresses() {
@@ -70,7 +71,9 @@ public class InboundCheckpointMenu extends MenuBase<InboundCheckpointBlockEntity
             ItemStack filter = ItemStack.OPTIONAL_STREAM_CODEC.decode(data);
             int maxWorkers = data.readVarInt();
             ItemStack icon = ItemStack.OPTIONAL_STREAM_CODEC.decode(data);
-            views.add(new AddressView(address, filter, maxWorkers, icon));
+            int conflictMask = data.readVarInt();
+            views.add(new AddressView(address, filter, maxWorkers, icon,
+                InboundNetwork.ConflictReason.fromMask(conflictMask)));
         }
         clientAddresses = List.copyOf(views);
         return Minecraft.getInstance().level.getBlockEntity(pos) instanceof InboundCheckpointBlockEntity checkpoint

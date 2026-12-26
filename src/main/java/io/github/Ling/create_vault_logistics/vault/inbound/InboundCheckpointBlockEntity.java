@@ -17,6 +17,7 @@ import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import io.github.Ling.create_vault_logistics.vault.warehouse.StockKey;
+import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -24,12 +25,12 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.network.chat.Component;
 import net.minecraft.core.component.DataComponents;
 import com.simibubi.create.content.logistics.BigItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -56,7 +57,8 @@ import com.simibubi.create.content.processing.burner.BlazeBurnerBlockEntity;
 
 /**
  * 鍏ュ簱妫€鏌ョ珯锛氳鍙栫浉閭讳腑杞粨搴撻噷鐨勫寘瑁癸紝鏌ヨ鍚岄鐜囩珯鐐癸紝杩愯 ShipmentPlanner銆? * P2 鍙墦鍗拌鍒掞紝涓嶇敓鎴?鍙戦€佸寘瑁广€? */
-public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
+public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
+    implements IHaveGoggleInformation {
 
     private UUID frequency;
     private Direction targetDirection;
@@ -507,6 +509,56 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             && (!logFileName.isBlank() || CheckpointLogManager.isActive(server, worldPosition));
     }
 
+    /** Goggle overlay: checkpoint configuration and the last sorting failure, if any. */
+    @Override
+    public boolean addToGoggleTooltip(List<Component> tooltip, boolean isPlayerSneaking) {
+        tooltip.add(Component.translatable("create_vault_logistics.goggles.checkpoint")
+            .withStyle(ChatFormatting.GOLD));
+        String network = frequency == null ? "-" : frequency.toString().substring(0, 8);
+        tooltip.add(Component.translatable("create_vault_logistics.goggles.frequency", network)
+            .withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("create_vault_logistics.goggles.staging",
+            stagingAddress.isBlank()
+                ? Component.translatable("create_vault_logistics.gui.staging_unset")
+                : Component.literal(stagingAddress))
+            .withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("create_vault_logistics.goggles.sorting",
+            sortArrivalLower / 20, sortArrivalUpper / 20,
+            sortPackagesLower, sortPackagesUpper,
+            sortGroupsLower, sortGroupsUpper)
+            .withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("create_vault_logistics.goggles.addresses")
+            .withStyle(ChatFormatting.GRAY));
+        List<String> configured = addresses();
+        if (configured.isEmpty()) {
+            tooltip.add(Component.translatable("create_vault_logistics.goggles.addresses_none")
+                .withStyle(ChatFormatting.DARK_GRAY));
+        }
+        for (String address : configured) {
+            CheckpointAddressSettings settings = addressSettings(address);
+            Component filter = settings.filter().isEmpty()
+                ? Component.translatable("create_vault_logistics.gui.filter_none")
+                : settings.filter().getHoverName();
+            tooltip.add(Component.translatable("create_vault_logistics.goggles.address_line",
+                address, settings.priority(), settings.maxWorkers(), filter)
+                .withStyle(ChatFormatting.DARK_GRAY));
+        }
+        if (!lastFailure.isBlank()) {
+            tooltip.add(Component.translatable("create_vault_logistics.goggles.failure_header")
+                .withStyle(ChatFormatting.RED));
+            for (CheckpointFailureReason reason : CheckpointFailureReason.classify(lastFailure)) {
+                tooltip.add(Component.translatable(reason.translationKey())
+                    .withStyle(ChatFormatting.RED));
+            }
+            if (isPlayerSneaking) {
+                String raw = lastFailure.length() > 120
+                    ? lastFailure.substring(0, 120) + "..." : lastFailure;
+                tooltip.add(Component.literal(raw).withStyle(ChatFormatting.DARK_GRAY));
+            }
+        }
+        return true;
+    }
+
     /** Central hook for all checkpoint events; no-op unless logging is active. */
     public void log(String category, String message) {
         if (!(level instanceof ServerLevel server)) {
@@ -562,7 +614,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                 continue;
             }
             ItemStack balloon = transit.getStackInSlot(slot).copy();
-            AllVaults.stripLegacyRebalanceTarget(balloon);
             WarehouseStationBlockEntity target = gasTargetFor(balloon);
             if (target == null) {
                 ItemStack virtualGas = GasCompatLoader.gasVirtual(balloon);
@@ -776,13 +827,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     ItemStack item = contents.getStackInSlot(contentSlot);
                     if (!item.isEmpty()) {
                         ItemStack copy = item.copy();
-                        AllVaults.stripLegacyRebalanceTarget(copy);
                         incoming.add(copy);
                     }
                 }
             } else {
                 ItemStack copy = stack.copy();
-                AllVaults.stripLegacyRebalanceTarget(copy);
                 loose.add(copy);
                 incoming.add(copy.copy());
             }
@@ -1640,12 +1689,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     ItemStack item = inner.getStackInSlot(i);
                     if (!item.isEmpty()) {
                         ItemStack copy = item.copy();
-                        AllVaults.stripLegacyRebalanceTarget(copy);
                         contents.add(new StagedStack(hint, copy));
                     }
                 }
             } else {
-                AllVaults.stripLegacyRebalanceTarget(extracted);
                 contents.add(new StagedStack("", extracted));
             }
             // Slots shift after a removal; do not increment yet.

@@ -44,6 +44,9 @@ public final class InboundMenus {
                         InboundNetwork.station(checkpoint.getLevel(), checkpoint.frequency(), address);
                     ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer,
                         station == null ? ItemStack.EMPTY : station.icon());
+                    buffer.writeVarInt(InboundNetwork.ConflictReason.mask(
+                        InboundNetwork.conflictsForAddress(checkpoint.getLevel(),
+                            checkpoint.frequency(), address)));
                 }
             }
         });

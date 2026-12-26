@@ -2,6 +2,7 @@ package io.github.Ling.create_vault_logistics.vault.client;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import com.simibubi.create.AllBlocks;
@@ -14,6 +15,7 @@ import com.simibubi.create.foundation.gui.widget.ScrollInput;
 
 import io.github.Ling.create_vault_logistics.vault.inbound.CheckpointAddressSettings;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointMenu;
+import io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork;
 import io.github.Ling.create_vault_logistics.vault.network.InboundConfigNetwork;
 
 import net.createmod.catnip.animation.AnimationTickHolder;
@@ -47,7 +49,8 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
     private int editing = -1;
     private final LerpedFloat scroll = LerpedFloat.linear().startWithValue(0);
 
-    private record Entry(String address, ItemStack filter, int maxWorkers, ItemStack icon) {
+    private record Entry(String address, ItemStack filter, int maxWorkers, ItemStack icon,
+                         Set<InboundNetwork.ConflictReason> conflicts) {
     }
 
     public InboundCheckpointScreen(InboundCheckpointMenu menu, Inventory inv, Component title) {
@@ -56,13 +59,13 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         if (!menu.clientAddresses().isEmpty()) {
             for (InboundCheckpointMenu.AddressView view : menu.clientAddresses()) {
                 entries.add(new Entry(view.address(), view.filter().copy(), view.maxWorkers(),
-                    view.icon().copy()));
+                    view.icon().copy(), view.conflicts()));
             }
         } else if (menu.contentHolder != null) {
             for (String address : menu.contentHolder.addresses()) {
                 CheckpointAddressSettings settings = menu.contentHolder.addressSettings(address);
                 entries.add(new Entry(address, settings.filter().copy(), settings.maxWorkers(),
-                    ItemStack.EMPTY));
+                    ItemStack.EMPTY, Set.of()));
             }
         }
     }
@@ -117,7 +120,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
             .writingTo(maxWorkersLabel)
             .calling(value -> entries.set(editing,
                 new Entry(entries.get(editing).address(), entries.get(editing).filter(), value,
-                    entries.get(editing).icon())));
+                    entries.get(editing).icon(), entries.get(editing).conflicts())));
         maxWorkersInput.setState(entries.get(editing).maxWorkers());
         maxWorkersInput.onChanged();
         addRenderableWidget(maxWorkersInput);
@@ -131,7 +134,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
         Entry old = entries.get(editing);
         int workers = maxWorkersInput == null ? old.maxWorkers() : maxWorkersInput.getState();
         entries.set(editing, new Entry(old.address(), menu.proxyInventory.getStackInSlot(0).copy(),
-            workers, old.icon()));
+            workers, old.icon(), old.conflicts()));
         editing = -1;
         menu.slotsActive = false;
         maxWorkersInput = null;
@@ -216,7 +219,9 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
             graphics.renderItem(icon.isEmpty()
                     ? new ItemStack(AllVaults.WAREHOUSE_STATION_ITEM.get()) : icon,
                 x + 14, y + 1);
-            graphics.drawString(font, entries.get(index).address(), x + 35, y + 5, 0x656565, false);
+            Entry entry = entries.get(index);
+            graphics.drawString(font, entry.address(), x + 35, y + 5,
+                entry.conflicts().isEmpty() ? 0x656565 : 0xC03030, false);
             pose.popPose();
         }
         graphics.disableScissor();
@@ -267,6 +272,14 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
 
     private void renderCardTooltip(GuiGraphics graphics, Entry entry, int mouseX, int mouseY) {
         List<Component> tooltip = new ArrayList<>();
+        if (!entry.conflicts().isEmpty()) {
+            tooltip.add(Component.translatable("create_vault_logistics.gui.conflict")
+                .withStyle(ChatFormatting.RED));
+            for (InboundNetwork.ConflictReason reason : entry.conflicts()) {
+                tooltip.add(Component.translatable(reason.translationKey())
+                    .withStyle(ChatFormatting.RED));
+            }
+        }
         tooltip.add(Component.translatable("create_vault_logistics.gui.filter")
             .withStyle(ChatFormatting.GRAY));
         if (entry.filter().isEmpty()) {
@@ -340,7 +353,7 @@ public class InboundCheckpointScreen extends AbstractSimiContainerScreen<Inbound
             Entry old = entries.get(editing);
             int workers = maxWorkersInput == null ? old.maxWorkers() : maxWorkersInput.getState();
             entries.set(editing, new Entry(old.address(), menu.proxyInventory.getStackInSlot(0).copy(),
-                workers, old.icon()));
+                workers, old.icon(), old.conflicts()));
             requestFilterSync("");
         }
         if (menu.contentHolder != null && minecraft != null && minecraft.level != null) {

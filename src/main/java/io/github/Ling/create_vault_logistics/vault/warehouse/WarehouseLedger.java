@@ -20,14 +20,12 @@ import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 /**
- * 仓库快照服务：事件失效 + 低频轮流审计。
- *
- * <p>正常规划读 {@link WarehouseLedgerSavedData}，不遍历真实槽位。这里每 10 tick 只审计一个站点，
- * 有脏标记的站点优先；世界重启后所有已知站点都会先被标记为脏。
- */
+ * 浠撳簱蹇収鏈嶅姟锛氫簨浠跺け鏁?+ 浣庨杞祦瀹¤銆? *
+ * <p>姝ｅ父瑙勫垝璇?{@link WarehouseLedgerSavedData}锛屼笉閬嶅巻鐪熷疄妲戒綅銆傝繖閲屾瘡 10 tick 鍙璁′竴涓珯鐐癸紝
+ * 鏈夎剰鏍囪鐨勭珯鐐逛紭鍏堬紱涓栫晫閲嶅惎鍚庢墍鏈夊凡鐭ョ珯鐐归兘浼氬厛琚爣璁颁负鑴忋€? */
 public final class WarehouseLedger {
 
-    /** 每个维度每 10 tick 审计一个站点；100 个仓库轮流一圈约 50 秒。 */
+    /** 姣忎釜缁村害姣?10 tick 瀹¤涓€涓珯鐐癸紱100 涓粨搴撹疆娴佷竴鍦堢害 50 绉掋€?*/
     public static final int AUDIT_INTERVAL_TICKS = 10;
 
     private static final Map<ResourceKey<Level>, Integer> CURSORS = new HashMap<>();
@@ -54,10 +52,9 @@ public final class WarehouseLedger {
     }
 
     /**
-     * 保险库内容变化时调用：只标记真正以这个方块为容器的站点，不动整个网络。
-     */
+     * 淇濋櫓搴撳唴瀹瑰彉鍖栨椂璋冪敤锛氬彧鏍囪鐪熸浠ヨ繖涓柟鍧椾负瀹瑰櫒鐨勭珯鐐癸紝涓嶅姩鏁翠釜缃戠粶銆?     */
     public static void markDirtyForVault(ServerLevel level, BlockPos changedPos) {
-        for (WarehouseStationBlockEntity station : InboundNetwork.allStations(level)) {
+        for (WarehouseStationBlockEntity station : InboundNetwork.validStations(level)) {
             if (station.isRemoved() || station.frequency() == null || station.address().isBlank()) {
                 continue;
             }
@@ -70,7 +67,7 @@ public final class WarehouseLedger {
 
     public static int auditAll(ServerLevel level) {
         int audited = 0;
-        for (WarehouseStationBlockEntity station : InboundNetwork.allStations(level)) {
+        for (WarehouseStationBlockEntity station : InboundNetwork.validStations(level)) {
             if (auditStation(level, station)) {
                 audited++;
             }
@@ -132,7 +129,7 @@ public final class WarehouseLedger {
         return true;
     }
 
-    /** 每个服务端 tick 检查一次节拍；每个维度最多审计一个站点。 */
+    /** 姣忎釜鏈嶅姟绔?tick 妫€鏌ヤ竴娆¤妭鎷嶏紱姣忎釜缁村害鏈€澶氬璁′竴涓珯鐐广€?*/
     public static void tick(MinecraftServer server) {
         if (server.getTickCount() % AUDIT_INTERVAL_TICKS != 0) {
             return;
@@ -143,7 +140,7 @@ public final class WarehouseLedger {
     }
 
     private static void auditOne(ServerLevel level) {
-        List<WarehouseStationBlockEntity> stations = new ArrayList<>(InboundNetwork.allStations(level));
+        List<WarehouseStationBlockEntity> stations = new ArrayList<>(InboundNetwork.validStations(level));
         stations.removeIf(station -> station.isRemoved()
             || station.frequency() == null || station.address().isBlank());
         if (stations.isEmpty()) {
@@ -194,3 +191,4 @@ public final class WarehouseLedger {
                         boolean dirty) {
     }
 }
+

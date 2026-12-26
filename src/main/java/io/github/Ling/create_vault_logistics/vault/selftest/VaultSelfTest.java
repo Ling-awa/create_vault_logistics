@@ -475,6 +475,9 @@ public final class VaultSelfTest {
             .stagingStations(level, network, "staging_test").size() != 2) {
             return fail("staging address did not expose both warehouses");
         }
+        if (!first.conflictReasons().isEmpty() || !second.conflictReasons().isEmpty()) {
+            return fail("staging-address duplicates were incorrectly flagged as conflicts");
+        }
 
         // A normal storage address still rejects duplicates.
         io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(first);
@@ -490,8 +493,19 @@ public final class VaultSelfTest {
         if (io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(second)) {
             return fail("duplicate storage address was accepted");
         }
+        if (!first.conflictReasons().contains(
+                io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.ConflictReason
+                    .DUPLICATE_ADDRESS)
+            || !second.conflictReasons().contains(
+                io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.ConflictReason
+                    .DUPLICATE_ADDRESS)
+            || !io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork
+                .stations(level, network).isEmpty()) {
+            return fail("duplicate storage address was not excluded from sorting targets");
+        }
 
         io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(first);
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(second);
         io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregisterStagingAddress(
             level, network, "staging_test");
 
@@ -534,7 +548,18 @@ public final class VaultSelfTest {
         if (io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(bottom)) {
             return fail("a second station on the same container was accepted");
         }
+        if (!top.conflictReasons().contains(
+                io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.ConflictReason
+                    .SHARED_CONTAINER)
+            || !bottom.conflictReasons().contains(
+                io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.ConflictReason
+                    .SHARED_CONTAINER)
+            || !io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork
+                .stations(level, network).isEmpty()) {
+            return fail("stations sharing a container were not excluded from sorting targets");
+        }
         io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(top);
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(bottom);
 
         clearRegion(level, firstPos.offset(-2, -2, -2), secondPos.offset(2, 2, 2));
         clearRegion(level, containerPos.offset(-2, -2, -2), containerPos.offset(2, 2, 2));

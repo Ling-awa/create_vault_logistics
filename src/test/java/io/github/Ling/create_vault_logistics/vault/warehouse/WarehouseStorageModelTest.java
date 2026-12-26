@@ -2,7 +2,6 @@ package io.github.Ling.create_vault_logistics.vault.warehouse;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
@@ -86,16 +85,5 @@ class WarehouseStorageModelTest {
         assertEquals(20, model.insert(new ItemStack(Items.OAK_SIGN, 20)));
         assertEquals(8, model.freeFor(new ItemStack(Items.OAK_SIGN, 1)));
         assertEquals(2, model.slots().stream().filter(stack -> !stack.isEmpty()).count());
-    }
-
-    @Test
-    void routingMarkerDoesNotChangeItemIdentity() {
-        ItemStack clean = new ItemStack(Items.OAK_PLANKS, 64);
-        ItemStack tagged = clean.copy();
-        tagged.set(io.github.Ling.create_vault_logistics.vault.registry.AllVaults
-            .REBALANCE_TARGET.get(), "B");
-
-        assertEquals(StockKey.of(clean), StockKey.of(tagged));
-        assertTrue(StockKey.of(clean).matches(tagged));
     }
 }

@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.function.Function;
 
 import io.github.Ling.create_vault_logistics.vault.capacity.CapacitySnapshot;
-import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -56,7 +55,6 @@ public final class ShipmentPlanner {
                 continue;
             }
             ItemStack clean = original.copy();
-            AllVaults.stripLegacyRebalanceTarget(clean);
             ItemStack remaining = clean.copy();
             List<WarehouseCandidate> candidatesForStack = sortCandidates(level, remaining, candidates);
             if (preferredTarget != null) {

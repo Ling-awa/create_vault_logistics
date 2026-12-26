@@ -5,6 +5,7 @@ import java.util.Set;
 
 import org.apache.commons.lang3.tuple.Pair;
 
+import com.simibubi.create.content.equipment.goggles.GogglesItem;
 import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBlockItem;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
@@ -49,12 +50,11 @@ public final class WarehouseStationHighlightClient {
             return;
         }
         ItemStack held = player.getMainHandItem();
-        if (!(held.getItem() instanceof LogisticallyLinkedBlockItem)
-            || !LogisticallyLinkedBlockItem.isTuned(held)) {
-            return;
-        }
-        var frequency = LogisticallyLinkedBlockItem.networkFromStack(held);
-        if (frequency == null) {
+        var frequency = held.getItem() instanceof LogisticallyLinkedBlockItem
+            && LogisticallyLinkedBlockItem.isTuned(held)
+            ? LogisticallyLinkedBlockItem.networkFromStack(held) : null;
+        boolean wearingGoggles = GogglesItem.isWearingGoggles(player);
+        if (!wearingGoggles && frequency == null) {
             return;
         }
         for (BlockPos pos : Set.copyOf(LOADED)) {
@@ -62,10 +62,18 @@ public final class WarehouseStationHighlightClient {
                 LOADED.remove(pos);
                 continue;
             }
-            if (!frequency.equals(station.frequency())) {
+            if (station.conflictReasons().isEmpty()
+                && (frequency == null || !frequency.equals(station.frequency()))) {
                 continue;
             }
             if (!player.canInteractWithBlock(pos, 64)) {
+                continue;
+            }
+            boolean conflicting = station.hasConflict();
+            int color = conflicting && wearingGoggles
+                ? 0xFF7171
+                : (AnimationTickHolder.getTicks() % 16 < 8 ? 0x708DAD : 0x90ADCD);
+            if (conflicting && !wearingGoggles) {
                 continue;
             }
             VoxelShape shape = minecraft.level.getBlockState(pos).getShape(minecraft.level, pos);
@@ -75,7 +83,7 @@ public final class WarehouseStationHighlightClient {
                     .showAABB(Pair.of(station, i), box.inflate(-1 / 128f).move(pos), 2)
                     .lineWidth(1 / 32f)
                     .disableLineNormals()
-                    .colored(AnimationTickHolder.getTicks() % 16 < 8 ? 0x708DAD : 0x90ADCD);
+                    .colored(color);
             }
         }
     }

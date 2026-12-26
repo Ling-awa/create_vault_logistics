@@ -25,7 +25,7 @@ public final class StationAddressCandidates {
             return List.of();
         }
         Set<String> occupied = new LinkedHashSet<>();
-        for (WarehouseStationBlockEntity other : InboundNetwork.stations(level, station.frequency())) {
+        for (WarehouseStationBlockEntity other : InboundNetwork.allStations(level, station.frequency())) {
             if (other == null || other.isRemoved() || other == station) {
                 continue;
             }

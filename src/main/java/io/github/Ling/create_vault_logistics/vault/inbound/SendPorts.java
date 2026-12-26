@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Set;
 
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
-import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 
 import com.simibubi.create.content.logistics.BigItemStack;
 import com.simibubi.create.content.logistics.box.PackageItem;
@@ -215,8 +214,6 @@ public final class SendPorts {
                 return ItemStack.EMPTY;
             }
             ItemStack copy = stack.copy();
-            // Old worlds may still carry the removed task routing marker.
-            AllVaults.stripLegacyRebalanceTarget(copy);
             packageContents.setStackInSlot(slot++, copy);
         }
         if (slot == 0) {

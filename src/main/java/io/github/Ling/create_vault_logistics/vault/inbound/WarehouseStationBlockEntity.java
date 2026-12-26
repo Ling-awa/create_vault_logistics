@@ -2,6 +2,7 @@ package io.github.Ling.create_vault_logistics.vault.inbound;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
@@ -36,9 +37,31 @@ public class WarehouseStationBlockEntity extends BlockEntity {
     private String address = "";
     private UUID frequency;
     private long version;
+    private Set<InboundNetwork.ConflictReason> conflictReasons = Set.of();
 
     public WarehouseStationBlockEntity(BlockPos pos, BlockState state) {
         super(AllVaults.WAREHOUSE_STATION_BE.get(), pos, state);
+    }
+
+    public Set<InboundNetwork.ConflictReason> conflictReasons() {
+        return conflictReasons;
+    }
+
+    public boolean hasConflict() {
+        return !conflictReasons.isEmpty();
+    }
+
+    public void setConflictReasons(Set<InboundNetwork.ConflictReason> reasons) {
+        Set<InboundNetwork.ConflictReason> next = reasons == null || reasons.isEmpty()
+            ? Set.of() : Set.copyOf(reasons);
+        if (next.equals(conflictReasons)) {
+            return;
+        }
+        conflictReasons = next;
+        setChanged();
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        }
     }
 
     public String address() {
@@ -74,6 +97,7 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         }
         address = trimmed;
         if (level != null && !level.isClientSide && !address.isBlank() && !InboundNetwork.register(this)) {
+            InboundNetwork.unregister(this);
             address = previous;
             if (!previous.isBlank()) {
                 InboundNetwork.register(this);
@@ -335,6 +359,7 @@ public class WarehouseStationBlockEntity extends BlockEntity {
             tag.putUUID("Freq", frequency);
         }
         tag.putLong("Version", version);
+        tag.putInt("Conflicts", InboundNetwork.ConflictReason.mask(conflictReasons));
     }
 
     @Override
@@ -343,6 +368,7 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         address = tag.getString("Address");
         frequency = tag.hasUUID("Freq") ? tag.getUUID("Freq") : null;
         version = tag.getLong("Version");
+        conflictReasons = InboundNetwork.ConflictReason.fromMask(tag.getInt("Conflicts"));
     }
 
     @Override
@@ -353,7 +379,9 @@ public class WarehouseStationBlockEntity extends BlockEntity {
         }
         if (level != null && !level.isClientSide && !address.isBlank()) {
             if (!InboundNetwork.register(this)) {
-                CreateVaultLogistics.LOGGER.warn("[inbound] duplicate station address '{}' at {}", address, worldPosition);
+                CreateVaultLogistics.LOGGER.debug(
+                    "[inbound] station conflict at {} address='{}': {}",
+                    worldPosition, address, conflictReasons);
             }
             if (level instanceof net.minecraft.server.level.ServerLevel serverLevel && frequency != null) {
                 WarehouseLedger.markDirty(serverLevel, frequency, address);

@@ -1,14 +1,10 @@
 package io.github.Ling.create_vault_logistics.vault.warehouse;
 
-import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 
 import net.minecraft.world.item.ItemStack;
 
 /**
  * 物品库存键：只比较“物品 + 数据组件”，不比较数量。
- *
- * <p>旧存档中的物品可能仍带有已移除的整理任务标记。该标记不属于物品身份，
- * 因此比较前会被剥掉，保证同一物品仍然归并到同一个库存键。
  */
 public final class StockKey {
 
@@ -28,9 +24,7 @@ public final class StockKey {
     }
 
     private static ItemStack clean(ItemStack stack) {
-        ItemStack clean = stack.copy();
-        AllVaults.stripLegacyRebalanceTarget(clean);
-        return clean;
+        return stack.copy();
     }
 
     public ItemStack prototype() {

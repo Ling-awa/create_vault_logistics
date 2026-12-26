@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 
 import net.minecraft.world.item.ItemStack;
 
@@ -207,9 +206,7 @@ abstract class WarehouseStorageModel {
     }
 
     private static ItemStack clean(ItemStack stack) {
-        ItemStack clean = stack.copy();
-        AllVaults.stripLegacyRebalanceTarget(clean);
-        return clean;
+        return stack.copy();
     }
 
     private static long extractFrom(List<ItemStack> slots, StockKey key, long amount) {

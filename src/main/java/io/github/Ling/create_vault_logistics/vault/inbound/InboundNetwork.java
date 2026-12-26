@@ -1,6 +1,7 @@
 package io.github.Ling.create_vault_logistics.vault.inbound;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -8,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -15,13 +17,46 @@ import net.minecraft.world.level.Level;
 /**
  * 服务端仓储站点注册表：dimension -> frequency -> address -> stations。
  *
- * <p>只有绑定同一物流网络频率的站点和检查站才能互相看到。
+ * <p>只有绑定同一物流网络频率的站点和检查站才能互相看到。注册表保留同网络的
+ * 所有站点（包括冲突站点），查询分拣目标时再过滤掉有冲突的站点；这样 GUI、
+ * 护目镜和诊断命令可以看到冲突，但分拣不会向冲突容器发送包裹。
  *
- * <p>普通存储地址仍然唯一；但检查站的 staging 地址是“分拣仓库”标记，允许多个站点
- * 共用同一个地址。检查站启动/修改地址时会把自己的 staging 地址登记到
- * {@link #STAGING_ADDRESSES}，站点注册时据此决定是否允许重复。
+ * <p>普通存储地址仍然唯一；检查站的 staging 地址是“分拣仓库”标记，允许多个站点
+ * 共用同一个地址。同一容器上挂多个站点始终是冲突。
  */
 public final class InboundNetwork {
+
+    public enum ConflictReason {
+        /** Two storage stations on the same network use the same address. */
+        DUPLICATE_ADDRESS,
+        /** Two stations of the same network are attached to the same container/vault. */
+        SHARED_CONTAINER;
+
+        public static int mask(Set<ConflictReason> reasons) {
+            int mask = 0;
+            for (ConflictReason reason : reasons) {
+                mask |= 1 << reason.ordinal();
+            }
+            return mask;
+        }
+
+        public static Set<ConflictReason> fromMask(int mask) {
+            Set<ConflictReason> reasons = EnumSet.noneOf(ConflictReason.class);
+            for (ConflictReason reason : values()) {
+                if ((mask & (1 << reason.ordinal())) != 0) {
+                    reasons.add(reason);
+                }
+            }
+            return Set.copyOf(reasons);
+        }
+
+        public String translationKey() {
+            return switch (this) {
+                case DUPLICATE_ADDRESS -> "create_vault_logistics.gui.conflict_duplicate_address";
+                case SHARED_CONTAINER -> "create_vault_logistics.gui.conflict_shared_container";
+            };
+        }
+    }
 
     private static final Map<ResourceKey<Level>, Map<UUID, Map<String, List<WarehouseStationBlockEntity>>>> STATIONS =
         new HashMap<>();
@@ -40,33 +75,14 @@ public final class InboundNetwork {
         String address = station.address();
         UUID frequency = station.frequency();
         if (address.isBlank() || frequency == null) {
+            removeStation(level, station);
             return false;
         }
+        removeStation(level, station);
         Map<String, List<WarehouseStationBlockEntity>> stations = stationsAt(level, frequency);
-        List<WarehouseStationBlockEntity> atAddress =
-            stations.computeIfAbsent(address, ignored -> new ArrayList<>());
-        if (!atAddress.isEmpty() && atAddress.contains(station)) {
-            return true;
-        }
-        // One station per container: two stations on the same vault would double-count
-        // its contents and free capacity in every planner.
-        net.minecraft.core.BlockPos container = station.containerKey();
-        if (container != null) {
-            for (List<WarehouseStationBlockEntity> registered : stations.values()) {
-                for (WarehouseStationBlockEntity other : registered) {
-                    if (other != station && container.equals(other.containerKey())) {
-                        return false;
-                    }
-                }
-            }
-        }
-        // Storage addresses must stay unique. The checkpoint's staging address is a
-        // marker for sorting warehouses, so any number of stations may share it.
-        if (!atAddress.isEmpty() && !isStagingAddress(level, frequency, address)) {
-            return false;
-        }
-        atAddress.add(station);
-        return true;
+        stations.computeIfAbsent(address, ignored -> new ArrayList<>()).add(station);
+        refreshConflicts(level, frequency);
+        return station.conflictReasons().isEmpty();
     }
 
     public static void unregister(WarehouseStationBlockEntity station) {
@@ -74,77 +90,154 @@ public final class InboundNetwork {
             return;
         }
         UUID frequency = station.frequency();
-        if (frequency == null) {
-            return;
+        removeStation(level, station);
+        if (frequency != null) {
+            refreshConflicts(level, frequency);
         }
-        Map<UUID, Map<String, List<WarehouseStationBlockEntity>>> byFrequency = STATIONS.get(level.dimension());
+    }
+
+    private static void removeStation(ServerLevel level, WarehouseStationBlockEntity station) {
+        Map<UUID, Map<String, List<WarehouseStationBlockEntity>>> byFrequency =
+            STATIONS.get(level.dimension());
         if (byFrequency == null) {
             return;
         }
-        Map<String, List<WarehouseStationBlockEntity>> stations = byFrequency.get(frequency);
-        if (stations == null) {
-            return;
-        }
-        List<WarehouseStationBlockEntity> atAddress = stations.get(station.address());
-        if (atAddress != null) {
-            atAddress.remove(station);
-            if (atAddress.isEmpty()) {
-                stations.remove(station.address());
+        for (Map<String, List<WarehouseStationBlockEntity>> byAddress : byFrequency.values()) {
+            for (List<WarehouseStationBlockEntity> stations : byAddress.values()) {
+                stations.removeIf(candidate -> candidate == station);
             }
+            byAddress.values().removeIf(List::isEmpty);
         }
-        if (stations.isEmpty()) {
-            byFrequency.remove(frequency);
-        }
+        byFrequency.values().removeIf(Map::isEmpty);
         if (byFrequency.isEmpty()) {
             STATIONS.remove(level.dimension());
         }
     }
 
+    /**
+     * Recompute conflict flags for every station on this network. Staging-address
+     * duplicates are allowed; same-container duplicates are not.
+     */
+    private static void refreshConflicts(ServerLevel level, UUID frequency) {
+        Map<String, List<WarehouseStationBlockEntity>> byAddress = stationsAt(level, frequency);
+        List<WarehouseStationBlockEntity> all = new ArrayList<>();
+        for (List<WarehouseStationBlockEntity> group : byAddress.values()) {
+            all.addAll(group);
+        }
+        Map<WarehouseStationBlockEntity, Set<ConflictReason>> reasons = new HashMap<>();
+        for (WarehouseStationBlockEntity station : all) {
+            reasons.put(station, EnumSet.noneOf(ConflictReason.class));
+        }
+        for (Map.Entry<String, List<WarehouseStationBlockEntity>> entry : byAddress.entrySet()) {
+            if (entry.getValue().size() > 1
+                && !isStagingAddress(level, frequency, entry.getKey())) {
+                for (WarehouseStationBlockEntity station : entry.getValue()) {
+                    reasons.get(station).add(ConflictReason.DUPLICATE_ADDRESS);
+                }
+            }
+        }
+        Map<BlockPos, List<WarehouseStationBlockEntity>> byContainer = new HashMap<>();
+        for (WarehouseStationBlockEntity station : all) {
+            BlockPos container = station.containerKey();
+            if (container != null) {
+                byContainer.computeIfAbsent(container, ignored -> new ArrayList<>()).add(station);
+            }
+        }
+        for (List<WarehouseStationBlockEntity> group : byContainer.values()) {
+            if (group.size() > 1) {
+                for (WarehouseStationBlockEntity station : group) {
+                    reasons.get(station).add(ConflictReason.SHARED_CONTAINER);
+                }
+            }
+        }
+        for (WarehouseStationBlockEntity station : all) {
+            station.setConflictReasons(reasons.get(station));
+        }
+    }
+
     public static List<WarehouseStationBlockEntity> stations(Level level, UUID frequency) {
+        return allStations(level, frequency).stream()
+            .filter(station -> station.conflictReasons().isEmpty())
+            .toList();
+    }
+
+    /** All stations on the network, including conflicted ones, for diagnostics/GUI policy. */
+    public static List<WarehouseStationBlockEntity> allStations(Level level, UUID frequency) {
         if (level.isClientSide || frequency == null) {
             return List.of();
         }
-        Map<UUID, Map<String, List<WarehouseStationBlockEntity>>> byFrequency = STATIONS.get(level.dimension());
+        Map<UUID, Map<String, List<WarehouseStationBlockEntity>>> byFrequency =
+            STATIONS.get(level.dimension());
         if (byFrequency == null) {
             return List.of();
         }
-        Map<String, List<WarehouseStationBlockEntity>> stations = byFrequency.get(frequency);
-        if (stations == null) {
+        Map<String, List<WarehouseStationBlockEntity>> byAddress = byFrequency.get(frequency);
+        if (byAddress == null) {
             return List.of();
         }
         List<WarehouseStationBlockEntity> result = new ArrayList<>();
-        for (List<WarehouseStationBlockEntity> atAddress : stations.values()) {
-            result.addAll(atAddress);
+        for (List<WarehouseStationBlockEntity> stations : byAddress.values()) {
+            result.addAll(stations);
         }
         return result;
     }
 
-    /** 当前维度所有已注册站点；库存审计/命令用。 */
+    /** Current-dimension stations regardless of frequency; diagnostics/audit use. */
     public static List<WarehouseStationBlockEntity> allStations(Level level) {
         if (level.isClientSide) {
             return List.of();
         }
-        Map<UUID, Map<String, List<WarehouseStationBlockEntity>>> byFrequency = STATIONS.get(level.dimension());
+        Map<UUID, Map<String, List<WarehouseStationBlockEntity>>> byFrequency =
+            STATIONS.get(level.dimension());
         if (byFrequency == null) {
             return List.of();
         }
         List<WarehouseStationBlockEntity> result = new ArrayList<>();
-        for (Map<String, List<WarehouseStationBlockEntity>> stations : byFrequency.values()) {
-            for (List<WarehouseStationBlockEntity> atAddress : stations.values()) {
-                result.addAll(atAddress);
+        for (Map<String, List<WarehouseStationBlockEntity>> byAddress : byFrequency.values()) {
+            for (List<WarehouseStationBlockEntity> stations : byAddress.values()) {
+                result.addAll(stations);
             }
         }
         return result;
     }
 
-    public static WarehouseStationBlockEntity station(Level level, UUID frequency, String address) {
-        List<WarehouseStationBlockEntity> atAddress = stationsAt(level, frequency, address);
-        return atAddress.isEmpty() ? null : atAddress.get(0);
+    /** Stations that may actually take part in sorting or ledger accounting. */
+    public static List<WarehouseStationBlockEntity> validStations(Level level) {
+        return allStations(level).stream()
+            .filter(station -> station.conflictReasons().isEmpty())
+            .toList();
     }
 
-    /** 某个分拣地址下的所有站点（分拣仓库）。 */
-    public static List<WarehouseStationBlockEntity> stagingStations(Level level, UUID frequency, String address) {
-        return stationsAt(level, frequency, address);
+    public static WarehouseStationBlockEntity station(Level level, UUID frequency, String address) {
+        List<WarehouseStationBlockEntity> atAddress = stationsAt(level, frequency, address);
+        for (WarehouseStationBlockEntity station : atAddress) {
+            if (station.conflictReasons().isEmpty()) {
+                return station;
+            }
+        }
+        return null;
+    }
+
+    /** 某个分拣地址下的所有有效站点（分拣仓库）。 */
+    public static List<WarehouseStationBlockEntity> stagingStations(Level level, UUID frequency,
+                                                                    String address) {
+        return stationsAt(level, frequency, address).stream()
+            .filter(station -> station.conflictReasons().isEmpty())
+            .toList();
+    }
+
+    public static Set<ConflictReason> conflictsForAddress(Level level, UUID frequency,
+                                                           String address) {
+        if (level.isClientSide || frequency == null || address == null || address.isBlank()) {
+            return Set.of();
+        }
+        Set<ConflictReason> reasons = EnumSet.noneOf(ConflictReason.class);
+        for (WarehouseStationBlockEntity station : allStations(level, frequency)) {
+            if (station.address().equals(address)) {
+                reasons.addAll(station.conflictReasons());
+            }
+        }
+        return Set.copyOf(reasons);
     }
 
     public static void registerStagingAddress(Level level, UUID frequency, String address) {
@@ -155,6 +248,9 @@ public final class InboundNetwork {
             .computeIfAbsent(level.dimension(), ignored -> new HashMap<>())
             .computeIfAbsent(frequency, ignored -> new HashSet<>())
             .add(address);
+        if (level instanceof ServerLevel server) {
+            refreshConflicts(server, frequency);
+        }
     }
 
     public static void unregisterStagingAddress(Level level, UUID frequency, String address) {
@@ -162,18 +258,20 @@ public final class InboundNetwork {
             return;
         }
         Map<UUID, Set<String>> byFrequency = STAGING_ADDRESSES.get(level.dimension());
-        if (byFrequency == null) {
-            return;
-        }
-        Set<String> addresses = byFrequency.get(frequency);
-        if (addresses != null) {
-            addresses.remove(address);
-            if (addresses.isEmpty()) {
-                byFrequency.remove(frequency);
+        if (byFrequency != null) {
+            Set<String> addresses = byFrequency.get(frequency);
+            if (addresses != null) {
+                addresses.remove(address);
+                if (addresses.isEmpty()) {
+                    byFrequency.remove(frequency);
+                }
+            }
+            if (byFrequency.isEmpty()) {
+                STAGING_ADDRESSES.remove(level.dimension());
             }
         }
-        if (byFrequency.isEmpty()) {
-            STAGING_ADDRESSES.remove(level.dimension());
+        if (level instanceof ServerLevel server) {
+            refreshConflicts(server, frequency);
         }
     }
 
@@ -195,11 +293,13 @@ public final class InboundNetwork {
             .computeIfAbsent(frequency, ignored -> new HashMap<>());
     }
 
-    private static List<WarehouseStationBlockEntity> stationsAt(Level level, UUID frequency, String address) {
+    private static List<WarehouseStationBlockEntity> stationsAt(Level level, UUID frequency,
+                                                                 String address) {
         if (level.isClientSide || frequency == null || address == null || address.isBlank()) {
             return List.of();
         }
-        Map<UUID, Map<String, List<WarehouseStationBlockEntity>>> byFrequency = STATIONS.get(level.dimension());
+        Map<UUID, Map<String, List<WarehouseStationBlockEntity>>> byFrequency =
+            STATIONS.get(level.dimension());
         if (byFrequency == null) {
             return List.of();
         }

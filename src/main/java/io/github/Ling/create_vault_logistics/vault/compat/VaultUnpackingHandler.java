@@ -8,7 +8,6 @@ import com.simibubi.create.content.logistics.stockTicker.PackageOrderWithCrafts;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
-import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.storage.BrassStorage;
 import io.github.Ling.create_vault_logistics.vault.storage.SturdyStorage;
 
@@ -65,7 +64,6 @@ public final class VaultUnpackingHandler implements UnpackingHandler {
         List<ItemStack> result = new ArrayList<>(items.size());
         for (ItemStack stack : items) {
             ItemStack copy = stack.copy();
-            AllVaults.stripLegacyRebalanceTarget(copy);
             result.add(copy);
         }
         return result;

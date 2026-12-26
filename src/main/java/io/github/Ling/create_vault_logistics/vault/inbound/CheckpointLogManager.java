@@ -16,7 +16,6 @@ import java.util.Objects;
 import java.util.UUID;
 
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
-import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.warehouse.FluidKey;
 import io.github.Ling.create_vault_logistics.vault.warehouse.GasContent;
 
@@ -289,13 +288,12 @@ public final class CheckpointLogManager {
         return components.isBlank() ? text : text + " components={" + components + "}";
     }
 
-    /** Hide vanilla defaults and the legacy task marker; show only real deviations. */
+    /** Hide vanilla defaults; show only real deviations. */
     private static String interestingComponents(ItemStack stack) {
         ItemStack defaults = new ItemStack(stack.getItem());
         StringBuilder text = new StringBuilder();
         for (DataComponentType<?> type : stack.getComponents().keySet()) {
-            if (type == DataComponents.MAX_STACK_SIZE
-                || type == AllVaults.REBALANCE_TARGET.get()) {
+            if (type == DataComponents.MAX_STACK_SIZE) {
                 continue;
             }
             Object value = stack.get(type);
