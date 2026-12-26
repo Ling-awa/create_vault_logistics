@@ -58,8 +58,6 @@
   "create_vault_logistics.gui.sort_packages_upper": "At most",
   "create_vault_logistics.gui.sorting_title": "Sorting Settings",
   "create_vault_logistics.gui.staging_address": "Transit warehouse address",
-  "create_vault_logistics.gui.station_clipboard_candidates": "Clipboard addresses",
-  "create_vault_logistics.gui.station_no_clipboard_candidates": "No unused clipboard addresses",
   "create_vault_logistics.gui.staging_hint": "Transit address. Stations with this address also provide transit containers, so the checkpoint can be placed without one.",
   "create_vault_logistics.gui.staging_saved": "Saved: %s",
   "create_vault_logistics.gui.staging_unset": "<unset>",

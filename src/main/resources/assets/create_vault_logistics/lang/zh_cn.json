@@ -58,8 +58,6 @@
   "create_vault_logistics.gui.sort_packages_upper": "至大",
   "create_vault_logistics.gui.sorting_title": "整理设置",
   "create_vault_logistics.gui.staging_address": "中转仓库地址",
-  "create_vault_logistics.gui.station_clipboard_candidates": "剪贴板中的可用地址",
-  "create_vault_logistics.gui.station_no_clipboard_candidates": "没有可用的剪贴板地址",
   "create_vault_logistics.gui.staging_hint": "中转地址。相同地址的仓库站点所链接的容器也会作为中转仓库，因此检查站可以不贴容器使用。",
   "create_vault_logistics.gui.staging_saved": "已保存：%s",
   "create_vault_logistics.gui.staging_unset": "<未设置>",
