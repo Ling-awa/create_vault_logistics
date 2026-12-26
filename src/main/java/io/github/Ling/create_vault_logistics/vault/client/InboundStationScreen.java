@@ -82,9 +82,6 @@ public class InboundStationScreen extends AbstractSimiContainerScreen<InboundSta
         int entryY = topPos + AllGuiTextures.STOCK_KEEPER_CATEGORY_HEADER.getHeight() + 1;
         AllGuiTextures.STOCK_KEEPER_CATEGORY_ENTRY.render(graphics, entryX, entryY);
         graphics.renderItem(icon, entryX + 14, entryY + 1);
-
-        // 底部栏保留站点图标和确认按钮，地址输入已经合并到上面的标签行。
-        graphics.renderItem(icon, leftPos + 16, y + 8);
     }
 
     private ItemStack stationIcon() {
