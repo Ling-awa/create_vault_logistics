@@ -39,6 +39,7 @@
   "create_vault_logistics.checkpoint.send_failed": "Sending failed; source packages were kept",
   "create_vault_logistics.checkpoint.sent": "Sent %s packages to the logistics network",
   "create_vault_logistics.checkpoint.unassigned": "Unassigned stacks: %s",
+  "create_vault_logistics.gui.station_save": "Save",
   "create_vault_logistics.gui.empty_station": "Empty warehouse station",
   "create_vault_logistics.gui.checkpoint_editor": "Edit Warehouse Filter",
   "create_vault_logistics.gui.checkpoint_filter": "Filter for this warehouse",

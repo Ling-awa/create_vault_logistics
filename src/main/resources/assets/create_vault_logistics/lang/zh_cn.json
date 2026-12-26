@@ -39,6 +39,7 @@
   "create_vault_logistics.checkpoint.send_failed": "发送失败，源包裹已保留",
   "create_vault_logistics.checkpoint.sent": "已向物流网络发送 %s 个包裹",
   "create_vault_logistics.checkpoint.unassigned": "未分配堆叠：%s",
+  "create_vault_logistics.gui.station_save": "保存",
   "create_vault_logistics.gui.empty_station": "空仓库站点",
   "create_vault_logistics.gui.checkpoint_editor": "编辑仓库过滤",
   "create_vault_logistics.gui.checkpoint_filter": "该仓库的过滤",
