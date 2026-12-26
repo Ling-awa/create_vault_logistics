@@ -13,7 +13,8 @@ public final class VaultTooltips {
     public static String summary(VaultVariant variant) {
         return switch (variant.function()) {
             case ITEM -> Component.translatable("create_vault_logistics.tooltip.item", variant.slotsPerBlock()).getString();
-            case ANDESITE -> Component.translatable("create_vault_logistics.tooltip.andesite").getString();
+            case ANDESITE -> Component.translatable("create_vault_logistics.tooltip.andesite",
+                variant.slotsPerBlock()).getString();
             case COPPER -> Component.translatable("create_vault_logistics.tooltip.copper",
                 variant.fluidCapacityBuckets()).getString();
             case BRASS -> Component.translatable("create_vault_logistics.tooltip.brass", variant.brassTypes()).getString();
