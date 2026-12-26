@@ -179,7 +179,7 @@ public class VaultMountedFluidStorage extends MountedFluidStorage implements IFl
     public void unmount(Level level, BlockState state, BlockPos pos, @Nullable BlockEntity be) {
         VaultStorage resolved = storage();
         if (resolved != null) {
-            io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.info(
+            io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.debug(
                 "[vv] unmountFluid pos={} uuid={} mountedAmount={} be={} beUuid={}",
                 pos, uuid, resolved.usedUnits(), be,
                 be instanceof VaultBlockEntity vault ? vault.getVaultId() : null);

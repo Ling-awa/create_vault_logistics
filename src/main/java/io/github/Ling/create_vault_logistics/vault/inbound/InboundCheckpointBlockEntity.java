@@ -501,6 +501,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             + " lines=" + CheckpointLogManager.lineCount(server, worldPosition);
     }
 
+    /** Whether building expensive diagnostic details is worthwhile right now. */
+    public boolean loggingEnabled() {
+        return level instanceof ServerLevel server
+            && (!logFileName.isBlank() || CheckpointLogManager.isActive(server, worldPosition));
+    }
+
     /** Central hook for all checkpoint events; no-op unless logging is active. */
     public void log(String category, String message) {
         if (!(level instanceof ServerLevel server)) {
@@ -586,9 +592,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             sent++;
             // Reserve from the copied balloon: extracting the live slot may shrink it.
             reserveGas(target, balloon, now);
-            log("GAS", "sent target=" + target.address()
-                + " balloon=" + describeStacks(List.of(balloon)));
-            CreateVaultLogistics.LOGGER.info(
+            if (loggingEnabled()) {
+                log("GAS", "sent target=" + target.address()
+                    + " balloon=" + describeStacks(List.of(balloon)));
+            }
+            CreateVaultLogistics.LOGGER.debug(
                 "[gas] checkpoint {} forwarded a balloon to {}", worldPosition,
                 target.address());
         }
@@ -1210,10 +1218,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
         // attached to, so the back container and each staging warehouse dispatch
         // separately. They share the worker budget and the reservation ledger.
         Map<String, Integer> workerBudget = new HashMap<>();
+        boolean logEnabled = loggingEnabled();
         InputSnapshot backInput = readInput(inputHandler());
         if (!backInput.incoming().isEmpty()) {
-            log("ITEM", "staging incoming stacks=" + backInput.incoming().size()
-                + " contents=" + describeStacks(backInput.incoming()));
+            if (logEnabled) {
+                log("ITEM", "staging incoming stacks=" + backInput.incoming().size()
+                    + " contents=" + describeStacks(backInput.incoming()));
+            }
             sent += dispatchItemPackages(player, inputHandler(),
                 sendPorts(), worldPosition, workerBudget, true);
         }
@@ -1227,9 +1238,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
             if (stationInput.incoming().isEmpty()) {
                 continue;
             }
-            log("ITEM", "staging warehouse " + source.container() + " incoming stacks="
-                + stationInput.incoming().size() + " contents="
-                + describeStacks(stationInput.incoming()));
+            if (logEnabled) {
+                log("ITEM", "staging warehouse " + source.container() + " incoming stacks="
+                    + stationInput.incoming().size() + " contents="
+                    + describeStacks(stationInput.incoming()));
+            }
             sent += dispatchItemPackages(player, source.handler(),
                 source.ports(), source.container(), workerBudget, false);
         }
@@ -1455,8 +1468,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity {
                     continue;
                 }
                 sentContents.add(pkg.contents());
-                log("ITEM", "queue target=" + entry.getKey()
-                    + " contents=" + describeStacks(pkg.contents()));
+                if (loggingEnabled()) {
+                    log("ITEM", "queue target=" + entry.getKey()
+                        + " contents=" + describeStacks(pkg.contents()));
+                }
                 sent++;
             }
         }

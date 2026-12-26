@@ -336,6 +336,8 @@ public final class CheckpointLogManager {
         private final Path snapshotFile;
         private final BufferedWriter writer;
         private int lines;
+        private int unflushedLines;
+        private long lastFlushAt = System.nanoTime();
         private boolean broken;
 
         private Session(Key key, UUID network, Path mainFile, Path snapshotFile,
@@ -358,8 +360,17 @@ public final class CheckpointLogManager {
             try {
                 writer.write(line);
                 writer.newLine();
-                writer.flush();
                 lines++;
+                unflushedLines++;
+                // Checkpoint logging is deliberately opt-in, but it should not turn a
+                // busy checkpoint into one disk flush per event. Flush in small batches
+                // and at least once per second; close() flushes the remainder.
+                long now = System.nanoTime();
+                if (unflushedLines >= 25 || now - lastFlushAt >= 1_000_000_000L) {
+                    writer.flush();
+                    unflushedLines = 0;
+                    lastFlushAt = now;
+                }
             } catch (IOException failure) {
                 broken = true;
                 // Logging must never break the server tick; report once and keep going.
@@ -370,6 +381,12 @@ public final class CheckpointLogManager {
         }
 
         private synchronized void close() {
+            try {
+                writer.flush();
+            } catch (IOException failure) {
+                CreateVaultLogistics.LOGGER.warn(
+                    "[checkpoint-log] flush {} failed: {}", mainFile, failure.toString());
+            }
             try {
                 writer.close();
             } catch (IOException failure) {

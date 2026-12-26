@@ -163,7 +163,7 @@ public class VaultBlock extends ItemVaultBlock {
         }
 
         boolean dropItem = vault.shouldDropBlockItem();
-        io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.info(
+        io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.debug(
             "[vv] onRemove pos={} uuid={} mounted={} dropItem={} new={}",
             pos, vault.getVaultId(), vault.isMounted(), dropItem, newState.getBlock());
         vault.dropOnBreak();

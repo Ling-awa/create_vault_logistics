@@ -406,7 +406,7 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
         if (!(level instanceof net.minecraft.server.level.ServerLevel serverLevel)) {
             return;
         }
-        io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.info(
+        io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.debug(
             "[vv] dropOnBreak pos={} uuid={} used={} mounted={} playerBroke={}",
             worldPosition, vaultId, storage.usedUnits(), mounted, playerBroke);
         if (!playerBroke) {

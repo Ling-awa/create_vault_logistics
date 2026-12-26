@@ -56,7 +56,7 @@ public class GasVaultBlockEntity extends VaultBlockEntity
                 handlers.toArray(GasStorageHandler[]::new));
             gasCapability = combined;
             if (level != null && !level.isClientSide) {
-                io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.info(
+                io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.debug(
                     "[gas] {} combined {} part(s), {} tank(s), first maxAmount={}",
                     worldPosition, handlers.size(), combined.getTanks(),
                     combined.getTankMaxAmount(0));
