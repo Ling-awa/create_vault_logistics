@@ -335,69 +335,53 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
         return result;
     }
 
-    /** 除检查站背后容器之外的分拣仓库来源；每个仓库自带自己的打包机。 */
-    private List<StagingSource> stagingWarehouseSources() {
+    /**
+     * All transit containers, without scanning for packager ports.
+     *
+     * <p>The 20-tick tick path and the dispatch path share one list per tick. Port lookup
+     * is deliberately separate: idle checks should not scan every container's neighbours.
+     */
+    private List<TransitContainer> transitContainers() {
         if (level == null || level.isClientSide) {
             return List.of();
         }
-        List<StagingSource> sources = new ArrayList<>();
+        List<TransitContainer> containers = new ArrayList<>();
         Set<BlockPos> seen = new HashSet<>();
+        IItemHandler back = inputHandler();
+        if (back != null && seen.add(stagingAnchor())) {
+            containers.add(new TransitContainer(stagingAnchor(), back));
+        }
         for (WarehouseStationBlockEntity station : stagingWarehouses()) {
             BlockPos pos = station.targetPos();
             if (!seen.add(pos)) {
                 continue;
             }
             IItemHandler handler = station.itemHandler();
-            if (handler == null) {
-                continue;
+            if (handler != null) {
+                containers.add(new TransitContainer(pos, handler));
             }
-            List<PackagerBlockEntity> ports = SendPorts.find(level, pos);
-            ports.removeIf(port -> !SendPorts.isUsable(port));
-            sources.add(new StagingSource(pos, handler, ports));
         }
-        return sources;
+        return containers;
     }
 
     /**
-     * All transit sources: the attached back container (if any) plus each staging-address
-     * station container. This is what lets an unattached checkpoint work when a station
-     * with its transit address supplies the container.
+     * Resolve the send ports for a transit-container list. Called once per dispatch, so
+     * gas, fluid and item paths do not each rescan the same containers.
      */
-    private List<StagingSource> transitSources() {
+    private List<StagingSource> transitSources(List<TransitContainer> containers) {
         if (level == null || level.isClientSide) {
             return List.of();
         }
-        List<StagingSource> sources = new ArrayList<>();
-        IItemHandler back = inputHandler();
-        if (back != null) {
-            List<PackagerBlockEntity> ports = SendPorts.find(level, stagingAnchor());
+        List<StagingSource> sources = new ArrayList<>(containers.size());
+        for (TransitContainer container : containers) {
+            List<PackagerBlockEntity> ports = SendPorts.find(level, container.container());
             ports.removeIf(port -> !SendPorts.isUsable(port));
-            sources.add(new StagingSource(stagingAnchor(), back, ports));
-        }
-        for (StagingSource source : stagingWarehouseSources()) {
-            boolean duplicate = sources.stream()
-                .anyMatch(existing -> existing.container().equals(source.container()));
-            if (!duplicate) {
-                sources.add(source);
-            }
+            sources.add(new StagingSource(container.container(), container.handler(), ports));
         }
         return sources;
     }
 
-    /** 所有输入来源：检查站背后的容器 + 每个分拣仓库。 */
-    private List<IItemHandler> inputHandlers() {
-        List<IItemHandler> handlers = new ArrayList<>();
-        Set<BlockPos> seen = new HashSet<>();
-        IItemHandler back = inputHandler();
-        if (back != null && seen.add(stagingAnchor())) {
-            handlers.add(back);
-        }
-        for (StagingSource source : stagingWarehouseSources()) {
-            if (seen.add(source.container())) {
-                handlers.add(source.handler());
-            }
-        }
-        return handlers;
+    private record TransitContainer(BlockPos container, IItemHandler handler) {
     }
 
     private record StagingSource(BlockPos container, IItemHandler handler,
@@ -435,7 +419,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
 
     /** 中转仓（含分拣仓库）里是否还有待分拣的东西。 */
     public boolean hasStagingWork() {
-        for (IItemHandler handler : inputHandlers()) {
+        return hasStagingWork(transitContainers());
+    }
+
+    private boolean hasStagingWork(List<TransitContainer> containers) {
+        for (TransitContainer container : containers) {
+            IItemHandler handler = container.handler();
             for (int slot = 0; slot < handler.getSlots(); slot++) {
                 if (!handler.getStackInSlot(slot).isEmpty()) {
                     return true;
@@ -571,12 +560,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
     }
 
     /** Forward gas balloons to an accepting gas warehouse station. */
-    private TypeDispatch dispatchGasPackages() {
+    private TypeDispatch dispatchGasPackages(List<StagingSource> sources) {
         if (level == null || level.isClientSide || !GasCompatLoader.available()) {
             return TypeDispatch.NONE;
         }
         int sent = 0;
-        for (StagingSource source : transitSources()) {
+        for (StagingSource source : sources) {
             sent += dispatchGasPackages(source.handler(), source.ports());
         }
         return new TypeDispatch(sent);
@@ -777,12 +766,16 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
     }
 
     private InputSnapshot readInput() {
+        return readInput(transitContainers());
+    }
+
+    private InputSnapshot readInput(List<TransitContainer> containers) {
         List<ItemStack> packages = new ArrayList<>();
         List<ItemStack> loose = new ArrayList<>();
         List<ItemStack> fluidPackages = new ArrayList<>();
         List<ItemStack> incoming = new ArrayList<>();
-        for (IItemHandler handler : inputHandlers()) {
-            InputSnapshot part = readInput(handler);
+        for (TransitContainer container : containers) {
+            InputSnapshot part = readInput(container.handler());
             packages.addAll(part.packages());
             loose.addAll(part.loose());
             fluidPackages.addAll(part.fluidPackages());
@@ -920,13 +913,13 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
         if (level == null || level.isClientSide || level.getGameTime() % 20 != 0) {
             return;
         }
-        IItemHandler transit = inputHandler();
+        List<TransitContainer> containers = transitContainers();
         // The checkpoint may be placed without an attached container; staging-address
         // stations still provide transit containers. Only bail when every source is absent.
-        if (transit == null && stagingWarehouseSources().isEmpty()) {
+        if (containers.isEmpty()) {
             return;
         }
-        InputSnapshot input = readInput();
+        InputSnapshot input = readInput(containers);
         long now = level.getGameTime();
         if (input.incoming().isEmpty() && input.fluidPackages().isEmpty()) {
             // A gas-only staging still has real work even though the balloon has no
@@ -940,7 +933,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
                     return;
                 }
                 try {
-                    if (dispatch(null)) {
+                    if (dispatch(null, containers)) {
                         sortRetryAt = 0;
                     } else {
                         sortRetryAt = now + 200;
@@ -966,7 +959,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
             return;
         }
         try {
-            if (dispatch(null)) {
+            if (dispatch(null, containers)) {
                 arrivalStart = 0;
                 sortRetryAt = 0;
             } else {
@@ -1008,12 +1001,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
         }
     }
 
-    private TypeDispatch dispatchFluidPackages() {
+    private TypeDispatch dispatchFluidPackages(List<StagingSource> sources) {
         if (level == null || level.isClientSide || frequency == null) {
             return TypeDispatch.NONE;
         }
         int sent = 0;
-        for (StagingSource source : transitSources()) {
+        for (StagingSource source : sources) {
             sent += dispatchFluidPackages(source.handler(), source.ports());
         }
         return new TypeDispatch(sent);
@@ -1244,6 +1237,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
     /**
      * P3 鏈€灏忓彂璐э細鍙湁鍦ㄦ墍鏈夌墿鍝侀兘鑳藉垎閰嶃€佷笖鎵€鏈夊彂閫佺鍙ｉ兘鏈夌┖浣嶆椂鎵嶆墽琛屻€?     * 鐪熸鐨勫閲忛鐣?骞惰璋冨害鐣欑粰 P4銆?     */
     public boolean dispatch(Player player) {
+        return dispatch(player, transitContainers());
+    }
+
+    private boolean dispatch(Player player, List<TransitContainer> containers) {
         if (level == null || level.isClientSide) {
             return false;
         }
@@ -1256,8 +1253,10 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
         normalizeMixedPackages();
         log("DISPATCH", "start");
 
-        TypeDispatch gas = dispatchGasPackages();
-        TypeDispatch fluid = dispatchFluidPackages();
+        // Build the source/port view once for all three transport types.
+        List<StagingSource> sources = transitSources(containers);
+        TypeDispatch gas = dispatchGasPackages(sources);
+        TypeDispatch fluid = dispatchFluidPackages(sources);
         int sent = gas.sentCount() + fluid.sentCount();
 
         // One unroutable fluid/gas package must not stop item sorting. Each type is
@@ -1268,36 +1267,24 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
         // separately. They share the worker budget and the reservation ledger.
         Map<String, Integer> workerBudget = new HashMap<>();
         boolean logEnabled = loggingEnabled();
-        InputSnapshot backInput = readInput(inputHandler());
-        if (!backInput.incoming().isEmpty()) {
-            if (logEnabled) {
-                log("ITEM", "staging incoming stacks=" + backInput.incoming().size()
-                    + " contents=" + describeStacks(backInput.incoming()));
-            }
-            sent += dispatchItemPackages(player, inputHandler(),
-                sendPorts(), worldPosition, workerBudget, true);
-        }
-        for (StagingSource source : stagingWarehouseSources()) {
-            // A station may point at the same container as the checkpoint's back face;
-            // never dispatch that inventory twice in one cycle.
-            if (source.container().equals(stagingAnchor())) {
+        for (StagingSource source : sources) {
+            InputSnapshot sourceInput = readInput(source.handler());
+            if (sourceInput.incoming().isEmpty()) {
                 continue;
             }
-            InputSnapshot stationInput = readInput(source.handler());
-            if (stationInput.incoming().isEmpty()) {
-                continue;
-            }
+            boolean isBack = source.container().equals(stagingAnchor());
             if (logEnabled) {
-                log("ITEM", "staging warehouse " + source.container() + " incoming stacks="
-                    + stationInput.incoming().size() + " contents="
-                    + describeStacks(stationInput.incoming()));
+                log("ITEM", (isBack ? "staging incoming stacks="
+                        : "staging warehouse " + source.container() + " incoming stacks=")
+                    + sourceInput.incoming().size() + " contents="
+                    + describeStacks(sourceInput.incoming()));
             }
-            sent += dispatchItemPackages(player, source.handler(),
-                source.ports(), source.container(), workerBudget, false);
+            sent += dispatchItemPackages(player, source.handler(), source.ports(),
+                source.container(), workerBudget, isBack);
         }
 
         lastDispatchSent = sent;
-        boolean workLeft = hasStagingWork();
+        boolean workLeft = hasStagingWork(containers);
         if (workLeft && sent == 0 && lastFailure.isBlank()) {
             fail("nothing moved; inspect work/itemPlan/port lines");
         }
