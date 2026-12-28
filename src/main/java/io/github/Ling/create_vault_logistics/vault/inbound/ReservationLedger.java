@@ -99,9 +99,19 @@ public final class ReservationLedger {
      */
     public CapacitySnapshot adjust(String address, List<ItemStack> actualContents,
                                    CapacitySnapshot actual, Map<StockKey, Long> covered) {
+        return adjust(address, stack -> countInt(actualContents, stack), actual, covered);
+    }
+
+    /**
+     * Count-function variant for callers that already hold a stock snapshot. Avoids
+     * scanning the whole target stock list once per reserved item.
+     */
+    public CapacitySnapshot adjust(String address, ToIntFunction<ItemStack> currentAmount,
+                                   CapacitySnapshot actual, Map<StockKey, Long> covered) {
         CapacitySnapshot adjusted = actual.copy();
         for (Aggregate aggregate : aggregates(address, -1L)) {
-            long current = count(actualContents, aggregate.item);
+            long current = currentAmount == null ? 0L
+                : Math.max(0, currentAmount.applyAsInt(aggregate.item));
             long alreadyInStaging = covered.getOrDefault(StockKey.of(aggregate.item), 0L);
             long outstanding = aggregate.baseline + aggregate.amount - current - alreadyInStaging;
             if (outstanding > 0) {
@@ -119,9 +129,16 @@ public final class ReservationLedger {
      */
     public List<ItemStack> outstanding(String address, List<ItemStack> actualContents,
                                        long now) {
+        return outstanding(address, stack -> countInt(actualContents, stack), now);
+    }
+
+    /** Count-function variant for callers that already hold a stock snapshot. */
+    public List<ItemStack> outstanding(String address, ToIntFunction<ItemStack> currentAmount,
+                                       long now) {
         List<ItemStack> result = new ArrayList<>();
         for (Aggregate aggregate : aggregates(address, now)) {
-            long current = count(actualContents, aggregate.item);
+            long current = currentAmount == null ? 0L
+                : Math.max(0, currentAmount.applyAsInt(aggregate.item));
             long outstanding = aggregate.baseline + aggregate.amount - current;
             if (outstanding > 0) {
                 result.add(aggregate.item.copyWithCount(
@@ -171,6 +188,10 @@ public final class ReservationLedger {
             }
         }
         return total;
+    }
+
+    private static int countInt(List<ItemStack> contents, ItemStack item) {
+        return (int) Math.min(Integer.MAX_VALUE, count(contents, item));
     }
 
     // ------------------------------------------------------------------ NBT

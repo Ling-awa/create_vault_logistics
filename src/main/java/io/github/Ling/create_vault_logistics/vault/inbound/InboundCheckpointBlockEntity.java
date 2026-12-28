@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import io.github.Ling.create_vault_logistics.CreateVaultLogistics;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.capacity.CapacitySnapshot;
 import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import io.github.Ling.create_vault_logistics.vault.warehouse.StockKey;
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
@@ -1267,6 +1268,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
         // separately. They share the worker budget and the reservation ledger.
         Map<String, Integer> workerBudget = new HashMap<>();
         boolean logEnabled = loggingEnabled();
+        // Built lazily so a fluid/gas-only dispatch never scans target vaults. Once
+        // built, every staging source plans against the same target stock and capacity.
+        TargetSnapshots targetSnapshots = null;
         for (StagingSource source : sources) {
             InputSnapshot sourceInput = readInput(source.handler());
             if (sourceInput.incoming().isEmpty()) {
@@ -1279,8 +1283,11 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
                     + sourceInput.incoming().size() + " contents="
                     + describeStacks(sourceInput.incoming()));
             }
+            if (targetSnapshots == null) {
+                targetSnapshots = snapshotTargets();
+            }
             sent += dispatchItemPackages(player, source.handler(), source.ports(),
-                source.container(), workerBudget, isBack);
+                source.container(), workerBudget, isBack, targetSnapshots);
         }
 
         lastDispatchSent = sent;
@@ -1310,33 +1317,14 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
         return reservations.outstanding(address, actualContents, now);
     }
 
-    /**
-     * Target's current amount of one item, used as the baseline for an item reservation.
-     * Without it a delivered package and its reservation are both counted, making the
-     * warehouse look full for the whole reservation TTL.
-     */
-    private int itemCount(String address, ItemStack stack) {
-        WarehouseStationBlockEntity station = InboundNetwork.station(level, frequency, address);
-        if (station == null) {
-            return 0;
-        }
-        long total = 0;
-        for (ItemStack content : station.stockContents()) {
-            if (ItemStack.isSameItemSameComponents(content, stack)) {
-                total += content.getCount();
-            }
-        }
-        return (int) Math.min(Integer.MAX_VALUE, total);
-    }
-
     private int dispatchItemPackages(Player player,
                                      IItemHandler source, List<PackagerBlockEntity> ports,
                                      BlockPos dropPos, Map<String, Integer> workerBudget,
-                                     boolean report) {
+                                     boolean report, TargetSnapshots targetSnapshots) {
         if (source == null) {
             return 0;
         }
-        ShipmentPlan plan = buildPlan(player, source);
+        ShipmentPlan plan = buildPlan(player, source, targetSnapshots);
         if (plan == null) {
             fail("item plan unavailable (frequency/stations)");
             return 0;
@@ -1383,7 +1371,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
             for (ShipmentPlan.PackagePlan pkg : entry.getValue()) {
                 ids.add(reservations.reserve(entry.getKey(), pkg.contents(), now,
                     ReservationLedger.DEFAULT_TTL_TICKS,
-                    stack -> itemCount(entry.getKey(), stack)));
+                    stack -> targetSnapshots.itemCount(entry.getKey(), stack)));
             }
             reservationsByAddress.put(entry.getKey(), ids);
         }
@@ -1921,10 +1909,17 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
     }
 
     private ShipmentPlan buildPlan(Player player) {
-        return buildPlan(player, inputHandler());
+        return buildPlan(player, inputHandler(), snapshotTargets());
     }
 
-    private ShipmentPlan buildPlan(Player player, IItemHandler source) {
+    /**
+     * Build a plan against a target snapshot. A dispatch passes the same snapshot to
+     * every staging source, so target vaults are scanned once per dispatch, not once
+     * per source. Reservations still change per source; only the actual stock/capacity
+     * baseline is shared.
+     */
+    private ShipmentPlan buildPlan(Player player, IItemHandler source,
+                                   TargetSnapshots targetSnapshots) {
         if (frequency == null) {
             message(player, Component.translatable(
                 "create_vault_logistics.checkpoint.no_frequency"), true);
@@ -1939,10 +1934,43 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
         // Items physically in staging that already have a target reservation must not
         // see that same reservation as occupied capacity. Preallocations are keyed by
         // item identity, not by package, so any identical arriving stack can use them.
-        StagedPreallocations staged = stagedPreallocations(incoming);
-        List<WarehouseStationBlockEntity> stations = InboundNetwork.stations(level, frequency);
-        stations.sort(Comparator.comparing(WarehouseStationBlockEntity::address));
+        StagedPreallocations staged = stagedPreallocations(incoming, targetSnapshots);
         List<WarehouseCandidate> candidates = new ArrayList<>();
+        for (TargetSnapshot target : targetSnapshots.targets()) {
+            candidates.add(new WarehouseCandidate(
+                target.address(),
+                target.priority(),
+                target.order(),
+                target.filter(),
+                target.contents(),
+                reservations.adjust(target.address(), target::itemCount,
+                    target.capacity(),
+                    staged.covered().getOrDefault(target.address(), Map.of()))
+            ));
+        }
+        if (candidates.isEmpty()) {
+            message(player, Component.translatable(
+                "create_vault_logistics.checkpoint.no_stations"), true);
+            return null;
+        }
+        return ShipmentPlanner.plan(level, incoming, candidates,
+            stack -> staged.targets().get(StockKey.of(stack)));
+    }
+
+    /**
+     * One inventory/capacity snapshot per eligible target for one dispatch. The item
+     * planner plans each staging source separately but shares this snapshot between
+     * them, so a target vault's slots are scanned once instead of once per source.
+     */
+    private TargetSnapshots snapshotTargets() {
+        if (level == null || level.isClientSide || frequency == null) {
+            return TargetSnapshots.EMPTY;
+        }
+        List<WarehouseStationBlockEntity> stations =
+            new ArrayList<>(InboundNetwork.stations(level, frequency));
+        stations.sort(Comparator.comparing(WarehouseStationBlockEntity::address));
+        List<TargetSnapshot> targets = new ArrayList<>();
+        Map<String, TargetSnapshot> byAddress = new HashMap<>();
         Set<String> seenAddresses = new HashSet<>();
         int order = 0;
         for (WarehouseStationBlockEntity station : stations) {
@@ -1959,31 +1987,73 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
             int slot = order++;
             int effectiveOrder = settings == null ? slot : settings.order();
             ItemStack filter = settings == null ? ItemStack.EMPTY : settings.filter();
-            candidates.add(new WarehouseCandidate(
+            List<ItemStack> stockContents = station.stockContents();
+            List<ItemStack> contents = new ArrayList<>(stockContents.size());
+            Map<StockKey, Long> stockCounts = new HashMap<>();
+            for (ItemStack stack : stockContents) {
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                ItemStack prototype = stack.copyWithCount(1);
+                contents.add(prototype);
+                stockCounts.merge(StockKey.of(prototype), (long) stack.getCount(), Long::sum);
+            }
+            TargetSnapshot snapshot = new TargetSnapshot(
                 address,
                 priority,
                 effectiveOrder,
                 filter,
-                station.contents(),
-                reservations.adjust(address, station.stockContents(),
-                    station.capacitySnapshot(),
-                    staged.covered().getOrDefault(address, Map.of()))
-            ));
+                List.copyOf(contents),
+                List.copyOf(stockContents),
+                station.capacitySnapshot(),
+                Map.copyOf(stockCounts)
+            );
+            targets.add(snapshot);
+            byAddress.put(address, snapshot);
         }
-        if (candidates.isEmpty()) {
-            message(player, Component.translatable(
-                "create_vault_logistics.checkpoint.no_stations"), true);
-            return null;
+        return new TargetSnapshots(List.copyOf(targets), Map.copyOf(byAddress));
+    }
+
+    /**
+     * Point-in-time copy of one storage target, plus per-item totals so a reservation
+     * baseline does not rescan the whole stock list for every package stack.
+     */
+    private record TargetSnapshot(String address, int priority, int order, ItemStack filter,
+                                  List<ItemStack> contents, List<ItemStack> stockContents,
+                                  CapacitySnapshot capacity,
+                                  Map<StockKey, Long> stockCounts) {
+
+        int itemCount(ItemStack stack) {
+            if (stack == null || stack.isEmpty()) {
+                return 0;
+            }
+            long total = stockCounts.getOrDefault(StockKey.of(stack), 0L);
+            return (int) Math.min(Integer.MAX_VALUE, total);
         }
-        return ShipmentPlanner.plan(level, incoming, candidates,
-            stack -> staged.targets().get(StockKey.of(stack)));
+    }
+
+    private record TargetSnapshots(List<TargetSnapshot> targets,
+                                   Map<String, TargetSnapshot> byAddress) {
+
+        private static final TargetSnapshots EMPTY =
+            new TargetSnapshots(List.of(), Map.of());
+
+        TargetSnapshot at(String address) {
+            return address == null ? null : byAddress.get(address);
+        }
+
+        int itemCount(String address, ItemStack stack) {
+            TargetSnapshot target = at(address);
+            return target == null ? 0 : target.itemCount(stack);
+        }
     }
 
     private record StagedPreallocations(Map<String, Map<StockKey, Long>> covered,
                                         Map<StockKey, String> targets) {
     }
 
-    private StagedPreallocations stagedPreallocations(List<ItemStack> incoming) {
+    private StagedPreallocations stagedPreallocations(List<ItemStack> incoming,
+                                                      TargetSnapshots targetSnapshots) {
         Map<String, Map<StockKey, Long>> covered = new HashMap<>();
         Map<StockKey, String> targets = new HashMap<>();
         long now = level == null ? 0L : level.getGameTime();
@@ -1995,7 +2065,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
             if (clean.isEmpty()) {
                 continue;
             }
-            String target = preallocatedTarget(clean, now);
+            String target = preallocatedTarget(clean, now, targetSnapshots);
             if (target == null || target.isBlank() || target.equals(stagingAddress)) {
                 continue;
             }
@@ -2008,7 +2078,8 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
     }
 
     /** Find an outstanding item reservation whose target capacity can take this stack. */
-    private String preallocatedTarget(ItemStack stack, long now) {
+    private String preallocatedTarget(ItemStack stack, long now,
+                                      TargetSnapshots targetSnapshots) {
         if (reservations.inFlight() == 0) {
             return "";
         }
@@ -2018,13 +2089,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
             if (!reserved) {
                 continue;
             }
-            WarehouseStationBlockEntity station =
-                InboundNetwork.station(level, frequency, reservation.address());
-            if (station == null) {
+            TargetSnapshot target = targetSnapshots.at(reservation.address());
+            if (target == null) {
                 continue;
             }
             boolean outstanding = reservations.outstanding(
-                    reservation.address(), station.stockContents(), now).stream()
+                    reservation.address(), target::itemCount, now).stream()
                 .anyMatch(entry -> ItemStack.isSameItemSameComponents(entry, stack));
             if (outstanding) {
                 return reservation.address();

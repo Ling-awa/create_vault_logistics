@@ -97,6 +97,20 @@ class ReservationLedgerTest {
     }
 
     @Test
+    void countFunctionsMatchStockLists() {
+        ReservationLedger ledger = new ReservationLedger();
+        ledger.reserve("A", List.of(new ItemStack(Items.STONE, 60)), 100, 50,
+            stack -> 100);
+
+        assertEquals(40, ledger.adjust("A",
+            stack -> stack.is(Items.STONE) ? 100 : 0,
+            CapacitySnapshots.sturdy(100), Map.of())
+            .insert(new ItemStack(Items.STONE, 100)));
+        assertEquals(60, amount(ledger.outstanding("A",
+            stack -> stack.is(Items.STONE) ? 100 : 0, 110), Items.STONE));
+    }
+
+    @Test
     void reservationsSurviveARestart() {
         HolderLookup.Provider registries = StorageTestSupport.registries();
         ReservationLedger ledger = new ReservationLedger();
