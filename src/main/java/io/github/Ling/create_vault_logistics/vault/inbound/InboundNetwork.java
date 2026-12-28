@@ -76,12 +76,18 @@ public final class InboundNetwork {
         UUID frequency = station.frequency();
         if (address.isBlank() || frequency == null) {
             removeStation(level, station);
+            station.clearRegistration();
             return false;
+        }
+        BlockPos container = station.containerKey();
+        if (station.isRegistrationCurrent(frequency, address, container)) {
+            return station.conflictReasons().isEmpty();
         }
         removeStation(level, station);
         Map<String, List<WarehouseStationBlockEntity>> stations = stationsAt(level, frequency);
         stations.computeIfAbsent(address, ignored -> new ArrayList<>()).add(station);
         refreshConflicts(level, frequency);
+        station.markRegistration(frequency, address, container);
         return station.conflictReasons().isEmpty();
     }
 
@@ -91,6 +97,7 @@ public final class InboundNetwork {
         }
         UUID frequency = station.frequency();
         removeStation(level, station);
+        station.clearRegistration();
         if (frequency != null) {
             refreshConflicts(level, frequency);
         }
@@ -312,6 +319,16 @@ public final class InboundNetwork {
     }
 
     public static void clearAll() {
+        for (Map<UUID, Map<String, List<WarehouseStationBlockEntity>>> byFrequency
+            : STATIONS.values()) {
+            for (Map<String, List<WarehouseStationBlockEntity>> byAddress : byFrequency.values()) {
+                for (List<WarehouseStationBlockEntity> stations : byAddress.values()) {
+                    for (WarehouseStationBlockEntity station : stations) {
+                        station.clearRegistration();
+                    }
+                }
+            }
+        }
         STATIONS.clear();
         STAGING_ADDRESSES.clear();
     }

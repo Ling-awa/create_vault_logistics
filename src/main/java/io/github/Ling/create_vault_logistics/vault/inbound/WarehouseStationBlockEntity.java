@@ -2,6 +2,7 @@ package io.github.Ling.create_vault_logistics.vault.inbound;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -38,9 +39,36 @@ public class WarehouseStationBlockEntity extends BlockEntity {
     private UUID frequency;
     private long version;
     private Set<InboundNetwork.ConflictReason> conflictReasons = Set.of();
+    // Server-side fingerprint used by the 20-tick registration tick to avoid
+    // rebuilding the whole network conflict table for every unchanged station.
+    private UUID registeredFrequency;
+    private String registeredAddress;
+    private BlockPos registeredContainer;
+    private boolean registrationCurrent;
 
     public WarehouseStationBlockEntity(BlockPos pos, BlockState state) {
         super(AllVaults.WAREHOUSE_STATION_BE.get(), pos, state);
+    }
+
+    public boolean isRegistrationCurrent(UUID frequency, String address, BlockPos container) {
+        return registrationCurrent
+            && Objects.equals(registeredFrequency, frequency)
+            && Objects.equals(registeredAddress, address)
+            && Objects.equals(registeredContainer, container);
+    }
+
+    public void markRegistration(UUID frequency, String address, BlockPos container) {
+        registeredFrequency = frequency;
+        registeredAddress = address;
+        registeredContainer = container;
+        registrationCurrent = true;
+    }
+
+    public void clearRegistration() {
+        registrationCurrent = false;
+        registeredFrequency = null;
+        registeredAddress = null;
+        registeredContainer = null;
     }
 
     public Set<InboundNetwork.ConflictReason> conflictReasons() {
