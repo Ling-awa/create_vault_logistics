@@ -11,6 +11,7 @@ import com.simibubi.create.api.contraption.storage.fluid.MountedFluidStorage;
 import com.simibubi.create.api.contraption.storage.item.MountedItemStorage;
 import com.simibubi.create.api.contraption.storage.item.MountedItemStorageType;
 import com.simibubi.create.api.packager.unpacking.UnpackingHandler;
+import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.packager.PackagerBlock;
 import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 import com.simibubi.create.content.logistics.stockTicker.StockTickerBlock;
@@ -371,6 +372,11 @@ public final class VaultSelfTest {
             return false;
         }
 
+        // ---- 25. Create: Biotech 的生物纸箱是 PackageItem，检查站要能把它当物品转发
+        if (!checkBiotechCardboardBox(level, pos)) {
+            return false;
+        }
+
         // ---- 25. 收尾：不污染世界
         level.removeBlock(pos, false);
         itemsNear(level, pos, stack -> true).forEach(ItemEntity::discard);
@@ -571,6 +577,147 @@ public final class VaultSelfTest {
             "[selftest] staging address: duplicates allowed, storage address stays unique");
         CreateVaultLogistics.LOGGER.info(
             "[selftest] one warehouse station per container");
+        return true;
+    }
+
+    /**
+     * Create: Biotech 的生物纸箱（{@code CapturedEntityBoxItem}）继承 Create 的
+     * {@link PackageItem}，并通过 mixin 在没有普通包裹内容时把纸箱自身当作虚拟内容返回。
+     * 检查站应当照常把它识别为包裹，拆出纸箱本身，再作为物品重新打包发往目标仓库。
+     *
+     * <p>用反射调用 Biotech 的 {@code createFilledBox}，避免为可选模组增加编译依赖。
+     */
+    private static boolean checkBiotechCardboardBox(ServerLevel level, BlockPos origin) {
+        if (!net.neoforged.fml.ModList.get().isLoaded("create_biotech")) {
+            CreateVaultLogistics.LOGGER.info(
+                "[selftest] create_biotech absent; skipping cardboard box check");
+            return true;
+        }
+
+        ItemStack capturedBox;
+        try {
+            var boxItem = BuiltInRegistries.ITEM.get(
+                ResourceLocation.fromNamespaceAndPath("create_biotech", "cardboard_box"));
+            if (boxItem == Items.AIR) {
+                return fail("create_biotech is loaded but create_biotech:cardboard_box is missing");
+            }
+            Class<?> helper = Class.forName(
+                "com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper");
+            ItemStack filled = (ItemStack) helper
+                .getMethod("createFilledBox", net.minecraft.world.item.Item.class,
+                    net.minecraft.world.entity.EntityType.class)
+                .invoke(null, boxItem, net.minecraft.world.entity.EntityType.PIG);
+            if (filled.isEmpty() || !PackageItem.isPackage(filled)) {
+                return fail("Biotech filled box is not recognized as a Create package");
+            }
+            ItemStackHandler inner = PackageItem.getContents(filled);
+            if (inner.getSlots() == 0 || inner.getStackInSlot(0).isEmpty()
+                || !ItemStack.isSameItemSameComponents(inner.getStackInSlot(0), filled)) {
+                return fail("Biotech box virtual self contents are missing");
+            }
+            if (!filled.has(DataComponents.CUSTOM_DATA)
+                || !filled.get(DataComponents.CUSTOM_DATA).copyTag().contains("CapturedEntity")) {
+                return fail("Biotech box has no CapturedEntity data");
+            }
+            capturedBox = filled;
+        } catch (ReflectiveOperationException | ClassCastException failure) {
+            return fail("could not create a Biotech cardboard box: " + failure);
+        }
+
+        BlockPos stagingPos = origin.offset(-40, 10, 70);
+        BlockPos checkpointPos = stagingPos.east();
+        BlockPos packagerPos = stagingPos.north();
+        BlockPos targetVaultPos = stagingPos.offset(6, 0, 0);
+        BlockPos targetStationPos = targetVaultPos.above();
+        clearRegion(level, stagingPos.offset(-3, -2, -3), targetVaultPos.offset(3, 3, 8));
+
+        level.setBlockAndUpdate(stagingPos, Blocks.CHEST.defaultBlockState());
+        level.setBlockAndUpdate(targetVaultPos,
+            AllVaults.block(VaultVariants.byId("iron_andesite_vault").orElseThrow()).defaultBlockState());
+        var stationBlock = AllVaults.WAREHOUSE_STATION.get();
+        level.setBlockAndUpdate(targetStationPos, stationBlock.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
+        if (!(level.getBlockEntity(targetStationPos)
+            instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity station)
+            || !station.targetPos().equals(targetVaultPos)) {
+            return fail("no attached target station for the Biotech cardboard box check");
+        }
+        UUID network = UUID.randomUUID();
+        CompoundTag stationTag = new CompoundTag();
+        stationTag.putUUID("Freq", network);
+        stationTag.putString("Address", "biotech_target");
+        station.loadWithComponents(stationTag, level.registryAccess());
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(station);
+
+        level.setBlockAndUpdate(checkpointPos, AllVaults.INBOUND_CHECKPOINT.get().defaultBlockState()
+            .setValue(StockTickerBlock.FACING, Direction.EAST));
+        level.setBlockAndUpdate(packagerPos, AllBlocks.PACKAGER.getDefaultState()
+            .setValue(PackagerBlock.FACING, Direction.NORTH));
+        if (!(level.getBlockEntity(checkpointPos)
+            instanceof InboundCheckpointBlockEntity checkpoint)
+            || !(level.getBlockEntity(packagerPos) instanceof PackagerBlockEntity packager)
+            || !(level.getBlockEntity(stagingPos) instanceof net.minecraft.world.Container staging)) {
+            return fail("failed to place the Biotech cardboard box staging setup");
+        }
+        CompoundTag checkpointTag = new CompoundTag();
+        checkpointTag.putUUID("Freq", network);
+        checkpoint.loadWithComponents(checkpointTag, level.registryAccess());
+        checkpoint.setStagingAddress("");
+        staging.setItem(0, capturedBox.copy());
+        staging.setChanged();
+
+        if (checkpoint.readIncoming().stream()
+            .noneMatch(stack -> ItemStack.isSameItemSameComponents(stack, capturedBox))) {
+            return fail("checkpoint did not recognize the Biotech cardboard box as an incoming item");
+        }
+        checkpoint.dispatch(null);
+        if (packager.queuedExitingPackages.isEmpty()) {
+            return fail("checkpoint did not queue the Biotech box for target biotech_target ("
+                + checkpoint.lastFailure() + ")");
+        }
+
+        boolean forwarded = false;
+        for (var queued : packager.queuedExitingPackages) {
+            ItemStack packageStack = queued.stack;
+            if (!PackageItem.isPackage(packageStack)
+                || !"biotech_target".equals(PackageItem.getAddress(packageStack))) {
+                continue;
+            }
+            ItemStackHandler contents = PackageItem.getContents(packageStack);
+            for (int slot = 0; slot < contents.getSlots(); slot++) {
+                ItemStack item = contents.getStackInSlot(slot);
+                if (!ItemStack.isSameItemSameComponents(item, capturedBox)) {
+                    continue;
+                }
+                if (!item.has(DataComponents.CUSTOM_DATA)
+                    || !item.get(DataComponents.CUSTOM_DATA).copyTag().contains("CapturedEntity")) {
+                    return fail("forwarded Biotech box lost its CapturedEntity data");
+                }
+                forwarded = true;
+            }
+        }
+        if (!forwarded) {
+            return fail("queued Biotech package did not contain the captured box item");
+        }
+        if (!staging.getItem(0).isEmpty()) {
+            return fail("staging still contains the Biotech box after dispatch");
+        }
+
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(station);
+        level.removeBlockEntity(checkpointPos);
+        level.setBlockAndUpdate(checkpointPos, Blocks.AIR.defaultBlockState());
+        level.removeBlockEntity(packagerPos);
+        level.setBlockAndUpdate(packagerPos, Blocks.AIR.defaultBlockState());
+        level.removeBlockEntity(targetStationPos);
+        level.setBlockAndUpdate(targetStationPos, Blocks.AIR.defaultBlockState());
+        breakVault(level, targetVaultPos);
+        itemsNear(level, targetVaultPos, stack -> true).forEach(ItemEntity::discard);
+        clearRegion(level, stagingPos.offset(-3, -2, -3), targetVaultPos.offset(3, 3, 8));
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] Biotech cardboard box: recognized as package, inner item forwarded intact");
         return true;
     }
 

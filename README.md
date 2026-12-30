@@ -181,6 +181,7 @@ If you are upgrading from a build that had tasks, clean up any old task packages
 - **Create threshold switch**: an additional slot-occupancy display source.
 - **Sable**: compatibility for vault blocks moved into Sable sub-levels; vault records remain reference-based so contents are not duplicated or lost when structures move.
 - **Deployer**: optional compatibility for package request handling.
+- **Create: Biotech**: filled cardboard boxes are Create `PackageItem`s whose virtual contents are the box itself; the checkpoint recognizes them and forwards the box as an item with its captured entity data intact.
 - **Diagnostics**: `/vaultlogistics inbound`, `/vaultlogistics warehouse`, `/vaultlogistics warehouse audit`, `/vaultlogistics warehouse packages`, and opt-in checkpoint logging under `logs/create_vault_logistics/inbound/`. Gas forwarding retries back off and summarize failures instead of flooding the log; checkpoint log writes are buffered, and expensive log details are only built while logging is active.
 - **Localization**: English and Simplified Chinese.
 
@@ -209,7 +210,7 @@ This is the 1.1.0 release. Back up worlds before updating.
 - **Not a production storage system**: do not put irreplaceable items in a test world without backups.
 - **Performance**: very large vaults, many stations, large inventories and verbose checkpoint logging can cost server tick time. Stop diagnostic logging when finished.
 - **AI-generated behavior**: logic, edge cases and compatibility can be wrong in ways a human-written mod might not be. Review before using on a public server.
-- **Optional mod versions**: CCB, Fluid Logistics, Jade, Sable and Deployer integrations depend on their APIs and versions; mismatches can break loading or specific features.
+- **Optional mod versions**: CCB, Fluid Logistics, Create: Biotech, Jade, Sable and Deployer integrations depend on their APIs and versions; mismatches can break loading or specific features.
 - **Licensing**: derived Create art is not MIT. See the resource section below before redistributing assets.
 - **No warranty**: the software is provided as-is, without any guarantee of fitness, correctness or data safety.
 
@@ -231,6 +232,7 @@ This is the 1.1.0 release. Back up worlds before updating.
 |---|---|
 | Create: Crafted Beginning (`createcraftedbeginning`) | Air/gas vaults, gas packages, gas pipes and merged gas Jade entries; requires 0.2.1+ (older versions disable gas features with a warning) |
 | Create: Fluid Logistics (`fluidlogistics`) | Fluid packages in checkpoint sorting |
+| Create: Biotech (`create_biotech`) | Filled cardboard boxes are recognized as Create packages and forwarded as item stacks; selftest verified with 2.2.1.1 |
 | Jade (`jade`) | Vault and logistics tooltips |
 | Sable (`sable`) | Sub-level / mounted structure compatibility |
 | Deployer | Package request / packager compatibility mixins |
@@ -280,7 +282,7 @@ AI-generated code can contain logic errors, incomplete edge cases, compatibility
 - **Brass vault design inspiration**: **Create Specialized Infinite Vaults**, which provides a vault with broadly equivalent functionality. This project's brass vault is an original implementation inspired by that design.
 - **Vertical vault concept**: inspired by **Create: Connected**'s vertical Item Silo and its vault ↔ silo conversion recipe. This project's vertical vault implementation and textures are its own, adapted to the tiered vault variants and multiblock system.
 - **Other Create-derived assets**: any other art, models or sounds derived from Create remain subject to Create's ARR terms. They are **not** covered by this project's MIT code license.
-- **Optional mods**: assets and code from CCB, Fluid Logistics, Jade, Sable and Deployer are not bundled as part of this repository's code and remain under their own licenses.
+- **Optional mods**: assets and code from CCB, Fluid Logistics, Create: Biotech, Jade, Sable and Deployer are not bundled as part of this repository's code and remain under their own licenses.
 - If you are a rights holder and believe an asset is used incorrectly, please contact the repository owner so it can be corrected or removed.
 
 **Do not describe the whole jar as MIT-licensed.** The MIT declaration covers the original source code only; the derived Create art is excluded. Verify permission before redistributing modified art or using it commercially.
@@ -476,6 +478,7 @@ Related mod source links are collected in [INTRODUCTION.md](INTRODUCTION.md).
 - **机械动力阈值开关**：额外的槽位占用显示源。
 - **Sable**：让被搬入 Sable 子层级的保险库方块保持兼容；保险库记录使用引用方式，结构移动时不会复制或丢失内容。
 - **Deployer**：可选的包裹请求/打包机兼容。
+- **Create: Biotech**：装生物的生物纸箱是 Create 的 `PackageItem`，其虚拟包裹内容是纸箱本身；检查站能识别它，并把纸箱连同生物数据作为物品转发。
 - **诊断**：`/vaultlogistics inbound`、`/vaultlogistics warehouse`、`/vaultlogistics warehouse audit`、`/vaultlogistics warehouse packages`，以及按需开启的 `logs/create_vault_logistics/inbound/` 检查站日志。气体转发失败时会退避并汇总日志，检查站日志采用缓冲写入，且只在日志开启时构建详细的日志字符串。
 - **本地化**：英文和简体中文。
 
@@ -504,7 +507,7 @@ Related mod source links are collected in [INTRODUCTION.md](INTRODUCTION.md).
 - **不是生产级存储**：不要在测试世界中放入不可替代的物品而不备份。
 - **性能**：超大型保险库、大量站点、巨大库存和详细检查站日志都会占用服务器 tick 时间。调试完请停止日志。
 - **AI 生成行为**：逻辑、边界情况和兼容性可能出现人类手写模组不会出现的问题。用于公共服务器前请审查。
-- **可选模组版本**：CCB、Fluid Logistics、Jade、Sable 和 Deployer 的兼容依赖其 API 和版本；版本不匹配可能导致加载失败或功能异常。
+- **可选模组版本**：CCB、Fluid Logistics、Create: Biotech、Jade、Sable 和 Deployer 的兼容依赖其 API 和版本；版本不匹配可能导致加载失败或功能异常。
 - **许可**：来自机械动力的衍生美术不是 MIT。重新分发前请阅读下方资源来源部分。
 - **无保证**：软件按“现状”提供，不保证适用性、正确性或数据安全。
 
@@ -526,6 +529,7 @@ Related mod source links are collected in [INTRODUCTION.md](INTRODUCTION.md).
 |---|---|
 | Create: Crafted Beginning（`createcraftedbeginning`） | 空气/气体保险库、气体包裹、气体管道、Jade 气体合并显示；要求 0.2.1+（更旧版本会输出警告并禁用气体功能） |
 | Create: Fluid Logistics（`fluidlogistics`） | 检查站分拣中的流体包裹 |
+| Create: Biotech（`create_biotech`） | 装有生物的生物纸箱会被识别为 Create 包裹并按物品转发；自检使用 2.2.1.1 验证 |
 | Jade（`jade`） | 保险库和物流提示 |
 | Sable（`sable`） | 子层级/装置结构兼容 |
 | Deployer | 包裹请求/打包机兼容 mixin |

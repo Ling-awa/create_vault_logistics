@@ -45,7 +45,7 @@ Minecraft 1.21.1 · NeoForge · Create 6.0.10+ · Version 1.1.0
 **Quality of life and compatibility**
 
 - Ponder tutorial, Jade integration, opt-in diagnostic logging and recovery commands.
-- Optional compatibility: Create: Fluid Logistics, Create: Crafted Beginning 0.2.1+, Jade, Sable and Deployer.
+- Optional compatibility: Create: Fluid Logistics, Create: Crafted Beginning 0.2.1+, Create: Biotech (cardboard boxes), Jade, Sable and Deployer.
 
 ### Quick start
 
@@ -124,7 +124,7 @@ Full setup, compatibility, risks and asset notes: [README.md](README.md).
 **其他体验与兼容**
 
 - Ponder 思索教程、Jade 集成、可选诊断日志和恢复命令。
-- 可选兼容：Create: Fluid Logistics、Create: Crafted Beginning 0.2.1+、Jade、Sable 和 Deployer。
+- 可选兼容：Create: Fluid Logistics、Create: Crafted Beginning 0.2.1+、Create: Biotech（生物纸箱）、Jade、Sable 和 Deployer。
 
 ### 快速开始
 
