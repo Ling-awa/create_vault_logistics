@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_vault_logistics:netherite_air_vault_vertical"
+    }
+  ],
+  "result": {
+    "id": "create_vault_logistics:netherite_air_vault",
+    "count": 1
+  },
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "createcraftedbeginning"
+    }
+  ]
+}

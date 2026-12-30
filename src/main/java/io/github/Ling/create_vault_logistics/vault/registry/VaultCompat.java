@@ -19,7 +19,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 
 /**
- * Create 侧的集成注册（都是公开 API，不需要 mixin），对 19 个变体逐个注册。
+ * Create 侧的集成注册（都是公开 API，不需要 mixin），对全部横竖形态逐个注册。
  *
  * <p>P1 范围：
  * <ul>

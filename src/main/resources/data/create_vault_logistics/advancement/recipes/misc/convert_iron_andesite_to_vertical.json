@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_the_recipe": {
+      "conditions": {
+        "recipe": "create_vault_logistics:convert_iron_andesite_to_vertical"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    },
+    "has_input": {
+      "conditions": {
+        "items": [
+          {
+            "items": "create_vault_logistics:iron_andesite_vault"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_input"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create_vault_logistics:convert_iron_andesite_to_vertical"
+    ]
+  }
+}

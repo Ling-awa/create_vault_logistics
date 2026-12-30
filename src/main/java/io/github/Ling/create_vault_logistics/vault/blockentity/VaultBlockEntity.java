@@ -28,7 +28,6 @@ import io.github.Ling.create_vault_logistics.vault.data.VaultKind;
 import io.github.Ling.create_vault_logistics.vault.data.VaultOwner;
 import io.github.Ling.create_vault_logistics.vault.data.VaultRecord;
 import io.github.Ling.create_vault_logistics.vault.data.VaultTemplateStores;
-import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import io.github.Ling.create_vault_logistics.vault.storage.PhysicalFluidVaultHandler;
 import io.github.Ling.create_vault_logistics.vault.storage.VaultStorage;
@@ -199,6 +198,10 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
 
     public VaultVariant variant() {
         return variant;
+    }
+
+    public boolean isVertical() {
+        return variant.isVertical();
     }
 
     public UUID getVaultId() {
@@ -515,11 +518,25 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
     // ------------------------------------------------------------------ 父类里"只认原版方块"的地方
 
     @Override
+    public Direction.Axis getMainConnectionAxis() {
+        Direction.Axis axis = VaultBlock.axisOf(getBlockState());
+        return axis == null ? Direction.Axis.Y : axis;
+    }
+
+    @Override
     public int getMaxLength(Direction.Axis longAxis, int width) {
-        if (longAxis == Direction.Axis.Y) {
-            return getMaxWidth();
+        if (isVertical()) {
+            // Vertical vaults use the same length factor, but along Y instead of X/Z.
+            return longAxis == Direction.Axis.Y ? width * variant.maxLengthFactor() : getMaxWidth();
         }
-        return width * variant.maxLengthFactor();
+        // Preserve Create's horizontal behavior exactly.
+        return longAxis == Direction.Axis.Y ? getMaxWidth() : width * variant.maxLengthFactor();
+    }
+
+    /** Bound-corner helper shared by InventoryIdentifier/Bounds and CCB's gas identifier. */
+    public BlockPos farCorner() {
+        return VaultBlock.farCorner(worldPosition, getMainConnectionAxis(),
+            Math.max(1, getWidth()), Math.max(1, getHeight()));
     }
 
     /**
@@ -549,6 +566,44 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
     public void reformNow() {
         if (level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
             VaultMultiblockPartitioner.reform(serverLevel, worldPosition);
+        }
+    }
+
+    /**
+     * Create 的父类实现只认识横向长方体（长轴 X/Z）。竖向库长轴是 Y，需要按 Y
+     * 遍历表面方块，否则高层比较器不会更新。
+     */
+    @Override
+    protected void updateComparators() {
+        if (!isVertical()) {
+            super.updateComparators();
+            return;
+        }
+        if (level == null || level.isClientSide) {
+            return;
+        }
+        VaultBlockEntity controller = getControllerBE() instanceof VaultBlockEntity resolved
+            ? resolved : this;
+        level.blockEntityChanged(controller.worldPosition);
+        Direction.Axis axis = controller.getMainConnectionAxis();
+        int width = Math.max(1, controller.getWidth());
+        int length = Math.max(1, controller.getHeight());
+        for (int along = 0; along < length; along++) {
+            for (int a = 0; a < width; a++) {
+                for (int b = 0; b < width; b++) {
+                    boolean surface = along == 0 || along == length - 1
+                        || a == 0 || a == width - 1 || b == 0 || b == width - 1;
+                    if (!surface) {
+                        continue;
+                    }
+                    BlockPos partPos = VaultBlock.partPosition(
+                        controller.worldPosition, axis, along, a, b);
+                    if (level.hasChunkAt(partPos)) {
+                        level.updateNeighbourForOutputSignal(
+                            partPos, controller.getBlockState().getBlock());
+                    }
+                }
+            }
         }
     }
 
@@ -661,15 +716,12 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
 
     /** 遍历这个多方块里的每一个方块（controller 自己保证 {@code radius}/{@code length} 是权威值）。 */
     public void forEachPart(java.util.function.Consumer<VaultBlockEntity> action) {
-        boolean alongZ = getBlockState().getValue(ItemVaultBlock.HORIZONTAL_AXIS) == Direction.Axis.Z;
-        for (int yOffset = 0; yOffset < length; yOffset++) {
-            for (int xOffset = 0; xOffset < radius; xOffset++) {
-                for (int zOffset = 0; zOffset < radius; zOffset++) {
-                    BlockPos vaultPos = alongZ
-                        ? worldPosition.offset(xOffset, zOffset, yOffset)
-                        : worldPosition.offset(yOffset, xOffset, zOffset);
-                    VaultBlockEntity part =
-                        ConnectivityHandler.partAt(AllVaults.blockEntityType(variant()), level, vaultPos);
+        Direction.Axis axis = getMainConnectionAxis();
+        for (int along = 0; along < length; along++) {
+            for (int a = 0; a < radius; a++) {
+                for (int b = 0; b < radius; b++) {
+                    BlockPos vaultPos = VaultBlock.partPosition(worldPosition, axis, along, a, b);
+                    VaultBlockEntity part = ConnectivityHandler.partAt(getType(), level, vaultPos);
                     if (part != null) {
                         action.accept(part);
                     }
@@ -731,17 +783,15 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
             return;
         }
 
-        boolean alongZ = getBlockState().getValue(ItemVaultBlock.HORIZONTAL_AXIS) == Direction.Axis.Z;
+        Direction.Axis axis = getMainConnectionAxis();
         IFluidHandler[] tanks = new IFluidHandler[length * radius * radius];
-        for (int yOffset = 0; yOffset < length; yOffset++) {
-            for (int xOffset = 0; xOffset < radius; xOffset++) {
-                for (int zOffset = 0; zOffset < radius; zOffset++) {
-                    BlockPos vaultPos = alongZ
-                        ? worldPosition.offset(xOffset, zOffset, yOffset)
-                        : worldPosition.offset(yOffset, xOffset, zOffset);
-                    VaultBlockEntity part = ConnectivityHandler.partAt(AllVaults.blockEntityType(variant()), level, vaultPos);
+        for (int along = 0; along < length; along++) {
+            for (int a = 0; a < radius; a++) {
+                for (int b = 0; b < radius; b++) {
+                    BlockPos vaultPos = VaultBlock.partPosition(worldPosition, axis, along, a, b);
+                    VaultBlockEntity part = ConnectivityHandler.partAt(getType(), level, vaultPos);
                     IFluidHandler tank = part == null ? null : part.storage().asFluidHandler();
-                    tanks[yOffset * radius * radius + xOffset * radius + zOffset] =
+                    tanks[along * radius * radius + a * radius + b] =
                         tank != null ? tank : new FluidTank(0);
                 }
             }
@@ -779,16 +829,14 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
             return;
         }
 
-        boolean alongZ = getBlockState().getValue(ItemVaultBlock.HORIZONTAL_AXIS) == Direction.Axis.Z;
+        Direction.Axis axis = getMainConnectionAxis();
         IItemHandlerModifiable[] inventories = new IItemHandlerModifiable[length * radius * radius];
-        for (int yOffset = 0; yOffset < length; yOffset++) {
-            for (int xOffset = 0; xOffset < radius; xOffset++) {
-                for (int zOffset = 0; zOffset < radius; zOffset++) {
-                    BlockPos vaultPos = alongZ
-                        ? worldPosition.offset(xOffset, zOffset, yOffset)
-                        : worldPosition.offset(yOffset, xOffset, zOffset);
-                    VaultBlockEntity part = ConnectivityHandler.partAt(AllVaults.blockEntityType(variant()), level, vaultPos);
-                    inventories[yOffset * radius * radius + xOffset * radius + zOffset] =
+        for (int along = 0; along < length; along++) {
+            for (int a = 0; a < radius; a++) {
+                for (int b = 0; b < radius; b++) {
+                    BlockPos vaultPos = VaultBlock.partPosition(worldPosition, axis, along, a, b);
+                    VaultBlockEntity part = ConnectivityHandler.partAt(getType(), level, vaultPos);
+                    inventories[along * radius * radius + a * radius + b] =
                         part != null ? part.getInventoryOfBlock() : new ItemStackHandler();
                 }
             }
@@ -799,10 +847,8 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
                 new io.github.Ling.create_vault_logistics.vault.storage.SturdyCombinedItemHandler(inventories))
             : new VersionedInventoryWrapper(SameSizeCombinedInvWrapper.create(inventories)));
 
-        BlockPos farCorner = alongZ
-            ? worldPosition.offset(radius, radius, length)
-            : worldPosition.offset(length, radius, radius);
-        invId = new InventoryIdentifier.Bounds(BoundingBox.fromCorners(worldPosition, farCorner));
+        invId = new InventoryIdentifier.Bounds(
+            BoundingBox.fromCorners(worldPosition, farCorner()));
     }
 
     // ------------------------------------------------------------------ stockpile switch

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_vault_logistics:diamond_air_vault"
+    }
+  ],
+  "result": {
+    "id": "create_vault_logistics:diamond_air_vault_vertical",
+    "count": 1
+  },
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "createcraftedbeginning"
+    }
+  ]
+}

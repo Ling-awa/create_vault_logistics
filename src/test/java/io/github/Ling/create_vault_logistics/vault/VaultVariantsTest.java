@@ -5,9 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 import io.github.Ling.create_vault_logistics.vault.data.VaultKind;
 import io.github.Ling.create_vault_logistics.vault.data.VaultTier;
@@ -23,25 +21,33 @@ import org.junit.jupiter.api.Test;
 class VaultVariantsTest {
 
     @Test
-    void coversTheMatrixMinusVanilla() {
-        Set<String> expected = new LinkedHashSet<>();
+    void coversTheMatrixWithOrientations() {
+        List<String> expected = new ArrayList<>();
         for (VaultTier tier : VaultTier.values()) {
             for (VaultFunction function : VaultFunction.values()) {
-                if (tier == VaultTier.IRON && function == VaultFunction.ITEM) {
-                    continue; // 这一格就是 create:item_vault
-                }
                 if (function == VaultFunction.AIR && !VaultVariants.airEnabled()) {
                     continue; // optional CCB compatibility
                 }
-                expected.add(tier.id() + "_" + function.id() + "_vault");
+                String base = tier.id() + "_" + function.id() + "_vault";
+                if (tier == VaultTier.IRON && function == VaultFunction.ITEM) {
+                    // 横向这一格就是 create:item_vault；竖向由我们注册。
+                    expected.add(base + "_vertical");
+                    continue;
+                }
+                expected.add(base);
+                expected.add(base + "_vertical");
             }
         }
 
         List<String> actual = VaultVariants.ALL.stream().map(VaultVariant::id).toList();
-        assertEquals(VaultVariants.airEnabled() ? 23 : 19, actual.size(),
-            "the mod registers every matrix cell except iron_item, plus optional air variants");
-        assertEquals(new ArrayList<>(expected), actual, "every matrix cell except iron_item, in tier-major order");
-        assertFalse(actual.contains("iron_item_vault"), "iron_item_vault is create:item_vault and must not be registered");
+        assertEquals(VaultVariants.airEnabled() ? 47 : 39, actual.size(),
+            "every matrix cell gets horizontal+vertical except iron_item's vanilla horizontal, plus optional air");
+        assertEquals(expected, actual,
+            "every registered form, in tier-major -> function -> horizontal/vertical order");
+        assertFalse(actual.contains("iron_item_vault"),
+            "iron_item_vault is create:item_vault and must not be registered");
+        assertTrue(actual.contains("iron_item_vault_vertical"),
+            "the vertical iron item vault still has to exist");
     }
 
     @Test
@@ -51,6 +57,7 @@ class VaultVariantsTest {
                 variant.id() + " must be reachable through byId");
         }
         assertTrue(VaultVariants.byId("iron_item_vault").isEmpty());
+        assertTrue(VaultVariants.byId("iron_item_vault_vertical").isPresent());
         assertTrue(VaultVariants.byId("gold_item_vault").isPresent());
         assertTrue(VaultVariants.byId("not_a_vault").isEmpty());
     }
@@ -58,12 +65,14 @@ class VaultVariantsTest {
     @Test
     void idsFollowTheNamingRule() {
         for (VaultVariant variant : VaultVariants.ALL) {
-            assertEquals(variant.tier().id() + "_" + variant.function().id() + "_vault", variant.id());
+            String base = variant.tier().id() + "_" + variant.function().id() + "_vault";
+            assertEquals(base, variant.baseId(), variant.id());
+            assertEquals(base + variant.orientation().suffix(), variant.id());
         }
     }
 
     @Test
-    void orderIsTierMajorThenFunction() {
+    void orderIsTierMajorThenFunctionThenOrientation() {
         List<VaultTier> tiers = new ArrayList<>();
         for (VaultVariant variant : VaultVariants.ALL) {
             if (tiers.isEmpty() || tiers.get(tiers.size() - 1) != variant.tier()) {
@@ -73,9 +82,9 @@ class VaultVariantsTest {
         assertEquals(List.of(VaultTier.IRON, VaultTier.GOLD, VaultTier.DIAMOND, VaultTier.NETHERITE), tiers,
             "the creative tab walks ALL directly, so the order has to be right here");
 
-        assertEquals(VaultVariants.IRON_ANDESITE, VaultVariants.ALL.get(0));
+        assertEquals(VaultVariants.IRON_ITEM_VERTICAL, VaultVariants.ALL.get(0));
         assertEquals(VaultVariants.airEnabled()
-                ? "netherite_air_vault" : "netherite_sturdy_vault",
+                ? "netherite_air_vault_vertical" : "netherite_sturdy_vault_vertical",
             VaultVariants.ALL.get(VaultVariants.ALL.size() - 1).id());
     }
 

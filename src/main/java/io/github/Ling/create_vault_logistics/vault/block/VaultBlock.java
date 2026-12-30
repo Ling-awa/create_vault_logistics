@@ -46,13 +46,45 @@ public class VaultBlock extends ItemVaultBlock {
         return variant;
     }
 
-    /** 我们自己的"是不是保险库"判定（Create 的静态方法只认原版方块）。 */
+    public boolean isVertical() {
+        return variant.isVertical();
+    }
+
+    /** 我们自己的“是不是保险库”判定（Create 的静态方法只认原版方块）。 */
     public static boolean isVault(BlockState state) {
         return state.getBlock() instanceof VaultBlock;
     }
 
+    public static boolean isVertical(BlockState state) {
+        return state.getBlock() instanceof VaultBlock vault && vault.isVertical();
+    }
+
     public static Direction.Axis axisOf(BlockState state) {
+        if (isVertical(state)) {
+            return Direction.Axis.Y;
+        }
         return state.hasProperty(HORIZONTAL_AXIS) ? state.getValue(HORIZONTAL_AXIS) : null;
+    }
+
+    /**
+     * 多方块截面中的位置：{@code along} 沿长轴，{@code a}/{@code b} 是截面的两条轴。
+     * 挂点和能力拼装以前只写死 horizontal 的 X/Z 两种长轴，竖向需要同样一套坐标映射。
+     */
+    public static BlockPos partPosition(BlockPos origin, Direction.Axis axis,
+                                        int along, int a, int b) {
+        return switch (axis) {
+            case X -> origin.offset(along, a, b);
+            case Y -> origin.offset(a, along, b);
+            case Z -> origin.offset(a, b, along);
+        };
+    }
+
+    public static BlockPos farCorner(BlockPos origin, Direction.Axis axis, int width, int length) {
+        return switch (axis) {
+            case X -> origin.offset(length, width, width);
+            case Y -> origin.offset(width, length, width);
+            case Z -> origin.offset(width, width, length);
+        };
     }
 
     public static boolean isLargeVault(BlockState state) {
@@ -76,8 +108,9 @@ public class VaultBlock extends ItemVaultBlock {
         if (context.getPlayer() == null || !context.getPlayer().isShiftKeyDown()) {
             BlockState placedOn = context.getLevel()
                 .getBlockState(context.getClickedPos().relative(context.getClickedFace().getOpposite()));
-            if (isVault(placedOn)) {
-                return defaultBlockState().setValue(HORIZONTAL_AXIS, axisOf(placedOn));
+            Direction.Axis preferredAxis = isVault(placedOn) ? axisOf(placedOn) : null;
+            if (preferredAxis != null && preferredAxis.isHorizontal()) {
+                return defaultBlockState().setValue(HORIZONTAL_AXIS, preferredAxis);
             }
         }
         return defaultBlockState().setValue(HORIZONTAL_AXIS, context.getHorizontalDirection().getAxis());
@@ -116,15 +149,15 @@ public class VaultBlock extends ItemVaultBlock {
             VaultBlockEntity controller = clicked.getControllerBE() instanceof VaultBlockEntity resolved
                 ? resolved
                 : clicked;
-            boolean alongZ = axisOf(state) == Direction.Axis.Z;
-            for (int length = 0; length < controller.getHeight(); length++) {
-                for (int a = 0; a < controller.getWidth(); a++) {
-                    for (int b = 0; b < controller.getWidth(); b++) {
-                        BlockPos partPos = alongZ
-                            ? controller.getBlockPos().offset(a, b, length)
-                            : controller.getBlockPos().offset(length, a, b);
-                        if (context.getLevel().getBlockEntity(partPos) instanceof VaultBlockEntity part) {
-                            part.suppressReformOnce();
+            Direction.Axis axis = axisOf(state);
+            if (axis != null) {
+                for (int along = 0; along < controller.getHeight(); along++) {
+                    for (int a = 0; a < controller.getWidth(); a++) {
+                        for (int b = 0; b < controller.getWidth(); b++) {
+                            BlockPos partPos = partPosition(controller.getBlockPos(), axis, along, a, b);
+                            if (context.getLevel().getBlockEntity(partPos) instanceof VaultBlockEntity part) {
+                                part.suppressReformOnce();
+                            }
                         }
                     }
                 }

@@ -11,6 +11,7 @@ import io.github.Ling.create_vault_logistics.vault.VaultVariant;
 import io.github.Ling.create_vault_logistics.vault.VaultVariants;
 import io.github.Ling.create_vault_logistics.vault.block.VaultBlock;
 import io.github.Ling.create_vault_logistics.vault.block.VaultBlockItem;
+import io.github.Ling.create_vault_logistics.vault.block.VerticalVaultBlock;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlock;
@@ -42,8 +43,12 @@ import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
- * 鏂瑰潡 / 鐗╁搧 / 鏂瑰潡瀹炰綋绫诲瀷鐨勬敞鍐屽叆鍙ｏ細**寰幆 {@link VaultVariants#ALL} 鐢熸垚 19 濂?*锛屼笉鎵嬪啓 19 閬? * 锛圥LAN 搂5.2锛夈€傚師鐗?{@code create:item_vault} 鏄?閾?+ 鍘熺増鍔熻兘"閭ｄ竴鏍硷紝鎸夌敤鎴疯姹備繚鎸佸師鏍枫€佷笉娉ㄥ唽涔熶笉鏀广€? *
- * <p>姣忎釜鍙樹綋蹇呴』鏈?*鑷繁鐨?* {@link BlockEntityType}锛欳reate 鐨勫鏂瑰潡杩為€氬彧鐪嬫柟鍧楀疄浣撶被鍨? * 锛圥LAN 搂2.3锛夛紝鍏辩敤绫诲瀷浼氳涓嶅悓妗ｆ/鍔熻兘鎷兼垚涓€涓鏂瑰潡銆? */
+ * 方块 / 物品 / 方块实体类型的注册入口：循环 {@link VaultVariants#ALL} 生成全部横竖形态。
+ * 原版 {@code create:item_vault} 是“铁 + 原版功能”那一格，按要求保持原样、不注册也不改。
+ *
+ * <p>每个形态必须有**自己的** {@link BlockEntityType}：Create 的多方块连通只看方块实体类型，
+ * 共用类型会让不同档次/功能/方向拼成一个多方块。
+ */
 public final class AllVaults {
 
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(CreateVaultLogistics.MODID);
@@ -117,7 +122,9 @@ public final class AllVaults {
     static {
         for (VaultVariant variant : VaultVariants.ALL) {
             DeferredBlock<VaultBlock> block = BLOCKS.register(
-                variant.id(), () -> new VaultBlock(vaultProperties(variant), variant)
+                variant.id(), () -> variant.isVertical()
+                    ? new VerticalVaultBlock(vaultProperties(variant), variant)
+                    : new VaultBlock(vaultProperties(variant), variant)
             );
             BLOCKS_BY_VARIANT.put(variant, block);
 

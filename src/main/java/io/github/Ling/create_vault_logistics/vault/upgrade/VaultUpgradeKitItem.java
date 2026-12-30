@@ -308,7 +308,7 @@ public class VaultUpgradeKitItem extends Item {
             }
             return new Shape(controller.getBlockPos(), controller.getMainConnectionAxis(),
                 controller.getWidth(), controller.getHeight(), VaultTier.IRON,
-                new VaultVariant(io.github.Ling.create_vault_logistics.vault.VaultFunction.ITEM, VaultTier.IRON), true);
+                VaultVariants.IRON_ITEM, true);
         }
         return null;
     }
@@ -320,10 +320,7 @@ public class VaultUpgradeKitItem extends Item {
     }
 
     private static VaultVariant targetVariant(Shape shape, VaultTier targetTier) {
-        if (shape.vanilla()) {
-            return VaultVariants.byId(targetTier.id() + "_item_vault").orElse(null);
-        }
-        return VaultVariants.ofTier(targetTier).stream()
+        return VaultVariants.ofTier(targetTier, shape.variant().orientation()).stream()
             .filter(variant -> variant.function() == shape.variant().function())
             .findFirst()
             .orElse(null);

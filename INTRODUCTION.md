@@ -19,6 +19,7 @@ Minecraft 1.21.1 · NeoForge · Create 6.0.10+ · Version 1.1.0
 **Tiered vault storage**
 
 - Iron, gold, diamond and netherite tiers across five storage families: item, andesite long vault, copper fluid vault, brass type-limited bulk vault and sturdy many-typed vault.
+- Every family also has a **vertical** form (3×3 cross-section, long axis along Y). A shapeless crafting recipe converts one vault block item between horizontal and vertical; the upgrade kit keeps the orientation.
 - Optional air/gas vaults when Create: Crafted Beginning 0.2.1+ is installed.
 - Vault contents are stored by UUID, so upgrades, movement and Sable sub-levels keep their contents. Includes recovery commands, threshold-switch occupancy and Jade support.
 
@@ -67,11 +68,11 @@ The code is generated with AI coding tools; the human author supplied the design
 
 **Art:** the jar contains assets derived from Create, which remain under Create's **All Rights Reserved (ARR)** terms and are **not** covered by MIT. Vault textures are recolored from Create; the Inbound Checkpoint texture/model is based on Create's Contraption Controls, and the Warehouse Station is based on Create's Display Link. Do not treat the whole jar as MIT-licensed when redistributing or relicensing assets.
 
-**Inspiration:** the brass vault concept was inspired by **Create Specialized Infinite Vaults**; this project's implementation is original.
+**Inspiration:** the brass vault concept was inspired by **Create Specialized Infinite Vaults**; the vertical vault concept and conversion recipe were inspired by **Create: Connected**'s Item Silo. This project's implementations are original.
 
 **Optional mods:** CCB, Create: Fluid Logistics, Jade, Sable and Deployer code and assets are not bundled and remain under their own licenses.
 
-**Credits:** Create by simibubi and contributors; Ponder and Create's UI/animation tooling; the authors of Create: Crafted Beginning, Create: Fluid Logistics, Jade, Sable and Deployer; dga606 for Create Specialized Infinite Vaults; the AI coding tools used for the Vibe Coding implementation; and Ling, the author and sole tester.
+**Credits:** Create by simibubi and contributors; Ponder and Create's UI/animation tooling; the authors of Create: Crafted Beginning, Create: Fluid Logistics, Jade, Sable and Deployer; dga606 for Create Specialized Infinite Vaults; hlysine and contributors for Create: Connected's vertical vault inspiration; the AI coding tools used for the Vibe Coding implementation; and Ling, the author and sole tester.
 
 ### Related mods and sources
 
@@ -80,6 +81,7 @@ The code is generated with AI coding tools; the human author supplied the design
 | Create | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/create) | [Modrinth](https://modrinth.com/mod/create) |
 | Create: Crafted Beginning | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/create-crafted-beginning) | Not listed at time of writing |
 | Create: Fluid Logistics | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/create-fluidlogistic) | [Modrinth](https://modrinth.com/mod/createfluidlogistic) |
+| Create: Connected (vertical vault inspiration) | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/create-connected) | [Modrinth](https://modrinth.com/mod/create-connected) |
 | Jade | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/jade) | [Modrinth](https://modrinth.com/mod/jade) |
 | Sable | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/sable) | [Modrinth](https://modrinth.com/mod/sable) |
 | Deployer (Create: Deployer API) | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/deployer) | [Modrinth](https://modrinth.com/mod/deployer) |
@@ -96,6 +98,7 @@ Full setup, compatibility, risks and asset notes: [README.md](README.md).
 **多等级保险库存储**
 
 - 铁、金、钻石、下界合金四个等级，覆盖物品、安山合金长条库、铜流体库、黄铜限类型大宗库和坚固板多类型库。
+- 每种功能都有**竖向**形态（截面 3×3、长轴沿 Y）。工作台的无序配方可以在横向与竖向方块物品之间转换；升级套件会保持方向。
 - 安装 Create: Crafted Beginning 0.2.1+ 时提供可选的空气/气体保险库。
 - 保险库内容按 UUID 存储，升级、搬移和 Sable 子层级移动后仍保留内容；包含恢复命令、阈值开关占用显示和 Jade 支持。
 
@@ -144,11 +147,11 @@ Full setup, compatibility, risks and asset notes: [README.md](README.md).
 
 **美术资源：** jar 内含来自 Create 的衍生资源，这些资源仍适用 Create 的 **All Rights Reserved（ARR）** 条款，**不**受 MIT 覆盖。保险库贴图基于 Create 贴图改色；入库检查站贴图/模型基于 Create 的 Contraption Controls；仓库站点基于 Create 的 Display Link。重新分发或再许可资源时，不要把整个 jar 当作 MIT 作品。
 
-**设计灵感：** 黄铜保险库概念受到 **Create Specialized Infinite Vaults** 启发；本项目的实现为原创。
+**设计灵感：** 黄铜保险库概念受到 **Create Specialized Infinite Vaults** 启发；竖向保险库的概念与转换配方受到 **Create: Connected** 的 Item Silo 启发。本项目的实现为原创。
 
 **可选模组：** CCB、Create: Fluid Logistics、Jade、Sable 和 Deployer 的代码与资源未随本模组打包，仍适用各自许可证。
 
-**致谢：** Create 的作者 simibubi 与贡献者；Ponder 以及 Create 的界面/动画工具；Create: Crafted Beginning、Create: Fluid Logistics、Jade、Sable、Deployer 的作者；Create Specialized Infinite Vaults 的作者 dga606；Vibe Coding 使用的 AI 编程工具；以及作者兼唯一测试者 Ling。
+**致谢：** Create 的作者 simibubi 与贡献者；Ponder 以及 Create 的界面/动画工具；Create: Crafted Beginning、Create: Fluid Logistics、Jade、Sable、Deployer 的作者；Create Specialized Infinite Vaults 的作者 dga606；Create: Connected 的作者 hlysine 与贡献者（竖向保险库灵感）；Vibe Coding 使用的 AI 编程工具；以及作者兼唯一测试者 Ling。
 
 ### 相关模组与出处
 
@@ -157,6 +160,7 @@ Full setup, compatibility, risks and asset notes: [README.md](README.md).
 | Create | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/create) | [Modrinth](https://modrinth.com/mod/create) |
 | Create: Crafted Beginning | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/create-crafted-beginning) | 撰写时未找到页面 |
 | Create: Fluid Logistics | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/create-fluidlogistic) | [Modrinth](https://modrinth.com/mod/createfluidlogistic) |
+| Create: Connected（竖向保险库灵感） | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/create-connected) | [Modrinth](https://modrinth.com/mod/create-connected) |
 | Jade | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/jade) | [Modrinth](https://modrinth.com/mod/jade) |
 | Sable | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/sable) | [Modrinth](https://modrinth.com/mod/sable) |
 | Deployer（Create: Deployer API） | [CurseForge](https://www.curseforge.com/minecraft/mc-mods/deployer) | [Modrinth](https://modrinth.com/mod/deployer) |

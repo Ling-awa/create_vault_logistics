@@ -6,7 +6,7 @@ import io.github.Ling.create_vault_logistics.vault.data.VaultKind;
  * 5 种功能类型（PLAN §3.1）。决定"内容物怎么存"和"多方块能拉多长"，是与容量等级交叉的另一半。
  */
 public enum VaultFunction {
-    /** 原版行为：每方块 20 组、长度 3 倍于截面。这一格就是 {@code create:item_vault}，我们不注册。 */
+    /** 原版行为：每方块 20 组、长度 3 倍于截面。横向这一格就是 {@code create:item_vault}，我们不注册；竖向形态由我们注册。 */
     ITEM("item", VaultKind.ITEM, 3),
     /** 安山合金：容量同铁档，但最大长宽比放宽到 8:1（3×3×24）。 */
     ANDESITE("andesite", VaultKind.ITEM, 8),

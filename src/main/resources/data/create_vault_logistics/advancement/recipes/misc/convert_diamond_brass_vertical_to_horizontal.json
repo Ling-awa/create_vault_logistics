@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_the_recipe": {
+      "conditions": {
+        "recipe": "create_vault_logistics:convert_diamond_brass_vertical_to_horizontal"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    },
+    "has_input": {
+      "conditions": {
+        "items": [
+          {
+            "items": "create_vault_logistics:diamond_brass_vault_vertical"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_input"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create_vault_logistics:convert_diamond_brass_vertical_to_horizontal"
+    ]
+  }
+}

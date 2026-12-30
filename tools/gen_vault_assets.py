@@ -73,16 +73,31 @@ TIER_ORDER = ("iron", "gold", "diamond", "netherite")
 FUNCTION_ORDER = ("item", "andesite", "copper", "brass", "sturdy", "air")
 
 
-def variants() -> list[tuple[str, str, str]]:
-    """(tier, function, id) in the same order as VaultVariants.ALL (tier-major)."""
+def base_variants() -> list[tuple[str, str, str]]:
+    """All 4x6 function/tier combinations, including iron_item.
+
+    iron_item's horizontal block is Create's ``create:item_vault`` and is not
+    registered by us, but its textures are still needed for the vertical form.
+    """
     out: list[tuple[str, str, str]] = []
     for tier in TIER_ORDER:
         for function in FUNCTION_ORDER:
-            # iron + item *is* create:item_vault; we never register it.
-            if tier == "iron" and function == "item":
-                continue
             out.append((tier, function, f"{tier}_{function}_vault"))
     return out
+
+
+def horizontal_variants() -> list[tuple[str, str, str]]:
+    """Base variants whose horizontal block/item we register."""
+    return [v for v in base_variants() if not (v[0] == "iron" and v[1] == "item")]
+
+
+def vertical_variants() -> list[tuple[str, str, str]]:
+    """Vertical forms exist for every base variant, including iron_item."""
+    return base_variants()
+
+
+def vertical_id(base: str) -> str:
+    return base + "_vertical"
 
 
 def tint(image: Image.Image, frame_rgb: tuple[int, int, int],
@@ -142,8 +157,15 @@ def write_json(path: Path, payload: object) -> None:
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def blockstate(variant: str) -> dict:
+def blockstate(variant: str, vertical: bool = False) -> dict:
     model = f"{MODID}:block/{variant}"
+    if vertical:
+        return {
+            "variants": {
+                "large=false": {"model": model},
+                "large=true": {"model": model},
+            }
+        }
     return {
         "variants": {
             "axis=x,large=false": {"model": model, "y": 90},
@@ -154,8 +176,27 @@ def blockstate(variant: str) -> dict:
     }
 
 
-def block_model(variant: str) -> dict:
-    tex = f"{MODID}:block/vault/{variant}/"
+def block_model(variant: str, texture_base: str, vertical: bool = False) -> dict:
+    tex = f"{MODID}:block/vault/{texture_base}/"
+    faces = {
+        "north": {"uv": [0, 0, 16, 16], "texture": "#1"},
+        "east": {"uv": [0, 0, 16, 16], "rotation": 90, "texture": "#2"},
+        "south": {"uv": [0, 0, 16, 16], "texture": "#1"},
+        "west": {"uv": [0, 16, 16, 0], "rotation": 90, "texture": "#2"},
+        "up": {"uv": [0, 0, 16, 16], "texture": "#3"},
+        "down": {"uv": [0, 0, 16, 16], "texture": "#0"},
+    }
+    if vertical:
+        # Same layout as Create: Connected's Item Silo: capped ends (front/bottom)
+        # and the "top" texture on all four long sides.
+        faces = {
+            "north": {"uv": [0, 0, 16, 16], "texture": "#3"},
+            "east": {"uv": [0, 0, 16, 16], "texture": "#3"},
+            "south": {"uv": [0, 0, 16, 16], "texture": "#3"},
+            "west": {"uv": [0, 0, 16, 16], "texture": "#3"},
+            "up": {"uv": [0, 0, 16, 16], "texture": "#1"},
+            "down": {"uv": [0, 0, 16, 16], "texture": "#0"},
+        }
     return {
         "parent": "block/block",
         "textures": {
@@ -169,14 +210,7 @@ def block_model(variant: str) -> dict:
             {
                 "from": [0, 0, 0],
                 "to": [16, 16, 16],
-                "faces": {
-                    "north": {"uv": [0, 0, 16, 16], "texture": "#1"},
-                    "east": {"uv": [0, 0, 16, 16], "rotation": 90, "texture": "#2"},
-                    "south": {"uv": [0, 0, 16, 16], "texture": "#1"},
-                    "west": {"uv": [0, 16, 16, 0], "rotation": 90, "texture": "#2"},
-                    "up": {"uv": [0, 0, 16, 16], "texture": "#3"},
-                    "down": {"uv": [0, 0, 16, 16], "texture": "#0"},
-                },
+                "faces": faces,
             }
         ],
         "display": {
@@ -206,12 +240,11 @@ def main() -> None:
     ids: list[str] = []
     textures = 0
 
-    for tier, function, variant in variants():
-        ids.append(variant)
+    # Textures are shared by both orientations, so generate one set per base variant.
+    for tier, function, base in base_variants():
         frame_column = FRAME_COLUMNS[TIER_ORDER.index(tier)]
         body_column = BODY_COLUMNS[FUNCTION_ORDER.index(function)]
-
-        out_dir = ASSETS / "textures" / "block" / "vault" / variant
+        out_dir = ASSETS / "textures" / "block" / "vault" / base
         out_dir.mkdir(parents=True, exist_ok=True)
         for face in FACES:
             for size in SIZES:
@@ -222,14 +255,28 @@ def main() -> None:
                     recolor(image, frame_column, body_column).save(out_dir / f"{face}_{size}.png")
                 textures += 1
 
-        write_json(ASSETS / "blockstates" / f"{variant}.json", blockstate(variant))
-        write_json(ASSETS / "models" / "block" / f"{variant}.json", block_model(variant))
+    for tier, function, base in horizontal_variants():
+        ids.append(base)
+        write_json(ASSETS / "blockstates" / f"{base}.json", blockstate(base))
+        write_json(ASSETS / "models" / "block" / f"{base}.json", block_model(base, base))
+        write_json(ASSETS / "models" / "item" / f"{base}.json", item_model(base))
+        write_json(DATA / MODID / "loot_table" / "blocks" / f"{base}.json", loot_table())
+
+    for tier, function, base in vertical_variants():
+        variant = vertical_id(base)
+        ids.append(variant)
+        write_json(ASSETS / "blockstates" / f"{variant}.json", blockstate(variant, vertical=True))
+        write_json(ASSETS / "models" / "block" / f"{variant}.json",
+                   block_model(variant, base, vertical=True))
         write_json(ASSETS / "models" / "item" / f"{variant}.json", item_model(variant))
         write_json(DATA / MODID / "loot_table" / "blocks" / f"{variant}.json", loot_table())
 
+    tag_values = [f"{MODID}:{variant}" for variant in ids]
+    # These two blocks are not generated here, but the pickaxe tag is owned by this script.
+    tag_values.extend([f"{MODID}:inbound_checkpoint", f"{MODID}:warehouse_station"])
     write_json(
         DATA / "minecraft" / "tags" / "block" / "mineable" / "pickaxe.json",
-        {"replace": False, "values": [f"{MODID}:{variant}" for variant in ids]},
+        {"replace": False, "values": tag_values},
     )
 
     def load_lang(name: str) -> dict[str, str]:
@@ -242,13 +289,27 @@ def main() -> None:
     zh = load_lang("zh_cn.json")
     en["itemGroup.create_vault_logistics.vault_logistics"] = "Create: Vault Logistics"
     zh["itemGroup.create_vault_logistics.vault_logistics"] = "机械动力：库储物流"
-    for tier, function, variant in variants():
-        key = f"block.{MODID}.{variant}"
-        en[key] = f"{TIERS[tier][0]} {FUNCTIONS[function][0]} Vault"
-        zh[key] = f"{TIERS[tier][1]}{FUNCTIONS[function][1]}保险库"
+    en_blocks: dict[str, str] = {}
+    zh_blocks: dict[str, str] = {}
+    for tier, function, base in horizontal_variants():
+        key = f"block.{MODID}.{base}"
+        en_blocks[key] = f"{TIERS[tier][0]} {FUNCTIONS[function][0]} Vault"
+        zh_blocks[key] = f"{TIERS[tier][1]}{FUNCTIONS[function][1]}保险库"
+    for tier, function, base in vertical_variants():
+        key = f"block.{MODID}.{vertical_id(base)}"
+        en_blocks[key] = f"Vertical {TIERS[tier][0]} {FUNCTIONS[function][0]} Vault"
+        zh_blocks[key] = f"竖直{TIERS[tier][1]}{FUNCTIONS[function][1]}保险库"
 
-    write_json(ASSETS / "lang" / "en_us.json", dict(sorted(en.items())))
-    write_json(ASSETS / "lang" / "zh_cn.json", dict(sorted(zh.items(), key=lambda kv: kv[0])))
+    def save_lang(name: str, existing: dict[str, str], blocks: dict[str, str]) -> None:
+        # Keep the hand-maintained order of non-block keys; only block keys are sorted.
+        merged = {k: v for k, v in existing.items() if k.startswith("block.")}
+        merged.update(blocks)
+        ordered = dict(sorted(merged.items()))
+        ordered.update({k: v for k, v in existing.items() if not k.startswith("block.")})
+        write_json(ASSETS / "lang" / name, ordered)
+
+    save_lang("en_us.json", en, en_blocks)
+    save_lang("zh_cn.json", zh, zh_blocks)
 
     print(f"generated {len(ids)} variants: {textures} textures, "
           f"{len(ids)} blockstates/models/item models/loot tables, 1 tag, 2 lang files")

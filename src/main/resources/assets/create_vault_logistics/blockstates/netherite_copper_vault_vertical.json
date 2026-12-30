@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "large=false": {
+      "model": "create_vault_logistics:block/netherite_copper_vault_vertical"
+    },
+    "large=true": {
+      "model": "create_vault_logistics:block/netherite_copper_vault_vertical"
+    }
+  }
+}

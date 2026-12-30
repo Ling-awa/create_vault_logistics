@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
+import io.github.Ling.create_vault_logistics.vault.block.VaultBlock;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -28,7 +29,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * 再对剩余格子重复</b>。3×3×24 被挖掉一列 4 格后的期望结果是
  * {@code 3×3×20 + 2×2×4 + 4×(1×1×4)}，本类就是按这个规则切的。
  *
- * <p>只处理规则：宽 ≤ 3、长 ≤ 宽 × 变体长宽比（安山合金 8，其余 3）、轴向只支持水平。
+ * <p>只处理规则：宽 ≤ 3、长 ≤ 宽 × 变体长宽比（安山合金 8，其余 3）；横向沿 X/Z，竖向沿 Y。
  */
 public final class VaultMultiblockPartitioner {
 
@@ -110,7 +111,7 @@ public final class VaultMultiblockPartitioner {
             if (best == null) {
                 // 兜底：理论上不会发生（每个格子自己至少能当 1×1×1）。
                 BlockPos seed = remaining.iterator().next();
-                best = new Prism(seed, Axis.Z, 1, 1, List.of(seed));
+                best = new Prism(seed, axis, 1, 1, List.of(seed));
             }
             remaining.removeAll(best.cells());
             prisms.add(best);
@@ -128,9 +129,7 @@ public final class VaultMultiblockPartitioner {
             List<BlockPos> slice = new ArrayList<>(width * width);
             for (int a = 0; a < width; a++) {
                 for (int b = 0; b < width; b++) {
-                    BlockPos pos = axis == Axis.X
-                        ? corner.offset(step, a, b)
-                        : corner.offset(a, b, step);
+                    BlockPos pos = VaultBlock.partPosition(corner, axis, step, a, b);
                     if (!remaining.contains(pos)) {
                         if (step == 0) {
                             return null;

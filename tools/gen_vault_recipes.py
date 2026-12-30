@@ -23,6 +23,11 @@ Recipe scheme (user 2026-12-04, corrected: the five functions are **independent 
 19 recipes in total (4 + 5 + 5 + 5), each with a recipe-unlock advancement. Everything is plain JSON
 (no custom recipe code), so JEI/recipe book show exact inputs and outputs.
 
+* **Orientation conversion** -- shapeless 1:1 between the horizontal and vertical form of every
+  function/tier (including ``create:item_vault`` <-> ``iron_item_vault_vertical``), mirroring
+  Create: Connected's item vault/item silo conversion. The existing function/upgrade recipes only
+  target horizontal forms; convert before or after upgrading as needed.
+
 Usage: <python> tools/gen_vault_recipes.py
 """
 
@@ -56,10 +61,11 @@ UPGRADE_MATERIALS = {
 NETHERITE_INGOT = "minecraft:netherite_ingot"
 
 
-def vault_item(tier: str, function: str) -> str:
-    if tier == "iron" and function == "item":
+def vault_item(tier: str, function: str, vertical: bool = False) -> str:
+    if tier == "iron" and function == "item" and not vertical:
         return "create:item_vault"
-    return f"{MODID}:{tier}_{function}_vault"
+    suffix = "_vertical" if vertical else ""
+    return f"{MODID}:{tier}_{function}_vault{suffix}"
 
 
 def air_condition(function: str) -> dict:
@@ -132,6 +138,20 @@ def main() -> None:
         recipe.update(air_condition(target))
         recipes.append((name, recipe, source))
 
+    # 1b) orientation conversion (shapeless 1:1, like Create: Connected's vault <-> silo)
+    for tier in TIERS:
+        for function in FUNCTIONS:
+            horizontal = vault_item(tier, function)
+            vertical = vault_item(tier, function, vertical=True)
+            to_vertical = f"convert_{tier}_{function}_to_vertical"
+            recipe = shapeless([{"item": horizontal}], vertical)
+            recipe.update(air_condition(function))
+            recipes.append((to_vertical, recipe, horizontal))
+            to_horizontal = f"convert_{tier}_{function}_vertical_to_horizontal"
+            recipe = shapeless([{"item": vertical}], horizontal)
+            recipe.update(air_condition(function))
+            recipes.append((to_horizontal, recipe, vertical))
+
     # 2) capacity upgrades (ring of 8), function preserved
     for target_tier, previous_tier in (("gold", "iron"), ("diamond", "gold")):
         for function in FUNCTIONS:
@@ -186,6 +206,8 @@ def main() -> None:
     ))
 
     known_items = {vault_item(tier, function) for tier in TIERS for function in FUNCTIONS}
+    known_items.update({vault_item(tier, function, vertical=True)
+                        for tier in TIERS for function in FUNCTIONS})
     known_items.add("create:item_vault")
     known_items.update({"minecraft:iron_ingot", "minecraft:gold_ingot", "minecraft:diamond"})
     known_items.update({
@@ -201,9 +223,12 @@ def main() -> None:
     # this script owns these two directories; drop stale files from older schemes
     recipe_dir = DATA / MODID / "recipe"
     advancement_dir = DATA / MODID / "advancement" / "recipes" / "misc"
+    manual_recipes = {"inbound_checkpoint", "warehouse_station"}
     for directory in (recipe_dir, advancement_dir):
         if directory.is_dir():
             for stale in directory.glob("*.json"):
+                if stale.stem in manual_recipes:
+                    continue
                 stale.unlink()
 
     for name, payload, source in recipes:

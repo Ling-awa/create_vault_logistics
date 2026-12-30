@@ -14,7 +14,7 @@ English first, then Chinese. / 先英文，后中文。
 
 **Create: Vault Logistics** is an addon for [Create](https://modrinth.com/mod/create) on Minecraft 1.21.1 / NeoForge. It does not replace Create's storage or logistics; it extends them with:
 
-- a matrix of tiered **vaults** for items, fluids, bulk storage and gases;
+- a matrix of tiered **vaults** for items, fluids, bulk storage and gases, in horizontal and vertical forms;
 - an **Inbound Checkpoint** that reads packages, plans destinations and sends them back into the Create package network;
 - **Warehouse Stations** that expose a container's contents, capacity and package address;
 - **transit / staging warehouses** and a configurable transit address;
@@ -52,7 +52,9 @@ Each tier is available for the supported storage functions. Upgrading a vault to
 | Sturdy | Many-typed vault; arbitrary item slots with a shared budget, suited to many different items |
 | Air | Gas vault; one gas type per block, only registered when **Create: Crafted Beginning** is installed |
 
-The vanilla `create:item_vault` is deliberately left untouched: it is the iron + vanilla item combination and is not re-registered by this addon. The addon registers **19 base variants** across the item, andesite, copper, brass and sturdy functions, excluding that vanilla combination. Air/gas variants are added only when CCB is present.
+The vanilla `create:item_vault` is deliberately left untouched: it is the iron + vanilla item combination and is not re-registered by this addon. Every other function/tier combination is registered in both horizontal and vertical forms; the iron item combination also has a vertical form. That is **19 horizontal variants** (excluding the vanilla block) and **20 vertical variants**, with air/gas forms added only when CCB is present.
+
+Vertical vaults have a 3×3 cross-section and extend along Y. They form multiblocks, use connected textures and follow the same capacity and upgrade rules as horizontal vaults. A shapeless crafting recipe converts one vault block item between its horizontal and vertical forms (including `create:item_vault` ↔ `iron_item_vault_vertical`); the upgrade kit preserves the current orientation. Horizontal and vertical vaults never merge into one multiblock.
 
 Vaults form multiblocks, join their inventories/tanks across the structure, use connected textures, and expose combined capabilities. Vaults of different variants do not merge into one storage.
 
@@ -276,6 +278,7 @@ AI-generated code can contain logic errors, incomplete edge cases, compatibility
 - **Inbound Checkpoint texture/model**: based on Create's **Contraption Controls** (`create:contraption_controls`).
 - **Warehouse Station texture/model**: based on Create's **Display Link** (`create:display_link`).
 - **Brass vault design inspiration**: **Create Specialized Infinite Vaults**, which provides a vault with broadly equivalent functionality. This project's brass vault is an original implementation inspired by that design.
+- **Vertical vault concept**: inspired by **Create: Connected**'s vertical Item Silo and its vault ↔ silo conversion recipe. This project's vertical vault implementation and textures are its own, adapted to the tiered vault variants and multiblock system.
 - **Other Create-derived assets**: any other art, models or sounds derived from Create remain subject to Create's ARR terms. They are **not** covered by this project's MIT code license.
 - **Optional mods**: assets and code from CCB, Fluid Logistics, Jade, Sable and Deployer are not bundled as part of this repository's code and remain under their own licenses.
 - If you are a rights holder and believe an asset is used incorrectly, please contact the repository owner so it can be corrected or removed.
@@ -289,6 +292,7 @@ AI-generated code can contain logic errors, incomplete edge cases, compatibility
 - **Create** by simibubi and contributors, and the Create addon community.
 - **Ponder** and Create's UI/animation tooling.
 - **Create Specialized Infinite Vaults** for the brass vault design inspiration.
+- **Create: Connected** by hlysine and contributors for the vertical vault concept and conversion recipe inspiration.
 - The authors of CCB, Create: Fluid Logistics, Jade, Sable and Deployer for their optional APIs.
 - The author, Ling, who is also the sole tester.
 - AI coding tools used for the Vibe Coding implementation.
@@ -305,7 +309,7 @@ Related mod source links are collected in [INTRODUCTION.md](INTRODUCTION.md).
 
 **Create: Vault Logistics** 是 Minecraft 1.21.1 / NeoForge 上 [机械动力（Create）](https://modrinth.com/mod/create) 的附属模组。它不替换机械动力的存储和物流，而是在其基础上增加：
 
-- 面向物品、流体、大宗存储和气体的多等级**保险库**矩阵；
+- 面向物品、流体、大宗存储和气体的多等级**保险库**矩阵，支持横向和竖向形态；
 - **入库检查站**：读取包裹、规划目标并把包裹重新发回机械动力包裹网络；
 - **仓库站点**：报告容器内容、容量和包裹地址；
 - **中转/暂存仓库**与可配置的中转地址；
@@ -343,7 +347,9 @@ Related mod source links are collected in [INTRODUCTION.md](INTRODUCTION.md).
 | 坚固板 | 多类型保险库；任意物品槽位共享预算，适合大量不同物品 |
 | 空气 | 气体保险库；每方块一种气体；仅在安装 **Create: Crafted Beginning（CCB）** 时注册 |
 
-原版 `create:item_vault` 被有意保持原样：它是“铁框 + 原版物品功能”的组合，本附属不会重新注册它。本附属注册了 **19 个基础变体**，覆盖物品、安山合金、铜、黄铜和坚固板功能，并排除上述原版组合；安装 CCB 时还会增加气体变体。
+原版 `create:item_vault` 被有意保持原样：它是“铁框 + 原版物品功能”的组合，本附属不会重新注册它。其余每种功能/等级组合都同时注册横向和竖向形态；铁框物品保险库单独补一个竖向形态。即 **19 个横向变体**（不含原版方块）和 **20 个竖向变体**；安装 CCB 时还会增加气体变体。
+
+竖向保险库截面为 3×3、长轴沿 Y，同样会组成多方块、使用连接纹理，容量和升级规则与横向一致。工作台的无序配方可以在一个保险库方块物品的横向与竖向形态之间互相转换（包括 `create:item_vault` ↔ `iron_item_vault_vertical`）；升级套件会保持当前方向。横向和竖向保险库不会合并成同一个多方块。
 
 保险库会组成多方块，跨结构合并物品栏/储罐，使用连接纹理，并暴露合并后的能力。不同变体的保险库不会合并成同一个存储。
 
@@ -567,6 +573,7 @@ AI 生成的代码可能包含逻辑错误、未覆盖的边界情况、兼容�
 - **入库检查站贴图/模型**：来自机械动力的**动态结构控制器**（`create:contraption_controls`）。
 - **仓库站点贴图/模型**：来自机械动力的**显示链接站**（`create:display_link`）。
 - **黄铜保险库设计灵感**：**Create Specialized Infinite Vaults**，它提供了一个功能基本一致的保险库。本模组的黄铜保险库是受其启发实现的独立版本。
+- **竖向保险库概念**：受 **Create: Connected** 的竖向 Item Silo（物品筒仓）及其保险库 ↔ 物品筒仓转换配方启发。本项目的竖向保险库实现和贴图是为自身等级变体与多方块系统适配的独立实现。
 - **其他机械动力衍生资源**：其他来自机械动力的美术、模型或声音仍受机械动力 ARR 条款约束，**不**适用本项目的 MIT 代码许可。
 - **可选模组**：CCB、Fluid Logistics、Jade、Sable、Deployer 的代码和资源不随本仓库打包，仍适用其各自许可证。
 - 如果你是权利持有人，认为某项资源使用不当，请联系仓库维护者，以便修正或移除。
@@ -580,6 +587,7 @@ AI 生成的代码可能包含逻辑错误、未覆盖的边界情况、兼容�
 - **Create（机械动力）**：simibubi 及贡献者，以及机械动力附属社区。
 - **Ponder**：机械动力的思索/界面动画工具。
 - **Create Specialized Infinite Vaults**：黄铜保险库设计灵感来源。
+- **Create: Connected**（作者 hlysine 及贡献者）：竖向保险库概念与转换配方灵感来源。
 - CCB、Create: Fluid Logistics、Jade、Sable、Deployer 的作者：提供可选 API 和兼容目标。
 - 作者 Ling：同时是唯一测试者。
 - Vibe Coding 过程中使用的 AI 编程工具。

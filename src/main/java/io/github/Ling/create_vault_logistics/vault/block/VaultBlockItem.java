@@ -125,7 +125,7 @@ public class VaultBlockItem extends ItemVaultItem {
         List<BlockPos> targets = new ArrayList<>(width * width);
         for (int a = 0; a < width; a++) {
             for (int b = 0; b < width; b++) {
-                BlockPos target = axis == Axis.X ? startPos.offset(0, a, b) : startPos.offset(a, b, 0);
+                BlockPos target = VaultBlock.partPosition(startPos, axis, 0, a, b);
                 BlockState state = level.getBlockState(target);
                 if (state.getBlock() instanceof VaultBlock) {
                     continue;

@@ -21,6 +21,7 @@ import io.github.Ling.create_vault_logistics.vault.VaultDrops;
 import io.github.Ling.create_vault_logistics.vault.VaultFunction;
 import io.github.Ling.create_vault_logistics.vault.VaultVariant;
 import io.github.Ling.create_vault_logistics.vault.VaultVariants;
+import io.github.Ling.create_vault_logistics.vault.block.VaultBlock;
 import io.github.Ling.create_vault_logistics.vault.block.VaultBlockItem;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultMultiblockPartitioner;
@@ -270,8 +271,11 @@ public final class VaultSelfTest {
             return false;
         }
 
-        // ---- 8. 19 个变体全部注册、可放置、槽位正确、互不合并
+        // ---- 8. 横竖全部变体注册、可放置、槽位正确、互不合并
         if (!checkAllVariants(level, pos)) {
+            return false;
+        }
+        if (!checkVerticalVaults(level, pos)) {
             return false;
         }
         if (!checkGasDimensionCapacity(level, pos)) {
@@ -889,6 +893,10 @@ public final class VaultSelfTest {
             if (be.getType() != AllVaults.blockEntityType(variant)) {
                 return fail(variant.id() + " uses the wrong block entity type");
             }
+            if (variant.isVertical() == be.getBlockState()
+                .hasProperty(com.simibubi.create.content.logistics.vault.ItemVaultBlock.HORIZONTAL_AXIS)) {
+                return fail(variant.id() + " has the wrong axis state for its orientation");
+            }
             types.add(be.getType());
             if (!BuiltInRegistries.ITEM.getKey(AllVaults.item(variant))
                 .equals(CreateVaultLogistics.asResource(variant.id()))) {
@@ -992,6 +1000,123 @@ public final class VaultSelfTest {
 
         clearRegion(level, base.offset(-4, -2, -2),
             base.offset(VaultVariants.count() * 4 + 4, 4, 4));
+        return true;
+    }
+
+    /**
+     * 竖向保险库：状态只有 large，长轴沿 Y；3×3 截面沿 Y 铺层、拼多方块、
+     * 拼完整物品能力，升级工具也必须保持竖向方向。
+     */
+    private static boolean checkVerticalVaults(ServerLevel level, BlockPos origin) {
+        VaultVariant variant = VaultVariants.byId("iron_andesite_vault_vertical").orElseThrow();
+        VaultVariant gold = VaultVariants.byId("gold_andesite_vault_vertical").orElseThrow();
+        BlockState state = AllVaults.block(variant).defaultBlockState();
+        if (state.hasProperty(com.simibubi.create.content.logistics.vault.ItemVaultBlock.HORIZONTAL_AXIS)) {
+            return fail("vertical vault state still carries HORIZONTAL_AXIS");
+        }
+        if (VaultBlock.axisOf(state) != Direction.Axis.Y) {
+            return fail("vertical vault does not report axis Y");
+        }
+        if (AllVaults.blockEntityType(variant)
+            .equals(AllVaults.blockEntityType(VaultVariants.IRON_ANDESITE))) {
+            return fail("vertical and horizontal vaults share a block entity type");
+        }
+
+        BlockPos base = origin.offset(0, 8, 60);
+        clearRegion(level, base.offset(-2, -2, -2), base.offset(5, 8, 5));
+        List<BlockPos> slab = new java.util.ArrayList<>();
+        for (int along = 0; along < 2; along++) {
+            for (int a = 0; a < 3; a++) {
+                for (int b = 0; b < 3; b++) {
+                    BlockPos p = VaultBlock.partPosition(base, Direction.Axis.Y, along, a, b);
+                    level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
+                    level.setBlockAndUpdate(p, state);
+                    slab.add(p);
+                }
+            }
+        }
+        VaultMultiblockPartitioner.reform(level, base);
+        VaultBlockEntity controller = null;
+        for (BlockPos p : slab) {
+            if (level.getBlockEntity(p) instanceof VaultBlockEntity be && be.isController()) {
+                controller = be;
+                break;
+            }
+        }
+        if (controller == null) {
+            return fail("3x3x2 vertical slab did not merge");
+        }
+        if (controller.getWidth() != 3 || controller.getHeight() != 2) {
+            return fail("vertical slab is " + controller.getWidth() + "x" + controller.getHeight()
+                + ", expected 3x2");
+        }
+        if (controller.getMaxLength(Direction.Axis.Y, 3) != 24) {
+            return fail("vertical andesite max length is "
+                + controller.getMaxLength(Direction.Axis.Y, 3) + ", expected 24");
+        }
+
+        int perBlock = controller.slots();
+        IItemHandler combined = controller.getItemHandlerForSide();
+        if (combined == null || combined.getSlots() != perBlock * 18) {
+            return fail("vertical combined item handler has "
+                + (combined == null ? -1 : combined.getSlots())
+                + " slots, expected " + perBlock * 18);
+        }
+        BlockPos lastPos = VaultBlock.partPosition(base, Direction.Axis.Y, 1, 2, 2);
+        combined.insertItem(17 * perBlock, new ItemStack(Items.DIRT, 1), false);
+        if (!(level.getBlockEntity(lastPos) instanceof VaultBlockEntity lastBE)
+            || !lastBE.getInventoryOfBlock().getStackInSlot(0).is(Items.DIRT)) {
+            return fail("vertical combined inventory did not write to the last block");
+        }
+
+        // 贴着顶面再铺一层 3×3，和横向的多放规则一致。
+        BlockPos extendPos = base.relative(Direction.UP, controller.getHeight());
+        List<BlockPos> targets = VaultBlockItem.computeMultiPlaceTargets(
+            level, extendPos, Direction.UP, new ItemStack(AllVaults.item(variant)));
+        if (targets.size() != 9) {
+            return fail("vertical multi-place targets = " + targets.size() + ", expected 9");
+        }
+        for (BlockPos target : targets) {
+            if (target.getY() != extendPos.getY()) {
+                return fail("vertical multi-place target " + target + " is not on the top plane");
+            }
+        }
+        level.setBlockAndUpdate(extendPos, state);
+        List<BlockPos> afterFirst = VaultBlockItem.computeMultiPlaceTargets(
+            level, extendPos, Direction.UP, new ItemStack(AllVaults.item(variant)));
+        if (afterFirst.size() != 8) {
+            return fail("vertical multi-place after the first block = "
+                + afterFirst.size() + ", expected 8");
+        }
+        level.setBlockAndUpdate(extendPos, Blocks.AIR.defaultBlockState());
+
+        // 升级工具换档时必须保持竖向，而不是把方块变成横向形态。
+        controller.ensureContents();
+        controller.storage().insertItem(0, new ItemStack(Items.DIAMOND, 4), false);
+        io.github.Ling.create_vault_logistics.vault.upgrade.VaultUpgradeKitItem
+            .upgradeForTest(level, base);
+        if (level.getBlockState(base).getBlock() != AllVaults.block(gold)
+            || !(level.getBlockEntity(base) instanceof VaultBlockEntity upgraded)
+            || !upgraded.variant().equals(gold)) {
+            return fail("upgrade kit did not preserve the vertical orientation");
+        }
+        int diamonds = 0;
+        for (BlockPos p : slab) {
+            if (level.getBlockEntity(p) instanceof VaultBlockEntity part) {
+                diamonds += countDiamondsIn(part.getInventoryOfBlock());
+            }
+        }
+        if (diamonds != 4) {
+            return fail("vertical upgrade lost contents: " + diamonds + " diamonds");
+        }
+
+        for (BlockPos p : slab) {
+            breakVault(level, p);
+        }
+        itemsNear(level, base, stack -> true).forEach(ItemEntity::discard);
+        clearRegion(level, base.offset(-2, -2, -2), base.offset(5, 8, 5));
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] vertical vault: axis Y, 3x3x2 merge, combined handler, multi-place, upgrade keeps orientation");
         return true;
     }
 
@@ -1544,7 +1669,7 @@ public final class VaultSelfTest {
         long count = level.getRecipeManager().getRecipes().stream()
             .filter(holder -> holder.id().getNamespace().equals(CreateVaultLogistics.MODID))
             .count();
-        int expectedRecipes = VaultVariants.airEnabled() ? 28 : 24;
+        int expectedRecipes = VaultVariants.airEnabled() ? 76 : 64;
         if (count != expectedRecipes) {
             return fail("expected " + expectedRecipes + " recipes in "
                 + CreateVaultLogistics.MODID + ", found " + count);
@@ -1556,6 +1681,25 @@ public final class VaultSelfTest {
             ResourceLocation.fromNamespaceAndPath("create", "item_vault")));
         if (copperSheet.isEmpty() || vanillaVault.isEmpty()) {
             return fail("create:copper_sheet or create:item_vault is missing, cannot verify recipes");
+        }
+
+        // 方向转换：原版物品保险库 ↔ 竖向铁框物品保险库；自定义变体同样横竖互换
+        ItemStack verticalIron = craft(level, CraftingInput.of(1, 1, List.of(vanillaVault.copy())));
+        if (!verticalIron.is(AllVaults.item(VaultVariants.IRON_ITEM_VERTICAL))) {
+            return fail("item vault -> vertical recipe produced " + verticalIron);
+        }
+        ItemStack backToHorizontal = craft(level, CraftingInput.of(1, 1, List.of(verticalIron.copy())));
+        if (!backToHorizontal.is(vanillaVault.getItem())) {
+            return fail("vertical -> item vault recipe produced " + backToHorizontal);
+        }
+        ItemStack verticalAndesite = craft(level, CraftingInput.of(1, 1, List.of(
+            vaultStack("iron_andesite_vault"))));
+        if (!verticalAndesite.is(vaultItem("iron_andesite_vault_vertical"))) {
+            return fail("horizontal -> vertical andesite recipe produced " + verticalAndesite);
+        }
+        ItemStack horizontalAndesite = craft(level, CraftingInput.of(1, 1, List.of(verticalAndesite.copy())));
+        if (!horizontalAndesite.is(vaultItem("iron_andesite_vault"))) {
+            return fail("vertical -> horizontal andesite recipe produced " + horizontalAndesite);
         }
 
         // 功能分支：铜板 / 普通保险库 / 铜板（竖向）→ 铁档铜保险库

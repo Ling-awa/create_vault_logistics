@@ -19,23 +19,26 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
- * 鎴戜滑鑷繁鐨勫垱閫犻〉锛圥LAN 搂7.7锛夛細涓€鏍间笉钀藉湴鎽嗗嚭 20 绉嶄繚闄╁簱銆? *
+ * 自己的创造页（PLAN §7.7）：一页摆出全部保险库形态。
+ *
  * <ul>
- *   <li>鍐呭 = 鍘熺増 {@code create:item_vault}锛堢煩闃甸噷"閾?+ 鍘熺増鍔熻兘"閭ｄ竴鏍硷級+ 鎴戜滑鐨?19 涓紝
- *       椤哄簭灏辨槸 {@link VaultVariants#ALL}锛堢瓑绾т负涓诲簭銆佸姛鑳戒负娆″簭锛夛紱</li>
- *   <li>浣嶇疆锛氱敤 {@code withTabsBefore} 閽夊湪 Create 鐨?鍩虹"涓?璋冭壊鏉?涓ら〉**涔嬪悗**
- *       鈥斺€斾笉澹版槑鐨勮瘽锛屾棤绾︽潫鐨勯〉鍙細鎺掑湪鏈€鍚庝竴涓師鐗堥〉涔嬪悗锛屽拰 Create 鐨勯〉璋佸厛璋佸悗鏄寜鍚嶅瓧鎺掔殑锛屼笉鍙潬锛?/li>
- *   <li>鍥炬爣鐢ㄧ煩闃甸噷鏈€婊＄殑涓€鏍硷紙涓嬬晫鍚堥噾鍧氬浐鏉夸繚闄╁簱锛夛紝涓€鐪艰兘鐪嬪嚭杩欎釜椤垫槸"淇濋櫓搴撳叏瀹舵《"銆?/li>
+ *   <li>内容 = 原版 {@code create:item_vault}（矩阵里“铁 + 原版功能”那一格）+ 我们的全部横竖形态，
+ *       顺序就是 {@link VaultVariants#ALL}（等级为主序、功能为次序、横向在竖向之前）；</li>
+ *   <li>位置：用 {@code withTabsBefore} 钉在 Create 的“基础/调色板”两页**之后**
+ *       ——不声明的话，无约束的页只会排在最后一个原版页之后，和 Create 的页谁先谁后是按名字排的，不可靠；</li>
+ *   <li>图标用矩阵里最满的一格（下界合金坚固板保险库），一眼能看出这个页是“保险库全家桶”。</li>
  * </ul>
  *
- * <p>鍘熺増淇濋櫓搴撶殑鐗╁搧鐢?{@link BuiltInRegistries#ITEM} 鐜版煡锛岃€屼笉鏄 Create 鐨? * {@code AllBlocks.ITEM_VAULT}锛欳reate 鐨勭被绛惧悕閲屽甫 Registrate 绫诲瀷锛堟垜浠病杩欎釜渚濊禆锛夛紝
- * 鐩存帴寮曠敤瀛楁浼氱紪璇戜笉杩囷紙PLAN 搂10.3 鐨勫潙 1锛夈€? */
+ * <p>原版保险库的物品用 {@link BuiltInRegistries#ITEM} 现查，而不是碰 Create 的
+ * {@code AllBlocks.ITEM_VAULT}：Create 的类签名里带 Registrate 类型（我们没这个依赖），
+ * 直接引用字段会编译不过（PLAN §10.3 的坑 1）。
+ */
 public final class VaultCreativeTab {
 
-    /** 鏍囩椤?id锛歿@code create_vault_logistics:vault_logistics}銆?*/
+    /** 标签页 id：{@code create_vault_logistics:vault_logistics}。 */
     public static final String TAB_NAME = "vault_logistics";
 
-    /** 璇█閿紙en_us / zh_cn 閲岄兘鏈夛級銆?*/
+    /** 语言键（en_us / zh_cn 里都有）。 */
     public static final String TITLE_KEY = "itemGroup.create_vault_logistics.vault_logistics";
 
     private static final DeferredRegister<CreativeModeTab> TABS =
@@ -74,4 +77,3 @@ public final class VaultCreativeTab {
         TABS.register(modEventBus);
     }
 }
-

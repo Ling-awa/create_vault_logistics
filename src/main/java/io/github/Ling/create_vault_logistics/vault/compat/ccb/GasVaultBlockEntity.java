@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.simibubi.create.api.packager.InventoryIdentifier;
-import com.simibubi.create.content.logistics.vault.ItemVaultBlock;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
@@ -90,14 +89,7 @@ public class GasVaultBlockEntity extends VaultBlockEntity
         if (controller != this) {
             return controller.getGasInventoryIdentifier(side);
         }
-        int radius = Math.max(1, getWidth());
-        int length = Math.max(1, getHeight());
-        boolean alongZ = getBlockState().hasProperty(ItemVaultBlock.HORIZONTAL_AXIS)
-            && getBlockState().getValue(ItemVaultBlock.HORIZONTAL_AXIS) == Direction.Axis.Z;
-        BlockPos farCorner = alongZ
-            ? worldPosition.offset(radius, radius, length)
-            : worldPosition.offset(length, radius, radius);
-        return new InventoryIdentifier.Bounds(BoundingBox.fromCorners(worldPosition, farCorner));
+        return new InventoryIdentifier.Bounds(BoundingBox.fromCorners(worldPosition, farCorner()));
     }
 
     @Override

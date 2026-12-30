@@ -7,15 +7,34 @@ import io.github.Ling.create_vault_logistics.vault.data.VaultKind;
 import io.github.Ling.create_vault_logistics.vault.data.VaultTier;
 
 /**
- * 一个具体变体 = 功能类型 × 容量等级。方块 id 规则：{@code <tier>_<function>_vault}。
+ * 一个具体变体 = 功能类型 × 容量等级 × 摆放方向。方块 id 规则：
+ * {@code <tier>_<function>_vault}（横向）或 {@code <tier>_<function>_vault_vertical}（竖向）。
  *
  * <p>每方块槽位数沿用 Create 的服务端配置 {@code vaultCapacity}（默认 20）作为铁档基准，
  * 金/钻石/下界合金的倍率来自 {@link VaultConfig}（默认 2/3/5）；功能基础容量也各自独立配置。
  */
-public record VaultVariant(VaultFunction function, VaultTier tier) {
+public record VaultVariant(VaultFunction function, VaultTier tier, VaultOrientation orientation) {
+
+    public VaultVariant {
+        orientation = orientation == null ? VaultOrientation.HORIZONTAL : orientation;
+    }
+
+    /** 横向变体；保留旧调用方式，旧的存档/命令/测试都不需要改动。 */
+    public VaultVariant(VaultFunction function, VaultTier tier) {
+        this(function, tier, VaultOrientation.HORIZONTAL);
+    }
+
+    /** 贴图与模型目录只按功能/等级区分，横竖共用同一套贴图。 */
+    public String baseId() {
+        return tier.id() + "_" + function.id() + "_vault";
+    }
 
     public String id() {
-        return tier.id() + "_" + function.id() + "_vault";
+        return baseId() + orientation.suffix();
+    }
+
+    public boolean isVertical() {
+        return orientation.isVertical();
     }
 
     public VaultKind kind() {

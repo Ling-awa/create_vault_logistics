@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_vault_logistics:netherite_item_vault_vertical"
+    }
+  ],
+  "result": {
+    "id": "create_vault_logistics:netherite_item_vault",
+    "count": 1
+  }
+}
