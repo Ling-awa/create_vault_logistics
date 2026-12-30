@@ -43,6 +43,7 @@ import io.github.Ling.create_vault_logistics.vault.data.VaultDataStores;
 import io.github.Ling.create_vault_logistics.vault.data.VaultRecord;
 import io.github.Ling.create_vault_logistics.vault.inbound.FluidPackageCompat;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
+import io.github.Ling.create_vault_logistics.vault.inbound.ReservationLedger;
 import io.github.Ling.create_vault_logistics.vault.inbound.SendPorts;
 import io.github.Ling.create_vault_logistics.vault.inbound.StationAddressCandidates;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseRef;
@@ -76,6 +77,7 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
@@ -383,6 +385,11 @@ public final class VaultSelfTest {
 
         // ---- 23b. 气体订单遵循同一网络/类型规则
         if (!checkGasStockOrderPackagerSelection(level, pos)) {
+            return false;
+        }
+
+        // ---- 23c. 过期预留不能挡住本次发货计划
+        if (!checkExpiredItemReservationsDoNotBlockPlan(level, pos)) {
             return false;
         }
 
@@ -3120,6 +3127,127 @@ public final class VaultSelfTest {
         clearRegion(level, vaultPos.offset(-4, -2, -4), vaultPos.offset(4, 4, 4));
         CreateVaultLogistics.LOGGER.info(
             "[selftest] gas orders: only a connected gas packager sends");
+        return true;
+    }
+
+    /**
+     * An expired reservation must not make a target with one free slot look full.
+     * A has 26/27 stacks, B is empty, and an expired A reservation for one stack is
+     * planted directly in the ledger. The plan must still split the two item groups
+     * into an A package and a B package (two send ports are present for this check).
+     */
+    private static boolean checkExpiredItemReservationsDoNotBlockPlan(ServerLevel level, BlockPos origin) {
+        BlockPos inputPos = origin.offset(80, 10, 80);
+        BlockPos checkpointPos = inputPos.east();
+        BlockPos targetAPos = inputPos.offset(8, 0, 0);
+        BlockPos targetBPos = inputPos.offset(8, 0, 2);
+        clearRegion(level, inputPos.offset(-3, -3, -3), inputPos.offset(11, 6, 5));
+        level.setBlockAndUpdate(inputPos, Blocks.CHEST.defaultBlockState());
+        level.setBlockAndUpdate(targetAPos, Blocks.CHEST.defaultBlockState());
+        level.setBlockAndUpdate(targetBPos, Blocks.CHEST.defaultBlockState());
+        if (!(level.getBlockEntity(inputPos) instanceof ChestBlockEntity input)
+            || !(level.getBlockEntity(targetAPos) instanceof ChestBlockEntity targetA)
+            || !(level.getBlockEntity(targetBPos) instanceof ChestBlockEntity targetB)) {
+            return fail("no chests for the expired reservation check");
+        }
+        input.setItem(0, new ItemStack(Items.IRON_INGOT, 64));
+        input.setItem(1, new ItemStack(Items.COPPER_INGOT, 64));
+        for (int slot = 0; slot < 26; slot++) {
+            targetA.setItem(slot, new ItemStack(Items.IRON_INGOT, 64));
+        }
+        input.setChanged();
+        targetA.setChanged();
+        targetB.setChanged();
+
+        level.setBlockAndUpdate(checkpointPos, AllVaults.INBOUND_CHECKPOINT.get().defaultBlockState()
+            .setValue(StockTickerBlock.FACING, Direction.EAST));
+        if (!(level.getBlockEntity(checkpointPos) instanceof InboundCheckpointBlockEntity checkpoint)) {
+            return fail("no checkpoint for the expired reservation check");
+        }
+        UUID network = UUID.randomUUID();
+        CompoundTag checkpointTag = new CompoundTag();
+        checkpointTag.putUUID("Freq", network);
+        checkpoint.loadWithComponents(checkpointTag, level.registryAccess());
+
+        level.setBlockAndUpdate(inputPos.north(), AllBlocks.PACKAGER.getDefaultState()
+            .setValue(PackagerBlock.FACING, Direction.NORTH));
+        level.setBlockAndUpdate(inputPos.south(), AllBlocks.PACKAGER.getDefaultState()
+            .setValue(PackagerBlock.FACING, Direction.SOUTH));
+
+        var stationBlock = AllVaults.WAREHOUSE_STATION.get();
+        var stationState = stationBlock.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR);
+        BlockPos stationAPos = targetAPos.above();
+        BlockPos stationBPos = targetBPos.above();
+        level.setBlockAndUpdate(stationAPos, stationState);
+        level.setBlockAndUpdate(stationBPos, stationState);
+        if (!(level.getBlockEntity(stationAPos)
+            instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity stationA)
+            || !(level.getBlockEntity(stationBPos)
+                instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity stationB)) {
+            return fail("no stations for the expired reservation check");
+        }
+        CompoundTag stationATag = new CompoundTag();
+        stationATag.putUUID("Freq", network);
+        stationATag.putString("Address", "reservation_A");
+        stationA.loadWithComponents(stationATag, level.registryAccess());
+        CompoundTag stationBTag = new CompoundTag();
+        stationBTag.putUUID("Freq", network);
+        stationBTag.putString("Address", "reservation_B");
+        stationB.loadWithComponents(stationBTag, level.registryAccess());
+        if (!io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(stationA)
+            || !io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(stationB)) {
+            return fail("could not register the expired-reservation targets");
+        }
+
+        ReservationLedger ledger;
+        try {
+            var field = InboundCheckpointBlockEntity.class.getDeclaredField("reservations");
+            field.setAccessible(true);
+            ledger = (ReservationLedger) field.get(checkpoint);
+        } catch (ReflectiveOperationException failure) {
+            return fail("could not access the checkpoint reservation ledger: " + failure);
+        }
+        ledger.reserve("reservation_A", List.of(new ItemStack(Items.IRON_INGOT, 64)),
+            level.getGameTime() - 1_000, ReservationLedger.DEFAULT_TTL_TICKS, stack -> 1_664);
+
+        checkpoint.dispatch(null);
+
+        Set<String> addresses = new HashSet<>();
+        int queued = 0;
+        for (BlockPos portPos : List.of(inputPos.north(), inputPos.south())) {
+            if (!(level.getBlockEntity(portPos) instanceof PackagerBlockEntity port)) {
+                return fail("no send ports for the expired reservation check");
+            }
+            String portAddress = SendPorts.address(port);
+            if (portAddress != null) {
+                addresses.add(portAddress);
+            }
+            queued += port.queuedExitingPackages.size();
+        }
+        if (!addresses.contains("reservation_A") || !addresses.contains("reservation_B") || queued != 2) {
+            return fail("expired reservation still blocked a target: addresses=" + addresses
+                + " queued=" + queued);
+        }
+
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(stationA);
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(stationB);
+        level.removeBlockEntity(checkpointPos);
+        level.setBlockAndUpdate(checkpointPos, Blocks.AIR.defaultBlockState());
+        for (int slot = 0; slot < input.getContainerSize(); slot++) {
+            input.setItem(slot, ItemStack.EMPTY);
+        }
+        for (int slot = 0; slot < targetA.getContainerSize(); slot++) {
+            targetA.setItem(slot, ItemStack.EMPTY);
+            targetB.setItem(slot, ItemStack.EMPTY);
+        }
+        clearRegion(level, inputPos.offset(-3, -3, -3), inputPos.offset(11, 6, 5));
+        itemsNear(level, inputPos, stack -> true).forEach(ItemEntity::discard);
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] expired item reservations are released before planning");
         return true;
     }
 

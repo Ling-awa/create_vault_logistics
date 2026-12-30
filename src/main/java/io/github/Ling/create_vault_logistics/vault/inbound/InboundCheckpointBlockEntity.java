@@ -1309,12 +1309,25 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
     public List<ItemStack> outstandingItemReservations(String address,
                                                        List<ItemStack> actualContents) {
         long now = level == null ? 0L : level.getGameTime();
-        int expired = reservations.releaseExpired(now);
+        releaseExpiredItemReservations();
+        return reservations.outstanding(address, actualContents, now);
+    }
+
+    /**
+     * Expired reservations must be removed before a plan consumes capacity. Doing
+     * this only after planning makes a target with free space look full until the
+     * next dispatch, which is exactly the kind of stale block the reservation TTL
+     * is meant to avoid.
+     */
+    private void releaseExpiredItemReservations() {
+        if (level == null) {
+            return;
+        }
+        int expired = reservations.releaseExpired(level.getGameTime());
         if (expired > 0) {
             log("RESERVE", "item expired count=" + expired);
             setChanged();
         }
-        return reservations.outstanding(address, actualContents, now);
     }
 
     private int dispatchItemPackages(Player player,
@@ -1360,11 +1373,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
 
         // P4: 鍏堜负鎵€鏈夊寘瑁归鐣欏閲忥紝鍐嶅厑璁告娊婧愬寘瑁?鍏ラ槦銆
         long now = level.getGameTime();
-        int expired = reservations.releaseExpired(now);
-        if (expired > 0) {
-            log("RESERVE", "item expired count=" + expired);
-            setChanged();
-        }
+        releaseExpiredItemReservations();
         Map<String, List<Long>> reservationsByAddress = new HashMap<>();
         for (Map.Entry<String, List<ShipmentPlan.PackagePlan>> entry : plan.packagesByAddress().entrySet()) {
             List<Long> ids = new ArrayList<>();
@@ -1925,6 +1934,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
                 "create_vault_logistics.checkpoint.no_frequency"), true);
             return null;
         }
+        releaseExpiredItemReservations();
         List<ItemStack> incoming = readInput(source).incoming();
         if (incoming.isEmpty()) {
             message(player, Component.translatable(
