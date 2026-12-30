@@ -241,6 +241,22 @@ public final class GasCompatLoader {
         }
     }
 
+    /** Same virtual-gas detection CCB uses for its stock ticker entries. */
+    public static boolean isVirtualGas(ItemStack stack) {
+        if (!available() || stack == null || stack.isEmpty()) {
+            return false;
+        }
+        try {
+            Class<?> virtualGasItems = Class.forName(
+                "net.ty.createcraftedbeginning.content.airtights.gasfilter.VirtualGasItems");
+            return (boolean) virtualGasItems
+                .getMethod("isVirtualItem", ItemStack.class)
+                .invoke(null, stack);
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            return false;
+        }
+    }
+
     public static boolean canAccept(
         io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity station,
         ItemStack balloon) {

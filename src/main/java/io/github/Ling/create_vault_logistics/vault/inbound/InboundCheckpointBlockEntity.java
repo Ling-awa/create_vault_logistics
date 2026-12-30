@@ -2194,12 +2194,16 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
                 continue;
             }
             links++;
+            List<PackagerBlockEntity> onlinePackagers =
+                WarehouseBindingScanner.onNetwork(level, frequency, binding.packagers());
             boolean sellable = binding.status() == WarehouseBindingStatus.READY;
+            boolean itemSellable = sellable && onlinePackagers.stream()
+                .anyMatch(InboundCheckpointBlockEntity::supportsItemPackaging);
             boolean hasContent = false;
             for (ItemStack stack : station.stockContents()) {
                 hasContent = true;
                 ItemStack display = WarehouseRef.mark(stack, binding.address());
-                if (!sellable) {
+                if (!itemSellable) {
                     display = WarehouseRef.markUnsellable(display);
                 }
                 summary.add(display, stack.getCount());
@@ -2211,7 +2215,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
                 }
                 hasContent = true;
                 ItemStack display = WarehouseRef.mark(key, binding.address());
-                boolean fluidSellable = sellable && binding.packagers().stream()
+                boolean fluidSellable = sellable && onlinePackagers.stream()
                     .anyMatch(packager -> FluidPackageCompat.supports(packager, key));
                 if (!fluidSellable) {
                     display = WarehouseRef.markUnsellable(display);
@@ -2222,7 +2226,7 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
                 : GasCompatLoader.gasVirtualContents(station)) {
                 hasContent = true;
                 ItemStack display = WarehouseRef.mark(gas.stack(), binding.address());
-                boolean gasSellable = sellable && binding.packagers().stream()
+                boolean gasSellable = sellable && onlinePackagers.stream()
                     .anyMatch(GasCompatLoader::supportsPackager);
                 if (!gasSellable) {
                     display = WarehouseRef.markUnsellable(display);
@@ -2248,8 +2252,9 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
         // StockTickerBlockEntity normally does this in its override; keep it for UI address persistence.
         previouslyUsedAddress = address;
         notifyUpdate();
-        Map<String, List<WarehouseLine>> byWarehouse = new java.util.LinkedHashMap<>();
-        Map<String, List<WarehouseLine>> fluidByWarehouse = new java.util.LinkedHashMap<>();
+        Map<String, List<WarehouseLine>> itemByWarehouse = new LinkedHashMap<>();
+        Map<String, List<WarehouseLine>> fluidByWarehouse = new LinkedHashMap<>();
+        Map<String, List<WarehouseLine>> gasByWarehouse = new LinkedHashMap<>();
         for (var entry : order.stacks()) {
             String warehouse = WarehouseRef.address(entry.stack);
             if (warehouse == null || warehouse.isBlank()) {
@@ -2259,15 +2264,18 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
             if (real.isEmpty()) {
                 continue;
             }
-            if (FluidPackageCompat.isFluidKey(real)) {
+            if (GasCompatLoader.isVirtualGas(real)) {
+                gasByWarehouse.computeIfAbsent(warehouse, ignored -> new ArrayList<>())
+                    .add(new WarehouseLine(real, entry.count));
+            } else if (FluidPackageCompat.isFluidKey(real)) {
                 fluidByWarehouse.computeIfAbsent(warehouse, ignored -> new ArrayList<>())
                     .add(new WarehouseLine(real, entry.count));
             } else {
-                byWarehouse.computeIfAbsent(warehouse, ignored -> new ArrayList<>())
+                itemByWarehouse.computeIfAbsent(warehouse, ignored -> new ArrayList<>())
                     .add(new WarehouseLine(real, entry.count));
             }
         }
-        if (byWarehouse.isEmpty() && fluidByWarehouse.isEmpty()) {
+        if (itemByWarehouse.isEmpty() && fluidByWarehouse.isEmpty() && gasByWarehouse.isEmpty()) {
             return false;
         }
 
@@ -2285,58 +2293,38 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
         PackageOrderWithCrafts cleanContext = new PackageOrderWithCrafts(
             new PackageOrder(cleanStacks), cleanCrafts);
 
+        Map<String, WarehouseBinding> readyBindings = new HashMap<>();
+        for (WarehouseBinding binding : bindings()) {
+            if (!binding.address().isBlank()
+                && binding.status() == WarehouseBindingStatus.READY) {
+                readyBindings.putIfAbsent(binding.address(), binding);
+            }
+        }
+
         int orderId = level.random.nextInt();
         int linkIndex = 0;
-        int links = byWarehouse.size() + fluidByWarehouse.size();
+        int links = itemByWarehouse.size() + fluidByWarehouse.size() + gasByWarehouse.size();
         boolean any = false;
-        for (Map.Entry<String, List<WarehouseLine>> entry : byWarehouse.entrySet()) {
+        for (Map.Entry<String, List<WarehouseLine>> entry : itemByWarehouse.entrySet()) {
             boolean finalLink = linkIndex == links - 1;
-            WarehouseBinding binding = bindings().stream()
-                .filter(candidate -> candidate.address().equals(entry.getKey()))
-                .filter(candidate -> candidate.status() == WarehouseBindingStatus.READY)
+            List<PackagerBlockEntity> online = onlinePackagers(readyBindings.get(entry.getKey()));
+            PackagerBlockEntity packager = online.stream()
+                .filter(InboundCheckpointBlockEntity::supportsItemPackaging)
                 .findFirst().orElse(null);
-            PackagerBlockEntity packager = binding == null ? null
-                : binding.packagers().stream().findFirst().orElse(null);
             if (packager == null) {
                 linkIndex++;
                 continue;
             }
-
-            List<PackagingRequest> requests = new ArrayList<>();
-            for (WarehouseLine line : entry.getValue()) {
-                requests.add(PackagingRequest.create(
-                    line.stack().copyWithCount(1), line.count(), address, linkIndex,
-                    new org.apache.commons.lang3.mutable.MutableBoolean(finalLink), 0,
-                    orderId, cleanContext));
-            }
-
-            int guard = 0;
-            while (guard++ < 128) {
-                int before = requests.stream().mapToInt(PackagingRequest::getCount).sum();
-                if (before <= 0) {
-                    break;
-                }
-                packager.attemptToSend(requests);
-                int after = requests.stream().mapToInt(PackagingRequest::getCount).sum();
-                if (after >= before) {
-                    break;
-                }
-            }
+            sendItemLikeRequests(packager, packagingRequests(entry.getValue(), address, linkIndex,
+                finalLink, orderId, cleanContext));
             any = true;
             linkIndex++;
         }
 
         for (Map.Entry<String, List<WarehouseLine>> entry : fluidByWarehouse.entrySet()) {
             boolean finalLink = linkIndex == links - 1;
-            WarehouseBinding binding = bindings().stream()
-                .filter(candidate -> candidate.address().equals(entry.getKey()))
-                .filter(candidate -> candidate.status() == WarehouseBindingStatus.READY)
-                .findFirst().orElse(null);
-            if (binding == null) {
-                linkIndex++;
-                continue;
-            }
-            PackagerBlockEntity packager = binding.packagers().stream()
+            List<PackagerBlockEntity> online = onlinePackagers(readyBindings.get(entry.getKey()));
+            PackagerBlockEntity packager = online.stream()
                 .filter(candidate -> entry.getValue().stream()
                     .allMatch(line -> FluidPackageCompat.supports(candidate, line.stack())))
                 .findFirst().orElse(null);
@@ -2344,31 +2332,90 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
                 linkIndex++;
                 continue;
             }
-            List<PackagingRequest> requests = new ArrayList<>();
-            for (WarehouseLine line : entry.getValue()) {
-                requests.add(PackagingRequest.create(
-                    line.stack().copyWithCount(1), line.count(), address, linkIndex,
-                    new org.apache.commons.lang3.mutable.MutableBoolean(finalLink), 0,
-                    orderId, cleanContext));
+            sendFluidRequests(packager, packagingRequests(entry.getValue(), address, linkIndex,
+                finalLink, orderId, cleanContext));
+            any = true;
+            linkIndex++;
+        }
+
+        for (Map.Entry<String, List<WarehouseLine>> entry : gasByWarehouse.entrySet()) {
+            boolean finalLink = linkIndex == links - 1;
+            List<PackagerBlockEntity> online = onlinePackagers(readyBindings.get(entry.getKey()));
+            PackagerBlockEntity packager = online.stream()
+                .filter(GasCompatLoader::supportsPackager)
+                .findFirst().orElse(null);
+            if (packager == null) {
+                linkIndex++;
+                continue;
             }
-            int guard = 0;
-            while (guard++ < 128) {
-                int before = requests.stream().mapToInt(PackagingRequest::getCount).sum();
-                if (before <= 0) {
-                    break;
-                }
-                if (!FluidPackageCompat.send(packager, requests)) {
-                    break;
-                }
-                int after = requests.stream().mapToInt(PackagingRequest::getCount).sum();
-                if (after >= before) {
-                    break;
-                }
-            }
+            sendItemLikeRequests(packager, packagingRequests(entry.getValue(), address, linkIndex,
+                finalLink, orderId, cleanContext));
             any = true;
             linkIndex++;
         }
         return any;
+    }
+
+    private List<PackagerBlockEntity> onlinePackagers(WarehouseBinding binding) {
+        if (binding == null) {
+            return List.of();
+        }
+        return WarehouseBindingScanner.onNetwork(level, frequency, binding.packagers());
+    }
+
+    /**
+     * Ordinary item packaging is done by normal Create packagers. Fluid Logistics
+     * resource packagers and CCB gas packagers have their own request pipelines and
+     * must not be fed normal item requests.
+     */
+    private static boolean supportsItemPackaging(PackagerBlockEntity packager) {
+        return !FluidPackageCompat.isResourcePackager(packager)
+            && !GasCompatLoader.supportsPackager(packager);
+    }
+
+    private static List<PackagingRequest> packagingRequests(List<WarehouseLine> lines, String address,
+                                                            int linkIndex, boolean finalLink,
+                                                            int orderId, PackageOrderWithCrafts context) {
+        List<PackagingRequest> requests = new ArrayList<>();
+        for (WarehouseLine line : lines) {
+            requests.add(PackagingRequest.create(
+                line.stack().copyWithCount(1), line.count(), address, linkIndex,
+                new org.apache.commons.lang3.mutable.MutableBoolean(finalLink), 0,
+                orderId, context));
+        }
+        return requests;
+    }
+
+    private static void sendItemLikeRequests(PackagerBlockEntity packager, List<PackagingRequest> requests) {
+        int guard = 0;
+        while (guard++ < 128) {
+            int before = requests.stream().mapToInt(PackagingRequest::getCount).sum();
+            if (before <= 0) {
+                break;
+            }
+            packager.attemptToSend(requests);
+            int after = requests.stream().mapToInt(PackagingRequest::getCount).sum();
+            if (after >= before) {
+                break;
+            }
+        }
+    }
+
+    private static void sendFluidRequests(PackagerBlockEntity packager, List<PackagingRequest> requests) {
+        int guard = 0;
+        while (guard++ < 128) {
+            int before = requests.stream().mapToInt(PackagingRequest::getCount).sum();
+            if (before <= 0) {
+                break;
+            }
+            if (!FluidPackageCompat.send(packager, requests)) {
+                break;
+            }
+            int after = requests.stream().mapToInt(PackagingRequest::getCount).sum();
+            if (after >= before) {
+                break;
+            }
+        }
     }
 
     private record WarehouseLine(ItemStack stack, int count) {

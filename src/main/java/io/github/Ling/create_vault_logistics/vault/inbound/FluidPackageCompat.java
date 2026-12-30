@@ -109,6 +109,18 @@ public final class FluidPackageCompat {
         }
     }
 
+    /** True for a Fluid Logistics resource packager (it cannot serve ordinary item orders). */
+    public static boolean isResourcePackager(PackagerBlockEntity packager) {
+        if (!available() || packager == null) {
+            return false;
+        }
+        try {
+            return ResourcePackagers.of(packager).isPresent();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     public static boolean send(PackagerBlockEntity packager, List<PackagingRequest> requests) {
         if (!available()) {
             return false;

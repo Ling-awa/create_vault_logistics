@@ -12,6 +12,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 
 import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBehaviour;
+import com.simibubi.create.content.logistics.packagerLink.PackagerLinkBlock;
 import com.simibubi.create.content.logistics.packagerLink.PackagerLinkBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 
@@ -161,13 +162,37 @@ public final class WarehouseBindingScanner {
         return WarehouseBindingStatus.NO_PACKAGER;
     }
 
+    /** Packagers whose attached Stock Link belongs to this network. */
+    public static List<PackagerBlockEntity> onNetwork(Level level, java.util.UUID frequency,
+                                                      List<PackagerBlockEntity> packagers) {
+        if (level == null || frequency == null || packagers == null || packagers.isEmpty()) {
+            return List.of();
+        }
+        List<PackagerBlockEntity> result = new ArrayList<>();
+        for (PackagerBlockEntity packager : packagers) {
+            if (packager != null && packager.getLevel() == level
+                && linkFrequencies(level, packager).contains(frequency)) {
+                result.add(packager);
+            }
+        }
+        return List.copyOf(result);
+    }
+
     private static java.util.Set<java.util.UUID> linkFrequencies(Level level, PackagerBlockEntity packager) {
         java.util.Set<java.util.UUID> frequencies = new java.util.HashSet<>();
         for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.values()) {
-            BlockEntity neighbor = level.getBlockEntity(packager.getBlockPos().relative(direction));
-            if (neighbor instanceof PackagerLinkBlockEntity link) {
-                frequencies.add(link.behaviour.freqId);
+            BlockPos linkPos = packager.getBlockPos().relative(direction);
+            BlockEntity neighbor = level.getBlockEntity(linkPos);
+            if (!(neighbor instanceof PackagerLinkBlockEntity link)) {
+                continue;
             }
+            // A Stock Link only services a packager when its inscribed face points
+            // at this packager. An adjacent link facing the other way belongs to a
+            // different packager and must not make this one network-connected.
+            if (PackagerLinkBlock.getConnectedDirection(level.getBlockState(linkPos)) != direction) {
+                continue;
+            }
+            frequencies.add(link.behaviour.freqId);
         }
         return frequencies;
     }

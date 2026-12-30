@@ -12,7 +12,13 @@ import com.simibubi.create.api.contraption.storage.fluid.MountedFluidStorage;
 import com.simibubi.create.api.contraption.storage.item.MountedItemStorage;
 import com.simibubi.create.api.contraption.storage.item.MountedItemStorageType;
 import com.simibubi.create.api.packager.unpacking.UnpackingHandler;
+import com.simibubi.create.content.logistics.BigItemStack;
 import com.simibubi.create.content.logistics.box.PackageItem;
+import com.simibubi.create.content.logistics.packager.InventorySummary;
+import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBehaviour.RequestType;
+import com.simibubi.create.content.logistics.packagerLink.PackagerLinkBlock;
+import com.simibubi.create.content.logistics.packagerLink.PackagerLinkBlockEntity;
+import com.simibubi.create.content.logistics.stockTicker.PackageOrderWithCrafts;
 import com.simibubi.create.content.equipment.clipboard.ClipboardContent;
 import com.simibubi.create.content.equipment.clipboard.ClipboardEntry;
 import com.simibubi.create.content.equipment.clipboard.ClipboardOverrides.ClipboardType;
@@ -35,9 +41,11 @@ import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
 import io.github.Ling.create_vault_logistics.vault.compat.mounted.VaultMountedStorages;
 import io.github.Ling.create_vault_logistics.vault.data.VaultDataStores;
 import io.github.Ling.create_vault_logistics.vault.data.VaultRecord;
+import io.github.Ling.create_vault_logistics.vault.inbound.FluidPackageCompat;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.SendPorts;
 import io.github.Ling.create_vault_logistics.vault.inbound.StationAddressCandidates;
+import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseRef;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.registry.VaultCreativeTab;
 import io.github.Ling.create_vault_logistics.vault.storage.BrassStorage;
@@ -368,27 +376,37 @@ public final class VaultSelfTest {
             return false;
         }
 
-        // ---- 23. 发送端口：贴在检查站背面容器上的普通打包机
+        // ---- 23. 仓库订单：只从同一网络且类型匹配的打包机打包
+        if (!checkStockOrderPackagerSelection(level, pos)) {
+            return false;
+        }
+
+        // ---- 23b. 气体订单遵循同一网络/类型规则
+        if (!checkGasStockOrderPackagerSelection(level, pos)) {
+            return false;
+        }
+
+        // ---- 24. 发送端口：贴在检查站背面容器上的普通打包机
         if (!checkSendPorts(level, pos)) {
             return false;
         }
 
-        // ---- 24. 分拣仓库地址：检查站声明的地址允许重复，存储地址仍唯一
+        // ---- 25. 分拣仓库地址：检查站声明的地址允许重复，存储地址仍唯一
         if (!checkStagingAddressRegistry(level, pos)) {
             return false;
         }
 
-        // ---- 25. Create: Biotech 的生物纸箱是 PackageItem，检查站要能把它当物品转发
+        // ---- 26. Create: Biotech 的生物纸箱是 PackageItem，检查站要能把它当物品转发
         if (!checkBiotechCardboardBox(level, pos)) {
             return false;
         }
 
-        // ---- 26. 手持剪贴板右键站点：选第一条未勾选、未占用的 # 地址
+        // ---- 27. 手持剪贴板右键站点：选第一条未勾选、未占用的 # 地址
         if (!checkStationClipboardFill(level, pos)) {
             return false;
         }
 
-        // ---- 25. 收尾：不污染世界
+        // ---- 28. 收尾：不污染世界
         level.removeBlock(pos, false);
         itemsNear(level, pos, stack -> true).forEach(ItemEntity::discard);
         return true;
@@ -2834,6 +2852,274 @@ public final class VaultSelfTest {
             firstVersion, second.version());
         CreateVaultLogistics.LOGGER.info(
             "[selftest] staging address: arbitrary endpoint/clear + checkpoint NBT round trip");
+        return true;
+    }
+
+    /**
+     * Stock Keeper orders must only use packagers connected to the same logistics
+     * network, and only a packager type that supports the ordered resource. An
+     * unlinked fluid packager next to the vault must not be advertised or send.
+     */
+    private static boolean checkStockOrderPackagerSelection(ServerLevel level, BlockPos origin) {
+        if (!FluidPackageCompat.available()) {
+            CreateVaultLogistics.LOGGER.info(
+                "[selftest] fluidlogistics absent; skipping stock order packager check");
+            return true;
+        }
+        BlockPos vaultPos = origin.offset(-60, 10, 100);
+        BlockPos stationPos = vaultPos.above();
+        BlockPos checkpointPos = vaultPos.south().east();
+        clearRegion(level, vaultPos.offset(-4, -2, -4), vaultPos.offset(4, 4, 4));
+
+        VaultVariant vaultVariant = VaultVariants.byId("iron_copper_vault").orElseThrow();
+        level.setBlockAndUpdate(vaultPos, AllVaults.block(vaultVariant).defaultBlockState());
+        if (!(level.getBlockEntity(vaultPos) instanceof VaultBlockEntity vault)
+            || !(vault.storage() instanceof CopperStorage storage)) {
+            return fail("no copper vault for the stock order packager check");
+        }
+        vault.ensureContents();
+        storage.fill(new FluidStack(Fluids.WATER, 20_000), FluidAction.EXECUTE);
+
+        var stationBlock = AllVaults.WAREHOUSE_STATION.get();
+        level.setBlockAndUpdate(stationPos, stationBlock.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
+        if (!(level.getBlockEntity(stationPos)
+            instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity station)) {
+            return fail("no station for the stock order packager check");
+        }
+        UUID network = UUID.randomUUID();
+        CompoundTag stationTag = new CompoundTag();
+        stationTag.putUUID("Freq", network);
+        stationTag.putString("Address", "order_test");
+        station.loadWithComponents(stationTag, level.registryAccess());
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(station);
+
+        level.setBlockAndUpdate(checkpointPos, AllVaults.INBOUND_CHECKPOINT.get().defaultBlockState()
+            .setValue(StockTickerBlock.FACING, Direction.NORTH));
+        if (!(level.getBlockEntity(checkpointPos) instanceof InboundCheckpointBlockEntity checkpoint)) {
+            return fail("no checkpoint for the stock order packager check");
+        }
+        CompoundTag checkpointTag = new CompoundTag();
+        checkpointTag.putUUID("Freq", network);
+        checkpoint.loadWithComponents(checkpointTag, level.registryAccess());
+
+        // Phase 1: a connected normal packager plus an unconnected fluid packager.
+        // The fluid stock must not be advertised as sellable.
+        PackagerBlockEntity normalPackager = placePackager(level, vaultPos.north(), Direction.NORTH,
+            ResourceLocation.fromNamespaceAndPath("create", "packager"));
+        PackagerBlockEntity looseFluid = placePackager(level, vaultPos.west(), Direction.WEST,
+            ResourceLocation.fromNamespaceAndPath("fluidlogistics", "fluid_packager"));
+        if (normalPackager == null || looseFluid == null
+            || !connectPackager(level, normalPackager, network)) {
+            return fail("could not build the unconnected-fluid phase");
+        }
+        InventorySummary summary = checkpoint.getAccurateSummary();
+        BigItemStack fluidEntry = findFluidSummaryEntry(summary);
+        if (fluidEntry == null) {
+            return fail("checkpoint summary did not expose the copper fluid");
+        }
+        if (!WarehouseRef.isUnsellable(fluidEntry.stack)) {
+            return fail("fluid was sellable through an unconnected fluid packager");
+        }
+
+        // Phase 2: add the connected fluid packager. Fluids must now be sellable,
+        // and the order must be packed by this one, not by the normal or loose packager.
+        PackagerBlockEntity connectedFluid = placePackager(level, vaultPos.east(), Direction.EAST,
+            ResourceLocation.fromNamespaceAndPath("fluidlogistics", "fluid_packager"));
+        if (connectedFluid == null || !connectPackager(level, connectedFluid, network)) {
+            return fail("could not add the connected fluid packager");
+        }
+        summary = checkpoint.getAccurateSummary();
+        fluidEntry = findFluidSummaryEntry(summary);
+        if (fluidEntry == null || WarehouseRef.isUnsellable(fluidEntry.stack)) {
+            return fail("fluid remained unsellable after adding a connected fluid packager");
+        }
+
+        PackageOrderWithCrafts order = PackageOrderWithCrafts.simple(
+            List.of(new BigItemStack(fluidEntry.stack.copy(), 1_000)));
+        boolean any = checkpoint.broadcastPackageRequest(RequestType.PLAYER, order, null, "order_test");
+        if (!any || !"order_test".equals(SendPorts.address(connectedFluid))) {
+            return fail("connected fluid packager did not receive the fluid order");
+        }
+        if (!normalPackager.heldBox.isEmpty() || !normalPackager.queuedExitingPackages.isEmpty()) {
+            return fail("normal packager sent the fluid order");
+        }
+        if (!looseFluid.heldBox.isEmpty() || !looseFluid.queuedExitingPackages.isEmpty()) {
+            return fail("unconnected fluid packager sent the fluid order");
+        }
+
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(station);
+        level.removeBlockEntity(checkpointPos);
+        level.setBlockAndUpdate(checkpointPos, Blocks.AIR.defaultBlockState());
+        level.removeBlockEntity(stationPos);
+        level.setBlockAndUpdate(stationPos, Blocks.AIR.defaultBlockState());
+        breakVault(level, vaultPos);
+        itemsNear(level, vaultPos, stack -> true).forEach(ItemEntity::discard);
+        clearRegion(level, vaultPos.offset(-4, -2, -4), vaultPos.offset(4, 4, 4));
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] stock order packagers: only connected, type-matched packager sends");
+        return true;
+    }
+
+    private static PackagerBlockEntity placePackager(ServerLevel level, BlockPos pos,
+                                                     Direction facing, ResourceLocation blockId) {
+        Block block = BuiltInRegistries.BLOCK.get(blockId);
+        if (!(block instanceof PackagerBlock)) {
+            return null;
+        }
+        level.setBlockAndUpdate(pos, block.defaultBlockState().setValue(PackagerBlock.FACING, facing));
+        return level.getBlockEntity(pos) instanceof PackagerBlockEntity packager ? packager : null;
+    }
+
+    private static boolean connectPackager(ServerLevel level, PackagerBlockEntity packager, UUID network) {
+        BlockPos linkPos = packager.getBlockPos().above();
+        level.setBlockAndUpdate(linkPos, AllBlocks.STOCK_LINK.getDefaultState()
+            .setValue(PackagerLinkBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR)
+            .setValue(PackagerLinkBlock.FACING, Direction.NORTH));
+        if (!(level.getBlockEntity(linkPos) instanceof PackagerLinkBlockEntity link)
+            || link.behaviour == null) {
+            return false;
+        }
+        link.behaviour.freqId = network;
+        if (packager.getBlockState().hasProperty(PackagerBlock.LINKED)) {
+            level.setBlockAndUpdate(packager.getBlockPos(),
+                packager.getBlockState().setValue(PackagerBlock.LINKED, true));
+        }
+        return true;
+    }
+
+    private static BigItemStack findFluidSummaryEntry(InventorySummary summary) {
+        for (BigItemStack entry : summary.getStacks()) {
+            if (FluidPackageCompat.isFluidKey(WarehouseRef.strip(entry.stack))) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    private static BigItemStack findGasSummaryEntry(InventorySummary summary) {
+        for (BigItemStack entry : summary.getStacks()) {
+            if (GasCompatLoader.isVirtualGas(WarehouseRef.strip(entry.stack))) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Same rule as fluid orders, for a CCB gas vault: a connected normal packager
+     * must not make gas sellable, and an unconnected Gas Packager must never send.
+     */
+    private static boolean checkGasStockOrderPackagerSelection(ServerLevel level, BlockPos origin) {
+        if (!GasCompatLoader.available()) {
+            CreateVaultLogistics.LOGGER.info(
+                "[selftest] createcraftedbeginning absent; skipping gas order packager check");
+            return true;
+        }
+        BlockPos vaultPos = origin.offset(-20, 10, 100);
+        BlockPos stationPos = vaultPos.above();
+        BlockPos checkpointPos = vaultPos.south().east();
+        clearRegion(level, vaultPos.offset(-4, -2, -4), vaultPos.offset(4, 4, 4));
+
+        VaultVariant vaultVariant = VaultVariants.byId("iron_air_vault").orElseThrow();
+        level.setBlockAndUpdate(vaultPos, AllVaults.block(vaultVariant).defaultBlockState());
+        if (!(level.getBlockEntity(vaultPos) instanceof VaultBlockEntity vault)) {
+            return fail("no air vault for the gas order packager check");
+        }
+        vault.ensureContents();
+        if (!GasCompatLoader.selfTest(level, vaultPos)) {
+            return fail("could not fill the air vault for the gas order packager check");
+        }
+
+        var stationBlock = AllVaults.WAREHOUSE_STATION.get();
+        level.setBlockAndUpdate(stationPos, stationBlock.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
+        if (!(level.getBlockEntity(stationPos)
+            instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity station)) {
+            return fail("no station for the gas order packager check");
+        }
+        UUID network = UUID.randomUUID();
+        CompoundTag stationTag = new CompoundTag();
+        stationTag.putUUID("Freq", network);
+        stationTag.putString("Address", "gas_order_test");
+        station.loadWithComponents(stationTag, level.registryAccess());
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(station);
+
+        level.setBlockAndUpdate(checkpointPos, AllVaults.INBOUND_CHECKPOINT.get().defaultBlockState()
+            .setValue(StockTickerBlock.FACING, Direction.NORTH));
+        if (!(level.getBlockEntity(checkpointPos) instanceof InboundCheckpointBlockEntity checkpoint)) {
+            return fail("no checkpoint for the gas order packager check");
+        }
+        CompoundTag checkpointTag = new CompoundTag();
+        checkpointTag.putUUID("Freq", network);
+        checkpoint.loadWithComponents(checkpointTag, level.registryAccess());
+
+        PackagerBlockEntity normalPackager = placePackager(level, vaultPos.north(), Direction.NORTH,
+            ResourceLocation.fromNamespaceAndPath("create", "packager"));
+        PackagerBlockEntity looseGas = placePackager(level, vaultPos.west(), Direction.WEST,
+            ResourceLocation.fromNamespaceAndPath("createcraftedbeginning", "gas_packager"));
+        if (normalPackager == null || looseGas == null
+            || !connectPackager(level, normalPackager, network)) {
+            return fail("could not build the unconnected-gas phase");
+        }
+        InventorySummary summary = checkpoint.getAccurateSummary();
+        BigItemStack gasEntry = findGasSummaryEntry(summary);
+        if (gasEntry == null) {
+            // CCB's gas registry can be empty in a stripped test environment.
+            io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(station);
+            clearRegion(level, vaultPos.offset(-4, -2, -4), vaultPos.offset(4, 4, 4));
+            CreateVaultLogistics.LOGGER.info(
+                "[selftest] no gas registered; skipped gas order packager check");
+            return true;
+        }
+        if (!WarehouseRef.isUnsellable(gasEntry.stack)) {
+            return fail("gas was sellable through an unconnected gas packager");
+        }
+
+        PackagerBlockEntity connectedGas = placePackager(level, vaultPos.east(), Direction.EAST,
+            ResourceLocation.fromNamespaceAndPath("createcraftedbeginning", "gas_packager"));
+        if (connectedGas == null || !connectPackager(level, connectedGas, network)) {
+            return fail("could not add the connected gas packager");
+        }
+        // The gas packager discovers its target capability in its first tick; in a
+        // live world this happens long before a player can place a Stock Keeper order.
+        connectedGas.tick();
+        summary = checkpoint.getAccurateSummary();
+        gasEntry = findGasSummaryEntry(summary);
+        if (gasEntry == null || WarehouseRef.isUnsellable(gasEntry.stack)) {
+            return fail("gas remained unsellable after adding a connected gas packager");
+        }
+
+        PackageOrderWithCrafts order = PackageOrderWithCrafts.simple(
+            List.of(new BigItemStack(gasEntry.stack.copy(), Math.min(gasEntry.count, 1_000))));
+        boolean any = checkpoint.broadcastPackageRequest(RequestType.PLAYER, order, null, "gas_order_test");
+        if (!any || !"gas_order_test".equals(SendPorts.address(connectedGas))) {
+            return fail("connected gas packager did not receive the gas order");
+        }
+        if (!normalPackager.heldBox.isEmpty() || !normalPackager.queuedExitingPackages.isEmpty()) {
+            return fail("normal packager sent the gas order");
+        }
+        if (!looseGas.heldBox.isEmpty() || !looseGas.queuedExitingPackages.isEmpty()) {
+            return fail("unconnected gas packager sent the gas order");
+        }
+
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(station);
+        level.removeBlockEntity(checkpointPos);
+        level.setBlockAndUpdate(checkpointPos, Blocks.AIR.defaultBlockState());
+        level.removeBlockEntity(stationPos);
+        level.setBlockAndUpdate(stationPos, Blocks.AIR.defaultBlockState());
+        breakVault(level, vaultPos);
+        itemsNear(level, vaultPos, stack -> true).forEach(ItemEntity::discard);
+        clearRegion(level, vaultPos.offset(-4, -2, -4), vaultPos.offset(4, 4, 4));
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] gas orders: only a connected gas packager sends");
         return true;
     }
 

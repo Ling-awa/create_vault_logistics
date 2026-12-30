@@ -163,6 +163,7 @@ The checkpoint plans packages per source container, reserves target capacity, an
 
 - Fluid package support requires **Create: Fluid Logistics**.
 - Gas storage and gas package support require **Create: Crafted Beginning (CCB)**.
+- Stock Ticker/Stock Keeper orders use only packagers whose attached Stock Link belongs to the same frequency and whose type matches the ordered resource. An unlinked or wrong-network fluid/gas packager is neither advertised as sellable nor used to send.
 - Without those mods, the corresponding optional features are not registered or are unavailable; item logistics still works.
 
 ### Removed feature: warehouse tasks
@@ -198,7 +199,7 @@ If you are upgrading from a build that had tasks, clean up any old task packages
 6. Attach plain packagers and frogports to the transit container(s). Do not Stock-Link or power the send ports.
 7. Configure filters, priority, max workers and sorting trigger thresholds in the checkpoint.
 8. Insert packages through an Item Hatch into the transit warehouse, or route packages there with Create logistics.
-9. Use Stock Links on outbound packagers if the Stock Ticker should be able to order from those warehouses.
+9. Use Stock Links on outbound packagers if the Stock Ticker should be able to order from those warehouses. Ordering only uses packagers on the same network; fluid and gas orders additionally need a matching fluid/gas packager, never an unlinked one.
 
 ---
 
@@ -461,6 +462,7 @@ Related mod source links are collected in [INTRODUCTION.md](INTRODUCTION.md).
 
 - 流体包裹支持需要 **Create: Fluid Logistics**。
 - 气体存储和气体包裹支持需要 **Create: Crafted Beginning（CCB）**。
+- 从仓储发报机/管理员下单时，只会使用仓储链接站频率与检查站相同、且类型匹配的打包机。未接入网络或网络不对的流体/气体打包机既不会显示为可售，也不会发包。
 - 没装对应模组时，相应可选功能不会注册或不可用；物品物流仍然可用。
 
 ### 已移除的功能：仓库整理任务
@@ -496,7 +498,7 @@ Related mod source links are collected in [INTRODUCTION.md](INTRODUCTION.md).
 6. 在中转容器上贴普通打包机和蛙港。发送端口不要接仓储链接站，也不要通电。
 7. 在检查站里配置过滤、优先级、并行上限和排序触发阈值。
 8. 通过物品舱口把包裹放进中转仓库，或用机械动力物流把包裹送进去。
-9. 如果希望仓储发报机能够从仓库下单，在出库打包机上贴仓储链接站。
+9. 如果希望仓储发报机能够从仓库下单，在出库打包机上贴仓储链接站。下单只会使用同一网络内的打包机；流体和气体订单还需要对应类型的流体/气体打包机，不会从未接入网络的打包机发包。
 
 ---
 
