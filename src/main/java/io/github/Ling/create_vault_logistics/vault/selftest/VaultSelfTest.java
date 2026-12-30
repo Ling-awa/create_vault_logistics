@@ -6,12 +6,16 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.simibubi.create.AllBlocks;
+import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.api.contraption.ContraptionMovementSetting;
 import com.simibubi.create.api.contraption.storage.fluid.MountedFluidStorage;
 import com.simibubi.create.api.contraption.storage.item.MountedItemStorage;
 import com.simibubi.create.api.contraption.storage.item.MountedItemStorageType;
 import com.simibubi.create.api.packager.unpacking.UnpackingHandler;
 import com.simibubi.create.content.logistics.box.PackageItem;
+import com.simibubi.create.content.equipment.clipboard.ClipboardContent;
+import com.simibubi.create.content.equipment.clipboard.ClipboardEntry;
+import com.simibubi.create.content.equipment.clipboard.ClipboardOverrides.ClipboardType;
 import com.simibubi.create.content.logistics.packager.PackagerBlock;
 import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 import com.simibubi.create.content.logistics.stockTicker.StockTickerBlock;
@@ -33,6 +37,7 @@ import io.github.Ling.create_vault_logistics.vault.data.VaultDataStores;
 import io.github.Ling.create_vault_logistics.vault.data.VaultRecord;
 import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.inbound.SendPorts;
+import io.github.Ling.create_vault_logistics.vault.inbound.StationAddressCandidates;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.registry.VaultCreativeTab;
 import io.github.Ling.create_vault_logistics.vault.storage.BrassStorage;
@@ -49,6 +54,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -374,6 +380,11 @@ public final class VaultSelfTest {
 
         // ---- 25. Create: Biotech 的生物纸箱是 PackageItem，检查站要能把它当物品转发
         if (!checkBiotechCardboardBox(level, pos)) {
+            return false;
+        }
+
+        // ---- 26. 手持剪贴板右键站点：选第一条未勾选、未占用的 # 地址
+        if (!checkStationClipboardFill(level, pos)) {
             return false;
         }
 
@@ -718,6 +729,106 @@ public final class VaultSelfTest {
         clearRegion(level, stagingPos.offset(-3, -2, -3), targetVaultPos.offset(3, 3, 8));
         CreateVaultLogistics.LOGGER.info(
             "[selftest] Biotech cardboard box: recognized as package, inner item forwarded intact");
+        return true;
+    }
+
+    /**
+     * The station quick-fill takes the first unchecked # entry from the held clipboard
+     * that is not occupied on the network and not this station's current address.
+     * It must walk pages/entries in order and advance on a second use.
+     */
+    private static boolean checkStationClipboardFill(ServerLevel level, BlockPos origin) {
+        BlockPos base = origin.offset(-80, 10, 70);
+        BlockPos chestA = base;
+        BlockPos chestB = base.offset(4, 0, 0);
+        BlockPos stationAPos = chestA.above();
+        BlockPos stationBPos = chestB.above();
+        clearRegion(level, base.offset(-3, -2, -3), chestB.offset(3, 3, 4));
+
+        level.setBlockAndUpdate(chestA, Blocks.CHEST.defaultBlockState());
+        level.setBlockAndUpdate(chestB, Blocks.CHEST.defaultBlockState());
+        var stationBlock = AllVaults.WAREHOUSE_STATION.get();
+        var stationState = stationBlock.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR);
+        level.setBlockAndUpdate(stationAPos, stationState);
+        level.setBlockAndUpdate(stationBPos, stationState);
+        if (!(level.getBlockEntity(stationAPos)
+            instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity stationA)
+            || !(level.getBlockEntity(stationBPos)
+                instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity stationB)) {
+            return fail("no warehouse stations for the clipboard quick-fill check");
+        }
+
+        UUID network = UUID.randomUUID();
+        CompoundTag tagA = new CompoundTag();
+        tagA.putUUID("Freq", network);
+        tagA.putString("Address", "current");
+        stationA.loadWithComponents(tagA, level.registryAccess());
+        CompoundTag tagB = new CompoundTag();
+        tagB.putUUID("Freq", network);
+        tagB.putString("Address", "taken");
+        stationB.loadWithComponents(tagB, level.registryAccess());
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(stationA);
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(stationB);
+
+        ItemStack clipboard = AllBlocks.CLIPBOARD.asStack();
+        List<List<ClipboardEntry>> pages = List.of(
+            List.of(
+                new ClipboardEntry(true, Component.literal("#checked")),
+                new ClipboardEntry(false, Component.literal("not an address")),
+                new ClipboardEntry(false, Component.literal("#taken")),
+                new ClipboardEntry(false, Component.literal("#current")),
+                new ClipboardEntry(false, Component.literal("#"))
+            ),
+            List.of(
+                new ClipboardEntry(false, Component.literal("#alpha")),
+                new ClipboardEntry(false, Component.literal("#alpha")),
+                new ClipboardEntry(false, Component.literal("#beta"))
+            )
+        );
+        clipboard.set(AllDataComponents.CLIPBOARD_CONTENT,
+            new ClipboardContent(ClipboardType.WRITTEN, pages, false));
+
+        String first = StationAddressCandidates.nextClipboardAddress(level, stationA, clipboard);
+        if (!"alpha".equals(first)) {
+            return fail("clipboard quick-fill selected " + first + ", expected alpha");
+        }
+        if (!stationA.setAddress(first)) {
+            return fail("clipboard quick-fill could not set alpha");
+        }
+        // On a second clipboard the previously assigned alpha is now this station's
+        // current address and must be skipped; beta is the next valid entry.
+        ItemStack secondClipboard = AllBlocks.CLIPBOARD.asStack();
+        secondClipboard.set(AllDataComponents.CLIPBOARD_CONTENT,
+            new ClipboardContent(ClipboardType.WRITTEN, List.of(List.of(
+                new ClipboardEntry(false, Component.literal("#alpha")),
+                new ClipboardEntry(false, Component.literal("#taken")),
+                new ClipboardEntry(false, Component.literal("#beta"))
+            )), false));
+        String second = StationAddressCandidates.nextClipboardAddress(level, stationA, secondClipboard);
+        if (!"beta".equals(second)) {
+            return fail("clipboard quick-fill second use selected " + second + ", expected beta");
+        }
+
+        ItemStack noValid = AllBlocks.CLIPBOARD.asStack();
+        noValid.set(AllDataComponents.CLIPBOARD_CONTENT,
+            new ClipboardContent(ClipboardType.WRITTEN, List.of(List.of(
+                new ClipboardEntry(false, Component.literal("#taken")),
+                new ClipboardEntry(true, Component.literal("#free")),
+                new ClipboardEntry(false, Component.literal("plain text"))
+            )), false));
+        if (StationAddressCandidates.nextClipboardAddress(level, stationA, noValid) != null) {
+            return fail("clipboard quick-fill accepted an occupied/checked entry");
+        }
+
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(stationA);
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(stationB);
+        clearRegion(level, base.offset(-3, -2, -3), chestB.offset(3, 3, 4));
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] station clipboard quick-fill: first unchecked, unused # address; advances on reuse");
         return true;
     }
 

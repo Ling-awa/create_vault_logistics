@@ -32,7 +32,7 @@ Minecraft 1.21.1 · NeoForge · Create 6.0.10+ · Version 1.1.0
 **Warehouse Stations**
 
 - One station per container; reports its contents, capacity and package address.
-- Create-style address editor in the station tag row, with a dropdown from `#` clipboard entries in the inventory, off-hand and nearby clipboard blocks.
+- Create-style address editor in the station tag row, with a dropdown from `#` clipboard entries in the inventory, off-hand and nearby clipboard blocks. Holding a clipboard and right-clicking a station fills the first unchecked, unused `#` address with a status message instead of opening the editor.
 - Storage addresses must be unique. Transit addresses are outbound-only and may be shared by several stations.
 
 **Conflicts and goggles**
@@ -111,7 +111,7 @@ Full setup, compatibility, risks and asset notes: [README.md](README.md).
 **仓库站点**
 
 - 每个容器对应一个站点，报告容器内容、容量和包裹地址。
-- 在站点地址标签行中提供 Create 风格地址编辑，可从主背包、副手和附近剪贴板方块中读取 `#` 开头的条目。
+- 在站点地址标签行中提供 Create 风格地址编辑，可从主背包、副手和附近剪贴板方块中读取 `#` 开头的条目。手持剪贴板右键站点时，会直接填入第一条未勾选、未占用的 `#` 地址并显示提示，而不是打开编辑界面。
 - 存储地址必须唯一；中转地址只用于输出，可由多个站点共用。
 
 **冲突与护目镜**

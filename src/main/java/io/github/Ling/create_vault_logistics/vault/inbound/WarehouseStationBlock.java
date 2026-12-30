@@ -1,5 +1,6 @@
 package io.github.Ling.create_vault_logistics.vault.inbound;
 
+import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllShapes;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import com.simibubi.create.foundation.block.IBE;
@@ -9,6 +10,8 @@ import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
@@ -112,6 +115,13 @@ public class WarehouseStationBlock extends FaceAttachedHorizontalDirectionalBloc
         if (!(level.getBlockEntity(pos) instanceof WarehouseStationBlockEntity station)) {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
+        ItemStack clipboard = clipboardInHand(player, stack);
+        if (!clipboard.isEmpty()) {
+            if (level instanceof ServerLevel serverLevel) {
+                fillAddressFromClipboard(serverLevel, station, player, clipboard);
+            }
+            return ItemInteractionResult.SUCCESS;
+        }
         if (!level.isClientSide) {
             InboundMenus.openStation(player, station);
         }
@@ -121,9 +131,57 @@ public class WarehouseStationBlock extends FaceAttachedHorizontalDirectionalBloc
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
                                                BlockHitResult hitResult) {
-        if (!level.isClientSide && level.getBlockEntity(pos) instanceof WarehouseStationBlockEntity station) {
-            InboundMenus.openStation(player, station);
+        if (level.getBlockEntity(pos) instanceof WarehouseStationBlockEntity station) {
+            ItemStack clipboard = player == null ? ItemStack.EMPTY : player.getOffhandItem();
+            if (AllBlocks.CLIPBOARD.isIn(clipboard)) {
+                if (level instanceof ServerLevel serverLevel) {
+                    fillAddressFromClipboard(serverLevel, station, player, clipboard);
+                }
+                return InteractionResult.SUCCESS;
+            }
+            if (!level.isClientSide) {
+                InboundMenus.openStation(player, station);
+            }
         }
         return InteractionResult.SUCCESS;
+    }
+
+    /**
+     * A clipboard in the interacting hand takes precedence over opening the station GUI.
+     * When the main hand is empty, an off-hand clipboard is used as well.
+     */
+    private static ItemStack clipboardInHand(Player player, ItemStack stack) {
+        if (AllBlocks.CLIPBOARD.isIn(stack)) {
+            return stack;
+        }
+        if (stack.isEmpty() && player != null && AllBlocks.CLIPBOARD.isIn(player.getOffhandItem())) {
+            return player.getOffhandItem();
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private static void fillAddressFromClipboard(ServerLevel level, WarehouseStationBlockEntity station,
+                                                 Player player, ItemStack clipboard) {
+        if (player == null) {
+            return;
+        }
+        if (station.frequency() == null) {
+            player.displayClientMessage(Component.translatable(
+                "create_vault_logistics.station.no_frequency"), true);
+            return;
+        }
+        String address = StationAddressCandidates.nextClipboardAddress(level, station, clipboard);
+        if (address == null) {
+            player.displayClientMessage(Component.translatable(
+                "create_vault_logistics.station.no_clipboard_address"), true);
+            return;
+        }
+        if (!station.setAddress(address)) {
+            player.displayClientMessage(Component.translatable(
+                "create_vault_logistics.station.address_rejected", address), true);
+            return;
+        }
+        player.displayClientMessage(Component.translatable(
+            "create_vault_logistics.station.address_from_clipboard", station.address()), true);
     }
 }

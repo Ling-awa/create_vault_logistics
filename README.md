@@ -182,6 +182,7 @@ If you are upgrading from a build that had tasks, clean up any old task packages
 - **Sable**: compatibility for vault blocks moved into Sable sub-levels; vault records remain reference-based so contents are not duplicated or lost when structures move.
 - **Deployer**: optional compatibility for package request handling.
 - **Create: Biotech**: filled cardboard boxes are Create `PackageItem`s whose virtual contents are the box itself; the checkpoint recognizes them and forwards the box as an item with its captured entity data intact.
+- **Clipboard quick-fill**: hold a Create clipboard and right-click a Warehouse Station to assign the first unchecked `#` address from that clipboard that is not occupied on the network; a status message is shown instead of opening the station editor.
 - **Diagnostics**: `/vaultlogistics inbound`, `/vaultlogistics warehouse`, `/vaultlogistics warehouse audit`, `/vaultlogistics warehouse packages`, and opt-in checkpoint logging under `logs/create_vault_logistics/inbound/`. Gas forwarding retries back off and summarize failures instead of flooding the log; checkpoint log writes are buffered, and expensive log details are only built while logging is active.
 - **Localization**: English and Simplified Chinese.
 
@@ -479,6 +480,7 @@ Related mod source links are collected in [INTRODUCTION.md](INTRODUCTION.md).
 - **Sable**：让被搬入 Sable 子层级的保险库方块保持兼容；保险库记录使用引用方式，结构移动时不会复制或丢失内容。
 - **Deployer**：可选的包裹请求/打包机兼容。
 - **Create: Biotech**：装生物的生物纸箱是 Create 的 `PackageItem`，其虚拟包裹内容是纸箱本身；检查站能识别它，并把纸箱连同生物数据作为物品转发。
+- **剪贴板快速填址**：手持 Create 剪贴板右键仓库站点，会自动填入该剪贴板中第一条未勾选、且未被当前网络占用的 `#` 地址；会显示状态提示，而不是打开站点编辑界面。
 - **诊断**：`/vaultlogistics inbound`、`/vaultlogistics warehouse`、`/vaultlogistics warehouse audit`、`/vaultlogistics warehouse packages`，以及按需开启的 `logs/create_vault_logistics/inbound/` 检查站日志。气体转发失败时会退避并汇总日志，检查站日志采用缓冲写入，且只在日志开启时构建详细的日志字符串。
 - **本地化**：英文和简体中文。
 
