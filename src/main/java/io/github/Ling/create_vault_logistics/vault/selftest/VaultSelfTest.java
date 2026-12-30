@@ -46,6 +46,7 @@ import io.github.Ling.create_vault_logistics.vault.inbound.InboundCheckpointBloc
 import io.github.Ling.create_vault_logistics.vault.inbound.ReservationLedger;
 import io.github.Ling.create_vault_logistics.vault.inbound.SendPorts;
 import io.github.Ling.create_vault_logistics.vault.inbound.StationAddressCandidates;
+import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseBindingScanner;
 import io.github.Ling.create_vault_logistics.vault.inbound.WarehouseRef;
 import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.registry.VaultCreativeTab;
@@ -76,6 +77,8 @@ import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -398,6 +401,11 @@ public final class VaultSelfTest {
             return false;
         }
 
+        // ---- 24b. 原版大箱子：两半必须当成同一个容器（两边的发送端口都要识别）
+        if (!checkLargeChestContainerRecognition(level, pos)) {
+            return false;
+        }
+
         // ---- 25. 分拣仓库地址：检查站声明的地址允许重复，存储地址仍唯一
         if (!checkStagingAddressRegistry(level, pos)) {
             return false;
@@ -477,6 +485,87 @@ public final class VaultSelfTest {
 
         clearRegion(level, container.offset(-3, -3, -3), container.offset(3, 3, 3));
         itemsNear(level, container, stack -> true).forEach(ItemEntity::discard);
+        return true;
+    }
+
+    /**
+     * Vanilla double chests have two blocks but one 54-slot inventory. A send port
+     * or warehouse packager attached to either half must be recognized under the
+     * same container.
+     */
+    private static boolean checkLargeChestContainerRecognition(ServerLevel level, BlockPos origin) {
+        BlockPos primary = origin.offset(100, 10, 20);
+        BlockPos other = primary.east();
+        BlockPos checkpointPos = primary.south();
+        clearRegion(level, primary.offset(-4, -4, -4), other.offset(6, 6, 6));
+        level.setBlockAndUpdate(primary, Blocks.CHEST.defaultBlockState()
+            .setValue(ChestBlock.FACING, Direction.NORTH)
+            .setValue(ChestBlock.TYPE, ChestType.LEFT));
+        level.setBlockAndUpdate(other, Blocks.CHEST.defaultBlockState()
+            .setValue(ChestBlock.FACING, Direction.NORTH)
+            .setValue(ChestBlock.TYPE, ChestType.RIGHT));
+        if (!(level.getBlockEntity(primary) instanceof ChestBlockEntity primaryChest)
+            || !(level.getBlockEntity(other) instanceof ChestBlockEntity otherChest)) {
+            return fail("double chest did not create both chest block entities");
+        }
+        if (!WarehouseBindingScanner.containerKey(primaryChest)
+            .equals(WarehouseBindingScanner.containerKey(otherChest))) {
+            return fail("double chest halves resolved to different container keys");
+        }
+
+        level.setBlockAndUpdate(checkpointPos, AllVaults.INBOUND_CHECKPOINT.get().defaultBlockState()
+            .setValue(StockTickerBlock.FACING, Direction.SOUTH));
+        if (!(level.getBlockEntity(checkpointPos) instanceof InboundCheckpointBlockEntity checkpoint)) {
+            return fail("no checkpoint for the double chest check");
+        }
+        UUID network = UUID.randomUUID();
+        CompoundTag checkpointTag = new CompoundTag();
+        checkpointTag.putUUID("Freq", network);
+        checkpoint.loadWithComponents(checkpointTag, level.registryAccess());
+
+        // One port on each half, both backed by the chest's 54-slot inventory.
+        level.setBlockAndUpdate(primary.north(), AllBlocks.PACKAGER.getDefaultState()
+            .setValue(PackagerBlock.FACING, Direction.NORTH));
+        level.setBlockAndUpdate(other.south(), AllBlocks.PACKAGER.getDefaultState()
+            .setValue(PackagerBlock.FACING, Direction.SOUTH));
+        if (SendPorts.find(level, primary).size() != 2 || checkpoint.sendPorts().size() != 2) {
+            return fail("double chest did not expose both send ports: "
+                + "sendPorts=" + checkpoint.sendPorts().size());
+        }
+
+        var stationBlock = AllVaults.WAREHOUSE_STATION.get();
+        BlockPos stationPos = primary.above();
+        level.setBlockAndUpdate(stationPos, stationBlock.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
+        if (!(level.getBlockEntity(stationPos)
+            instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity station)) {
+            return fail("no station for the double chest check");
+        }
+        CompoundTag stationTag = new CompoundTag();
+        stationTag.putUUID("Freq", network);
+        stationTag.putString("Address", "large_chest_test");
+        station.loadWithComponents(stationTag, level.registryAccess());
+        if (station.containerBlocks().size() != 2
+            || !station.covers(primary) || !station.covers(other)) {
+            return fail("station did not cover both halves of the double chest");
+        }
+        var bindings = WarehouseBindingScanner.scan(level, network, List.of(station));
+        var binding = bindings.stream()
+            .filter(candidate -> "large_chest_test".equals(candidate.address()))
+            .findFirst().orElse(null);
+        if (binding == null || binding.packagers().size() != 2) {
+            return fail("double chest warehouse binding missed a packager on the other half");
+        }
+
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(station);
+        level.removeBlockEntity(checkpointPos);
+        level.setBlockAndUpdate(checkpointPos, Blocks.AIR.defaultBlockState());
+        clearRegion(level, primary.offset(-4, -4, -4), other.offset(6, 6, 6));
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] double chest: both halves share one container and both send ports");
         return true;
     }
 

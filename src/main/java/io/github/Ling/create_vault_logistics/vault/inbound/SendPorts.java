@@ -20,8 +20,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.neoforged.neoforge.items.ItemStackHandler;
 
 /**
@@ -88,7 +91,28 @@ public final class SendPorts {
         if (target instanceof ItemVaultBlockEntity vault) {
             return itemVaultBlocks(level, vault);
         }
+        if (target instanceof ChestBlockEntity chest) {
+            return chestBlocks(level, chest);
+        }
         return target == null ? List.of() : List.of(anchor);
+    }
+
+    /** A vanilla double chest is one 54-slot container even though it has two blocks. */
+    private static List<BlockPos> chestBlocks(Level level, ChestBlockEntity chest) {
+        List<BlockPos> blocks = new ArrayList<>(2);
+        blocks.add(chest.getBlockPos());
+        BlockState state = chest.getBlockState();
+        if (!state.hasProperty(ChestBlock.TYPE)
+            || state.getValue(ChestBlock.TYPE) == ChestType.SINGLE) {
+            return blocks;
+        }
+        BlockPos other = chest.getBlockPos().relative(ChestBlock.getConnectedDirection(state));
+        // Do not trust the TYPE property alone: another mod or a half-broken chest
+        // may leave a stale type while the other block is no longer a chest.
+        if (level.getBlockEntity(other) instanceof ChestBlockEntity) {
+            blocks.add(other);
+        }
+        return blocks;
     }
 
     /** Create 原版物品保险库也是多方块；它没有 parts()，按 controller 的宽高还原。 */

@@ -22,8 +22,11 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
@@ -209,16 +212,10 @@ public class WarehouseStationBlockEntity extends BlockEntity {
 
     public List<BlockPos> containerBlocks() {
         BlockEntity target = target();
-        if (target instanceof VaultBlockEntity vault) {
-            VaultBlockEntity controller = vault.getControllerBE() instanceof VaultBlockEntity resolved
-                ? resolved : vault;
-            List<BlockPos> parts = new ArrayList<>();
-            for (VaultBlockEntity part : controller.parts()) {
-                parts.add(part.getBlockPos());
-            }
-            return parts;
+        if (target == null || level == null) {
+            return List.of();
         }
-        return target == null ? List.of() : List.of(target.getBlockPos());
+        return SendPorts.containerBlocks(level, target.getBlockPos());
     }
 
     /** 这个站点是否以给定方块为容器（含多方块的任意部件）。热路径不分配列表。 */
@@ -234,6 +231,16 @@ public class WarehouseStationBlockEntity extends BlockEntity {
                 if (part.getBlockPos().equals(pos)) {
                     return true;
                 }
+            }
+        }
+        if (target instanceof ChestBlockEntity chest) {
+            BlockState state = chest.getBlockState();
+            if (state.hasProperty(ChestBlock.TYPE)
+                && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
+                BlockPos other = chest.getBlockPos()
+                    .relative(ChestBlock.getConnectedDirection(state));
+                return other.equals(pos) && chest.getLevel() != null
+                    && chest.getLevel().getBlockEntity(other) instanceof ChestBlockEntity;
             }
         }
         return false;

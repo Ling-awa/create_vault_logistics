@@ -8,7 +8,11 @@ import com.simibubi.create.content.logistics.vault.ItemVaultBlockEntity;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 
 import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBehaviour;
@@ -129,7 +133,27 @@ public final class WarehouseBindingScanner {
             ItemVaultBlockEntity controller = vault.getControllerBE();
             return controller == null ? target.getBlockPos() : controller.getBlockPos();
         }
+        if (target instanceof ChestBlockEntity chest) {
+            return chestKey(chest);
+        }
         return target.getBlockPos();
+    }
+
+    /** Both halves of a vanilla double chest share one canonical container position. */
+    private static BlockPos chestKey(ChestBlockEntity chest) {
+        BlockState state = chest.getBlockState();
+        if (!state.hasProperty(ChestBlock.TYPE)
+            || state.getValue(ChestBlock.TYPE) == ChestType.SINGLE) {
+            return chest.getBlockPos();
+        }
+        BlockPos other = chest.getBlockPos().relative(ChestBlock.getConnectedDirection(state));
+        if (chest.getLevel() == null
+            || !(chest.getLevel().getBlockEntity(other) instanceof ChestBlockEntity)) {
+            return chest.getBlockPos();
+        }
+        // Use the LEFT half as the owner so both halves resolve to the same key.
+        return state.getValue(ChestBlock.TYPE) == ChestType.LEFT
+            ? chest.getBlockPos() : other;
     }
 
     private static WarehouseBindingStatus statusOf(Level level, java.util.UUID frequency,
