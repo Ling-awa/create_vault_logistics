@@ -241,6 +241,45 @@ public final class GasCompatLoader {
         }
     }
 
+    public static boolean isMergeableGasBalloon(ItemStack balloon) {
+        if (!available()) {
+            return false;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("isMergeableGasBalloon",
+                ItemStack.class);
+            return (boolean) method.invoke(null, balloon);
+        } catch (ReflectiveOperationException failure) {
+            return false;
+        }
+    }
+
+    public static long localBalloonLimit(Level level, BlockPos pos) {
+        if (!available()) {
+            return 0L;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("localBalloonLimit",
+                Level.class, BlockPos.class);
+            return (long) method.invoke(null, level, pos);
+        } catch (ReflectiveOperationException failure) {
+            return 0L;
+        }
+    }
+
+    public static ItemStack createGasBalloon(ItemStack virtualGas, long amount, String address) {
+        if (!available()) {
+            return ItemStack.EMPTY;
+        }
+        try {
+            Method method = Class.forName(BRIDGE).getMethod("createGasBalloon",
+                ItemStack.class, long.class, String.class);
+            return (ItemStack) method.invoke(null, virtualGas, amount, address);
+        } catch (ReflectiveOperationException failure) {
+            return ItemStack.EMPTY;
+        }
+    }
+
     /** Same virtual-gas detection CCB uses for its stock ticker entries. */
     public static boolean isVirtualGas(ItemStack stack) {
         if (!available() || stack == null || stack.isEmpty()) {

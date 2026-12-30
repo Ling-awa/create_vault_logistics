@@ -17,6 +17,7 @@ import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 import io.github.Ling.create_vault_logistics.vault.blockentity.VaultBlockEntity;
 import io.github.Ling.create_vault_logistics.vault.capacity.CapacitySnapshot;
 import io.github.Ling.create_vault_logistics.vault.compat.ccb.GasCompatLoader;
+import io.github.Ling.create_vault_logistics.vault.warehouse.FluidKey;
 import io.github.Ling.create_vault_logistics.vault.warehouse.StockKey;
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
 
@@ -598,49 +599,48 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
         Map<String, Integer> noTarget = new LinkedHashMap<>();
         Map<String, Integer> noPort = new LinkedHashMap<>();
         Map<String, Integer> enqueueFailed = new LinkedHashMap<>();
+
+        long localLimit = GasCompatLoader.localBalloonLimit(level, worldPosition);
+        List<ItemStack> mergeable = new ArrayList<>();
         for (ItemStack candidate : candidates) {
-            int slot = findGasSlot(transit, candidate);
-            if (slot < 0) {
-                continue;
+            if (localLimit > 0 && GasCompatLoader.isMergeableGasBalloon(candidate)
+                && GasCompatLoader.gasAmount(candidate) <= localLimit) {
+                mergeable.add(candidate);
+            } else if (sendGasBalloonIndividually(transit, ports, candidate, now,
+                noTarget, noPort, enqueueFailed)) {
+                sent++;
             }
-            ItemStack balloon = transit.getStackInSlot(slot).copy();
-            WarehouseStationBlockEntity target = gasTargetFor(balloon);
-            if (target == null) {
-                ItemStack virtualGas = GasCompatLoader.gasVirtual(balloon);
-                String gasName = virtualGas.isEmpty() ? "?"
-                    : virtualGas.getHoverName().getString();
-                noTarget.merge(gasName, 1, Integer::sum);
-                continue;
-            }
-            PackagerBlockEntity port = ports.stream()
-                .filter(candidatePort -> SendPorts.canAccept(candidatePort, target.address()))
-                .findFirst().orElse(null);
-            if (port == null) {
-                noPort.merge(target.address(), 1, Integer::sum);
-                continue;
-            }
-            if (!SendPorts.enqueuePackage(port, target.address(), balloon)) {
-                enqueueFailed.merge(target.address(), 1, Integer::sum);
-                continue;
-            }
-            // Enqueue first, then consume the staging balloon; if extraction fails,
-            // rollback the queued copy so a retry cannot duplicate the gas.
-            if (transit.extractItem(slot, 1, false).isEmpty()) {
-                fail("could not extract gas balloon at slot " + slot);
-                SendPorts.rollback(port, 1);
-                continue;
-            }
-            sent++;
-            // Reserve from the copied balloon: extracting the live slot may shrink it.
-            reserveGas(target, balloon, now);
-            if (loggingEnabled()) {
-                log("GAS", "sent target=" + target.address()
-                    + " balloon=" + describeStacks(List.of(balloon)));
-            }
-            CreateVaultLogistics.LOGGER.debug(
-                "[gas] checkpoint {} forwarded a balloon to {}", worldPosition,
-                target.address());
         }
+
+        if (!mergeable.isEmpty()) {
+            Map<GasMergeKey, List<ItemStack>> groups = new LinkedHashMap<>();
+            Map<GasMergeKey, WarehouseStationBlockEntity> targets = new HashMap<>();
+            for (ItemStack balloon : mergeable) {
+                WarehouseStationBlockEntity target = gasTargetFor(balloon);
+                if (target == null) {
+                    ItemStack virtualGas = GasCompatLoader.gasVirtual(balloon);
+                    noTarget.merge(virtualGas.isEmpty() ? "?"
+                        : virtualGas.getHoverName().getString(), 1, Integer::sum);
+                    continue;
+                }
+                ItemStack virtualGas = GasCompatLoader.gasVirtual(balloon);
+                if (virtualGas.isEmpty()) {
+                    continue;
+                }
+                GasMergeKey key = new GasMergeKey(target.address(), StockKey.of(virtualGas));
+                groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(balloon);
+                targets.putIfAbsent(key, target);
+            }
+            for (Map.Entry<GasMergeKey, List<ItemStack>> entry : groups.entrySet()) {
+                WarehouseStationBlockEntity target = targets.get(entry.getKey());
+                if (target == null) {
+                    continue;
+                }
+                sent += dispatchGasMergeGroup(transit, ports, target, entry.getValue(),
+                    localLimit, now, noTarget, noPort, enqueueFailed);
+            }
+        }
+
         // One summary per gas/address per cycle; a batch of 16 rejected balloons must
         // not emit 16 identical ERROR lines every retry.
         noTarget.forEach((gas, count) ->
@@ -652,6 +652,161 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
                 + (count > 1 ? " x" + count : "")));
         log("GAS", "done sent=" + sent);
         return sent;
+    }
+
+    /** Existing one-balloon path, also used for cargo/mixed balloons and group leftovers. */
+    private boolean sendGasBalloonIndividually(IItemHandler transit, List<PackagerBlockEntity> ports,
+                                               ItemStack candidate, long now,
+                                               Map<String, Integer> noTarget,
+                                               Map<String, Integer> noPort,
+                                               Map<String, Integer> enqueueFailed) {
+        int slot = findGasSlot(transit, candidate);
+        if (slot < 0) {
+            return false;
+        }
+        ItemStack balloon = transit.getStackInSlot(slot).copy();
+        WarehouseStationBlockEntity target = gasTargetFor(balloon);
+        if (target == null) {
+            ItemStack virtualGas = GasCompatLoader.gasVirtual(balloon);
+            noTarget.merge(virtualGas.isEmpty() ? "?"
+                : virtualGas.getHoverName().getString(), 1, Integer::sum);
+            return false;
+        }
+        PackagerBlockEntity port = ports.stream()
+            .filter(candidatePort -> SendPorts.canAccept(candidatePort, target.address()))
+            .findFirst().orElse(null);
+        if (port == null) {
+            noPort.merge(target.address(), 1, Integer::sum);
+            return false;
+        }
+        if (!SendPorts.enqueuePackage(port, target.address(), balloon)) {
+            enqueueFailed.merge(target.address(), 1, Integer::sum);
+            return false;
+        }
+        // Enqueue first, then consume the staging balloon; if extraction fails,
+        // rollback the queued copy so a retry cannot duplicate the gas.
+        if (transit.extractItem(slot, 1, false).isEmpty()) {
+            fail("could not extract gas balloon at slot " + slot);
+            SendPorts.rollback(port, 1);
+            return false;
+        }
+        // Reserve from the copied balloon: extracting the live slot may shrink it.
+        reserveGas(target, balloon, now);
+        if (loggingEnabled()) {
+            log("GAS", "sent target=" + target.address()
+                + " balloon=" + describeStacks(List.of(balloon)));
+        }
+        CreateVaultLogistics.LOGGER.debug(
+            "[gas] checkpoint {} forwarded a balloon to {}", worldPosition,
+            target.address());
+        return true;
+    }
+
+    /**
+     * One target contains several balloons of the same gas. Pack them into as few
+     * fresh balloons as the local pressure limit and target acceptance allow.
+     */
+    private int dispatchGasMergeGroup(IItemHandler transit, List<PackagerBlockEntity> ports,
+                                      WarehouseStationBlockEntity target,
+                                      List<ItemStack> group, long localLimit, long now,
+                                      Map<String, Integer> noTarget,
+                                      Map<String, Integer> noPort,
+                                      Map<String, Integer> enqueueFailed) {
+        ItemStack virtualGas = GasCompatLoader.gasVirtual(group.get(0));
+        if (virtualGas.isEmpty()) {
+            return 0;
+        }
+        List<ItemStack> remaining = new ArrayList<>(group);
+        int consumed = 0;
+        while (!remaining.isEmpty()) {
+            List<ItemStack> chunk = new ArrayList<>();
+            long total = 0;
+            for (ItemStack balloon : remaining) {
+                long amount = GasCompatLoader.gasAmount(balloon);
+                if (amount <= 0) {
+                    continue;
+                }
+                if (!chunk.isEmpty() && total + amount > localLimit) {
+                    break;
+                }
+                ItemStack candidate = GasCompatLoader.createGasBalloon(
+                    virtualGas, total + amount, "");
+                if (candidate.isEmpty() || !gasTargetAccepts(target, candidate)) {
+                    break;
+                }
+                chunk.add(balloon);
+                total += amount;
+            }
+
+            if (chunk.isEmpty()) {
+                ItemStack first = remaining.get(0);
+                if (sendGasBalloonIndividually(transit, ports, first, now,
+                    noTarget, noPort, enqueueFailed)) {
+                    remaining.remove(first);
+                    consumed++;
+                    continue;
+                }
+                break;
+            }
+            if (chunk.size() == 1) {
+                ItemStack first = chunk.get(0);
+                if (sendGasBalloonIndividually(transit, ports, first, now,
+                    noTarget, noPort, enqueueFailed)) {
+                    remaining.remove(first);
+                    consumed++;
+                    continue;
+                }
+                break;
+            }
+
+            PackagerBlockEntity port = ports.stream()
+                .filter(candidatePort -> SendPorts.canAccept(candidatePort, target.address()))
+                .findFirst().orElse(null);
+            if (port == null) {
+                noPort.merge(target.address(), chunk.size(), Integer::sum);
+                break;
+            }
+            ItemStack output = GasCompatLoader.createGasBalloon(
+                virtualGas, total, target.address());
+            if (output.isEmpty()
+                || !SendPorts.enqueuePackage(port, target.address(), output)) {
+                enqueueFailed.merge(target.address(), chunk.size(), Integer::sum);
+                break;
+            }
+
+            List<ItemStack> extracted = new ArrayList<>();
+            boolean extractedAll = true;
+            for (ItemStack source : chunk) {
+                int slot = findGasSlot(transit, source);
+                if (slot < 0) {
+                    extractedAll = false;
+                    break;
+                }
+                ItemStack removed = transit.extractItem(slot, 1, false);
+                if (removed.isEmpty()) {
+                    extractedAll = false;
+                    break;
+                }
+                extracted.add(removed.copy());
+            }
+            if (!extractedAll) {
+                fail("could not extract gas balloons for consolidation");
+                restoreGasBalloons(transit, extracted);
+                SendPorts.rollback(port, 1);
+                break;
+            }
+
+            reserveGas(target, output, now);
+            consumed += chunk.size();
+            for (ItemStack source : chunk) {
+                remaining.remove(source);
+            }
+            if (loggingEnabled()) {
+                log("GAS", "merged " + chunk.size() + " balloons -> target="
+                    + target.address() + " gas=" + total + "GU");
+            }
+        }
+        return consumed;
     }
 
     /** Slots shift after an extraction, so match by value instead of a stale index. */
@@ -1048,11 +1203,171 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
             return 0;
         }
 
+        // Plan every source package against one shared capacity simulation. Accepted
+        // chunks are then consolidated by (target, fluid), so several small packages
+        // can leave as fewer packages up to the Fluid Logistics per-package cap.
+        Map<String, FluidTargetCapacity> plannedTargets = new LinkedHashMap<>();
+        List<ItemStack> acceptedSources = new ArrayList<>();
+        List<FluidChunk> acceptedChunks = new ArrayList<>();
+        List<String> rejections = new ArrayList<>();
+        for (ItemStack source : sources) {
+            List<FluidStack> fluids = FluidPackageCompat.contents(source);
+            if (fluids.isEmpty()) {
+                continue;
+            }
+            Map<String, FluidTargetCapacity> trial = copyFluidTargets(plannedTargets);
+            List<FluidChunk> chunks = new ArrayList<>();
+            if (!allocateFluidPackage(fluids, trial, chunks, now) || chunks.isEmpty()) {
+                FluidStack first = fluids.get(0);
+                rejections.add("fluid " + first.getHoverName().getString() + " x"
+                    + first.getAmount() + "mB has no target capacity/filter");
+                continue;
+            }
+            plannedTargets.clear();
+            plannedTargets.putAll(trial);
+            acceptedSources.add(source.copy());
+            acceptedChunks.addAll(chunks);
+        }
+        if (acceptedSources.isEmpty()) {
+            rejections.forEach(this::fail);
+            log("FLUID", "done sent=0");
+            return 0;
+        }
+
+        List<FluidChunk> merged = mergeFluidChunks(acceptedChunks);
+        if (merged.size() < acceptedChunks.size()) {
+            log("FLUID", "consolidating " + acceptedChunks.size() + " chunks into "
+                + merged.size() + " packages");
+        }
+
+        Map<PackagerBlockEntity, Integer> enqueued = new LinkedHashMap<>();
+        if (queueFluidChunks(ports, merged, enqueued)) {
+            if (extractFluidSources(transit, acceptedSources)) {
+                reserveFluidOutputs(merged, now);
+                rejections.forEach(this::fail);
+                log("FLUID", "done sent=" + acceptedSources.size());
+                return acceptedSources.size();
+            }
+            fail("could not extract accepted fluid source packages");
+        }
+        rollbackFluidQueue(enqueued);
+
+        // Consolidated output may need more distinct addresses than the ports can
+        // accept in one dispatch. Fall back to the old per-source behavior so one
+        // starved address cannot hold back another address's packages.
+        int sent = dispatchFluidPackagesIndividually(transit, ports, sources, now);
+        log("FLUID", "done sent=" + sent);
+        return sent;
+    }
+
+    /** Batch the accepted chunks of one dispatch into as few target packages as possible. */
+    private List<FluidChunk> mergeFluidChunks(List<FluidChunk> chunks) {
+        Map<FluidMergeKey, Long> totals = new LinkedHashMap<>();
+        Map<FluidMergeKey, FluidStack> prototypes = new HashMap<>();
+        for (FluidChunk chunk : chunks) {
+            FluidMergeKey key = new FluidMergeKey(chunk.address(), FluidKey.of(chunk.fluid()));
+            totals.merge(key, (long) chunk.amount(), Long::sum);
+            prototypes.putIfAbsent(key, chunk.fluid().copyWithAmount(1));
+        }
+        List<FluidChunk> merged = new ArrayList<>();
+        for (Map.Entry<FluidMergeKey, Long> entry : totals.entrySet()) {
+            FluidStack prototype = prototypes.get(entry.getKey());
+            int max = maxFluidPerPackage(prototype);
+            long remaining = entry.getValue();
+            while (remaining > 0) {
+                int amount = (int) Math.min(remaining, (long) max);
+                merged.add(new FluidChunk(entry.getKey().address(),
+                    prototype.copyWithAmount(amount), amount));
+                remaining -= amount;
+            }
+        }
+        return merged;
+    }
+
+    private boolean queueFluidChunks(List<PackagerBlockEntity> ports, List<FluidChunk> chunks,
+                                     Map<PackagerBlockEntity, Integer> enqueued) {
+        for (FluidChunk chunk : chunks) {
+            PackagerBlockEntity port = ports.stream()
+                .filter(candidate -> SendPorts.canAccept(candidate, chunk.address()))
+                .findFirst().orElse(null);
+            if (port == null) {
+                return false;
+            }
+            ItemStack output = FluidPackageCompat.createPackage(chunk.fluid());
+            if (output.isEmpty() || !SendPorts.enqueuePackage(port, chunk.address(), output)) {
+                return false;
+            }
+            enqueued.merge(port, 1, Integer::sum);
+        }
+        return true;
+    }
+
+    private static void rollbackFluidQueue(Map<PackagerBlockEntity, Integer> enqueued) {
+        enqueued.forEach(SendPorts::rollback);
+    }
+
+    private void reserveFluidOutputs(List<FluidChunk> chunks, long now) {
+        for (FluidChunk chunk : chunks) {
+            WarehouseStationBlockEntity station =
+                InboundNetwork.station(level, frequency, chunk.address());
+            if (station == null) {
+                continue;
+            }
+            fluidReservations.reserve(chunk.address(), chunk.fluid(), chunk.amount(),
+                fluidAmount(station, chunk.fluid()), now);
+            setChanged();
+            log("FLUID", "sent target=" + chunk.address() + " "
+                + chunk.fluid().getHoverName().getString() + " " + chunk.amount() + "mB");
+        }
+    }
+
+    private boolean extractFluidSources(IItemHandler transit, List<ItemStack> acceptedSources) {
+        List<ItemStack> extracted = new ArrayList<>();
+        for (ItemStack source : acceptedSources) {
+            int slot = findFluidPackageSlot(transit, source);
+            if (slot < 0) {
+                restoreFluidSources(transit, extracted);
+                return false;
+            }
+            ItemStack removed = transit.extractItem(slot, 1, false);
+            if (removed.isEmpty()) {
+                restoreFluidSources(transit, extracted);
+                return false;
+            }
+            extracted.add(removed.copy());
+        }
+        return true;
+    }
+
+    private void restoreFluidSources(IItemHandler transit, List<ItemStack> sources) {
+        restoreStagingPackages(transit, sources);
+    }
+
+    private void restoreGasBalloons(IItemHandler transit, List<ItemStack> balloons) {
+        restoreStagingPackages(transit, balloons);
+    }
+
+    private void restoreStagingPackages(IItemHandler transit, List<ItemStack> sources) {
+        for (ItemStack source : sources) {
+            ItemStack leftover = net.neoforged.neoforge.items.ItemHandlerHelper
+                .insertItemStacked(transit, source.copy(), false);
+            if (!leftover.isEmpty()) {
+                net.minecraft.world.Containers.dropItemStack(level,
+                    worldPosition.getX() + 0.5, worldPosition.getY() + 0.5,
+                    worldPosition.getZ() + 0.5, leftover);
+            }
+        }
+    }
+
+    /**
+     * Per-source fallback used when the consolidated queue cannot be placed as one
+     * batch. It is the original send loop: a source package is consumed atomically, and
+     * each chunk gets its own output package.
+     */
+    private int dispatchFluidPackagesIndividually(IItemHandler transit, List<PackagerBlockEntity> ports,
+                                                  List<ItemStack> sources, long now) {
         Map<String, FluidTargetCapacity> targets = new LinkedHashMap<>();
         int sentPackages = 0;
-
-        // Per source package: either the whole package fits and is sent, or it stays in
-        // staging. One fluid without space must not hold back another fluid that fits.
         for (ItemStack source : sources) {
             int slot = findFluidPackageSlot(transit, source);
             if (slot < 0) {
@@ -1123,7 +1438,6 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
                     + chunk.fluid().getHoverName().getString() + " " + chunk.amount() + "mB");
             }
         }
-        log("FLUID", "done sent=" + sentPackages);
         return sentPackages;
     }
 
@@ -1233,6 +1547,12 @@ public class InboundCheckpointBlockEntity extends StockTickerBlockEntity
     }
 
     private record FluidChunk(String address, FluidStack fluid, int amount) {
+    }
+
+    private record FluidMergeKey(String address, FluidKey fluid) {
+    }
+
+    private record GasMergeKey(String address, StockKey gas) {
     }
 
     /**

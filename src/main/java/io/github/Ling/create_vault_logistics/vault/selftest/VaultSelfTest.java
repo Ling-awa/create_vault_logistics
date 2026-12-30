@@ -1,5 +1,6 @@
 package io.github.Ling.create_vault_logistics.vault.selftest;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -393,6 +394,16 @@ public final class VaultSelfTest {
 
         // ---- 23c. 过期预留不能挡住本次发货计划
         if (!checkExpiredItemReservationsDoNotBlockPlan(level, pos)) {
+            return false;
+        }
+
+        // ---- 23d. 同种流体的小包裹合并到单包上限
+        if (!checkFluidPackageConsolidation(level, pos)) {
+            return false;
+        }
+
+        // ---- 23e. 同种气体的小气球合并到单气球上限（且目标必须能整只接收）
+        if (!checkGasBalloonConsolidation(level, pos)) {
             return false;
         }
 
@@ -3104,6 +3115,231 @@ public final class VaultSelfTest {
             }
         }
         return null;
+    }
+
+    /**
+     * Two small water packages for the same target must leave as one package instead
+     * of two when the Fluid Logistics per-package cap allows it.
+     */
+    private static boolean checkFluidPackageConsolidation(ServerLevel level, BlockPos origin) {
+        if (!FluidPackageCompat.available()) {
+            CreateVaultLogistics.LOGGER.info(
+                "[selftest] fluidlogistics absent; skipping fluid consolidation check");
+            return true;
+        }
+        BlockPos inputPos = origin.offset(100, 10, 40);
+        BlockPos checkpointPos = inputPos.east();
+        BlockPos vaultPos = inputPos.offset(8, 0, 0);
+        clearRegion(level, inputPos.offset(-3, -3, -3), inputPos.offset(10, 5, 5));
+        level.setBlockAndUpdate(inputPos, Blocks.CHEST.defaultBlockState());
+        if (!(level.getBlockEntity(inputPos) instanceof ChestBlockEntity input)) {
+            return fail("no input chest for the fluid consolidation check");
+        }
+        ItemStack first = FluidPackageCompat.createPackage(new FluidStack(Fluids.WATER, 3_000));
+        ItemStack second = FluidPackageCompat.createPackage(new FluidStack(Fluids.WATER, 2_000));
+        if (first.isEmpty() || second.isEmpty()) {
+            return fail("could not create source fluid packages");
+        }
+        input.setItem(0, first);
+        input.setItem(1, second);
+        input.setChanged();
+
+        VaultVariant vaultVariant = VaultVariants.byId("iron_copper_vault").orElseThrow();
+        level.setBlockAndUpdate(vaultPos, AllVaults.block(vaultVariant).defaultBlockState());
+        if (!(level.getBlockEntity(vaultPos) instanceof VaultBlockEntity vault)) {
+            return fail("no copper vault for the fluid consolidation check");
+        }
+        vault.ensureContents();
+
+        level.setBlockAndUpdate(checkpointPos, AllVaults.INBOUND_CHECKPOINT.get().defaultBlockState()
+            .setValue(StockTickerBlock.FACING, Direction.EAST));
+        if (!(level.getBlockEntity(checkpointPos) instanceof InboundCheckpointBlockEntity checkpoint)) {
+            return fail("no checkpoint for the fluid consolidation check");
+        }
+        UUID network = UUID.randomUUID();
+        CompoundTag checkpointTag = new CompoundTag();
+        checkpointTag.putUUID("Freq", network);
+        checkpoint.loadWithComponents(checkpointTag, level.registryAccess());
+        level.setBlockAndUpdate(inputPos.north(), AllBlocks.PACKAGER.getDefaultState()
+            .setValue(PackagerBlock.FACING, Direction.NORTH));
+
+        BlockPos stationPos = vaultPos.above();
+        level.setBlockAndUpdate(stationPos, AllVaults.WAREHOUSE_STATION.get().defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
+        if (!(level.getBlockEntity(stationPos)
+            instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity station)) {
+            return fail("no station for the fluid consolidation check");
+        }
+        CompoundTag stationTag = new CompoundTag();
+        stationTag.putUUID("Freq", network);
+        stationTag.putString("Address", "fluid_merge_test");
+        station.loadWithComponents(stationTag, level.registryAccess());
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(station);
+
+        checkpoint.dispatch(null);
+
+        if (!(level.getBlockEntity(inputPos.north()) instanceof PackagerBlockEntity port)) {
+            return fail("no send port for the fluid consolidation check");
+        }
+        int packages = port.queuedExitingPackages.size() + (port.heldBox.isEmpty() ? 0 : 1);
+        long water = 0;
+        List<ItemStack> outputs = new ArrayList<>();
+        if (!port.heldBox.isEmpty()) {
+            outputs.add(port.heldBox);
+        }
+        port.queuedExitingPackages.forEach(entry -> outputs.add(entry.stack));
+        for (ItemStack output : outputs) {
+            for (FluidStack fluid : FluidPackageCompat.contents(output)) {
+                if (FluidStack.isSameFluidSameComponents(fluid, new FluidStack(Fluids.WATER, 1))) {
+                    water += fluid.getAmount();
+                }
+            }
+        }
+        if (packages != 1 || water != 5_000) {
+            return fail("fluid packages were not consolidated: packages=" + packages
+                + " water=" + water + "mB");
+        }
+        for (int slot = 0; slot < input.getContainerSize(); slot++) {
+            if (!input.getItem(slot).isEmpty()) {
+                return fail("source fluid package left in staging after consolidation");
+            }
+        }
+
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(station);
+        level.removeBlockEntity(checkpointPos);
+        level.setBlockAndUpdate(checkpointPos, Blocks.AIR.defaultBlockState());
+        breakVault(level, vaultPos);
+        itemsNear(level, vaultPos, stack -> true).forEach(ItemEntity::discard);
+        clearRegion(level, inputPos.offset(-3, -3, -3), inputPos.offset(10, 5, 5));
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] fluid packages: 3000+2000 mB consolidated into one 5000 mB package");
+        return true;
+    }
+
+    /**
+     * Two small gas balloons for the same target and gas type must leave as one
+     * balloon when the local packing limit and the target's full-balloon acceptance
+     * allow it.
+     */
+    private static boolean checkGasBalloonConsolidation(ServerLevel level, BlockPos origin) {
+        if (!GasCompatLoader.available()) {
+            CreateVaultLogistics.LOGGER.info(
+                "[selftest] createcraftedbeginning absent; skipping gas consolidation check");
+            return true;
+        }
+        BlockPos inputPos = origin.offset(100, 10, 60);
+        BlockPos checkpointPos = inputPos.east();
+        BlockPos targetVaultPos = inputPos.offset(8, 0, 0);
+        BlockPos sourceVaultPos = inputPos.offset(0, 0, 8);
+        clearRegion(level, inputPos.offset(-3, -3, -3), inputPos.offset(10, 5, 12));
+
+        VaultVariant airVariant = VaultVariants.byId("iron_air_vault").orElseThrow();
+        level.setBlockAndUpdate(sourceVaultPos, AllVaults.block(airVariant).defaultBlockState());
+        if (!(level.getBlockEntity(sourceVaultPos) instanceof VaultBlockEntity sourceVault)) {
+            return fail("no source air vault for the gas consolidation check");
+        }
+        sourceVault.ensureContents();
+        if (!GasCompatLoader.selfTest(level, sourceVaultPos)) {
+            return fail("could not fill the source air vault for the gas consolidation check");
+        }
+        var gasContents = GasCompatLoader.gasVirtualContentsAt(level, sourceVaultPos);
+        if (gasContents.isEmpty()) {
+            CreateVaultLogistics.LOGGER.info(
+                "[selftest] no gas registered; skipping gas consolidation check");
+            return true;
+        }
+        ItemStack virtualGas = gasContents.get(0).stack();
+        ItemStack first = GasCompatLoader.createGasBalloon(virtualGas, 3_000, "");
+        ItemStack second = GasCompatLoader.createGasBalloon(virtualGas, 2_000, "");
+        if (first.isEmpty() || second.isEmpty()) {
+            return fail("could not create source gas balloons");
+        }
+        if (!GasCompatLoader.isMergeableGasBalloon(first)
+            || !GasCompatLoader.isMergeableGasBalloon(second)) {
+            return fail("created gas balloons were not mergeable");
+        }
+
+        level.setBlockAndUpdate(inputPos, Blocks.CHEST.defaultBlockState());
+        if (!(level.getBlockEntity(inputPos) instanceof ChestBlockEntity input)) {
+            return fail("no input chest for the gas consolidation check");
+        }
+        input.setItem(0, first);
+        input.setItem(1, second);
+        input.setChanged();
+
+        level.setBlockAndUpdate(targetVaultPos, AllVaults.block(airVariant).defaultBlockState());
+        if (!(level.getBlockEntity(targetVaultPos) instanceof VaultBlockEntity targetVault)) {
+            return fail("no target air vault for the gas consolidation check");
+        }
+        targetVault.ensureContents();
+
+        level.setBlockAndUpdate(checkpointPos, AllVaults.INBOUND_CHECKPOINT.get().defaultBlockState()
+            .setValue(StockTickerBlock.FACING, Direction.EAST));
+        if (!(level.getBlockEntity(checkpointPos) instanceof InboundCheckpointBlockEntity checkpoint)) {
+            return fail("no checkpoint for the gas consolidation check");
+        }
+        UUID network = UUID.randomUUID();
+        CompoundTag checkpointTag = new CompoundTag();
+        checkpointTag.putUUID("Freq", network);
+        checkpoint.loadWithComponents(checkpointTag, level.registryAccess());
+        level.setBlockAndUpdate(inputPos.north(), AllBlocks.PACKAGER.getDefaultState()
+            .setValue(PackagerBlock.FACING, Direction.NORTH));
+
+        BlockPos stationPos = targetVaultPos.above();
+        level.setBlockAndUpdate(stationPos, AllVaults.WAREHOUSE_STATION.get().defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACING,
+                Direction.NORTH)
+            .setValue(net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock.FACE,
+                net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
+        if (!(level.getBlockEntity(stationPos)
+            instanceof io.github.Ling.create_vault_logistics.vault.inbound.WarehouseStationBlockEntity station)) {
+            return fail("no station for the gas consolidation check");
+        }
+        CompoundTag stationTag = new CompoundTag();
+        stationTag.putUUID("Freq", network);
+        stationTag.putString("Address", "gas_merge_test");
+        station.loadWithComponents(stationTag, level.registryAccess());
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.register(station);
+
+        checkpoint.dispatch(null);
+
+        if (!(level.getBlockEntity(inputPos.north()) instanceof PackagerBlockEntity port)) {
+            return fail("no send port for the gas consolidation check");
+        }
+        int packages = port.queuedExitingPackages.size() + (port.heldBox.isEmpty() ? 0 : 1);
+        long total = 0;
+        List<ItemStack> outputs = new ArrayList<>();
+        if (!port.heldBox.isEmpty()) {
+            outputs.add(port.heldBox);
+        }
+        port.queuedExitingPackages.forEach(entry -> outputs.add(entry.stack));
+        for (ItemStack output : outputs) {
+            if (GasCompatLoader.isGasBalloon(output)) {
+                total += GasCompatLoader.gasAmount(output);
+            }
+        }
+        if (packages != 1 || total != 5_000) {
+            return fail("gas balloons were not consolidated: packages=" + packages
+                + " gas=" + total + "GU");
+        }
+        for (int slot = 0; slot < input.getContainerSize(); slot++) {
+            if (!input.getItem(slot).isEmpty()) {
+                return fail("source gas balloon left in staging after consolidation");
+            }
+        }
+
+        io.github.Ling.create_vault_logistics.vault.inbound.InboundNetwork.unregister(station);
+        level.removeBlockEntity(checkpointPos);
+        level.setBlockAndUpdate(checkpointPos, Blocks.AIR.defaultBlockState());
+        breakVault(level, targetVaultPos);
+        breakVault(level, sourceVaultPos);
+        clearRegion(level, inputPos.offset(-3, -3, -3), inputPos.offset(10, 5, 12));
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] gas balloons: 3000+2000 GU consolidated into one 5000 GU balloon");
+        return true;
     }
 
     /**

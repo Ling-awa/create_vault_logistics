@@ -30,8 +30,11 @@ import net.ty.createcraftedbeginning.api.gas.GasCapabilities;
 import net.ty.createcraftedbeginning.api.gas.GasStack;
 import net.ty.createcraftedbeginning.api.gas.handler.GasHandler;
 import net.ty.createcraftedbeginning.api.gas.handler.GasStorageHandler;
+import net.ty.createcraftedbeginning.content.airtights.balloon.BalloonFactory;
 import net.ty.createcraftedbeginning.content.airtights.balloon.BalloonItem;
+import net.ty.createcraftedbeginning.content.airtights.balloon.BalloonPackingLimits;
 import net.ty.createcraftedbeginning.content.airtights.balloon.BalloonPressureSemantics;
+import net.ty.createcraftedbeginning.content.airtights.balloon.GasPackageCargo;
 import net.ty.createcraftedbeginning.content.airtights.gasfilter.GasFilters;
 import net.ty.createcraftedbeginning.content.airtights.gasfilter.VirtualGasItems;
 
@@ -384,6 +387,31 @@ public final class CCBGasCompat {
 
     public static boolean isGasBalloon(ItemStack stack) {
         return !stack.isEmpty() && BalloonItem.isBalloon(stack) && BalloonItem.containsGas(stack);
+    }
+
+    /**
+     * True for a gas-only balloon carrying one gas and no item/fluid cargo. Such a
+     * balloon can be repacked safely; mixed-gas or cargo balloons stay whole.
+     */
+    public static boolean isMergeableGasBalloon(ItemStack stack) {
+        return isGasBalloon(stack)
+            && !GasPackageCargo.hasOtherCargo(stack)
+            && GasPackageCargo.read(stack).gases().size() == 1
+            && !BalloonItem.getGas(stack).isEmpty();
+    }
+
+    /** Maximum amount a fresh gas balloon can hold at this position. */
+    public static long localBalloonLimit(Level level, BlockPos pos) {
+        return BalloonPackingLimits.getLocalPackingLimit(level, pos);
+    }
+
+    public static ItemStack createGasBalloon(ItemStack virtualGas, long amount, String address) {
+        GasStack gas = VirtualGasItems.readGasSample(virtualGas);
+        if (gas.isEmpty() || amount <= 0) {
+            return ItemStack.EMPTY;
+        }
+        return BalloonFactory.create(gas.copyWithAmount(amount),
+            address == null ? "" : address);
     }
 
     public static GasStack gasOf(ItemStack balloon) {

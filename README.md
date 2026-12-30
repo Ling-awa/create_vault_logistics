@@ -164,6 +164,7 @@ The checkpoint plans packages per source container, reserves target capacity, an
 - Fluid package support requires **Create: Fluid Logistics**.
 - Gas storage and gas package support require **Create: Crafted Beginning (CCB)**.
 - Stock Ticker/Stock Keeper orders use only packagers whose attached Stock Link belongs to the same frequency and whose type matches the ordered resource. An unlinked or wrong-network fluid/gas packager is neither advertised as sellable nor used to send.
+- Within one dispatch, fluid amounts for the same target and fluid are consolidated up to the Fluid Logistics per-package limit. Gas-only, single-gas balloons within the local packing limit are repacked into fewer balloons; balloons with item/fluid cargo or mixed gases are left whole.
 - Without those mods, the corresponding optional features are not registered or are unavailable; item logistics still works.
 
 ### Removed feature: warehouse tasks
@@ -463,6 +464,7 @@ Related mod source links are collected in [INTRODUCTION.md](INTRODUCTION.md).
 - 流体包裹支持需要 **Create: Fluid Logistics**。
 - 气体存储和气体包裹支持需要 **Create: Crafted Beginning（CCB）**。
 - 从仓储发报机/管理员下单时，只会使用仓储链接站频率与检查站相同、且类型匹配的打包机。未接入网络或网络不对的流体/气体打包机既不会显示为可售，也不会发包。
+- 同一轮分拣中，发往同一目标、同一种流体的量会合并到 Fluid Logistics 的单包上限；只有气体、单一气体且不超过本地气球装载上限的气球也会合并成更少的气球。带物品/流体货物或混合气体的气球保持原样。
 - 没装对应模组时，相应可选功能不会注册或不可用；物品物流仍然可用。
 
 ### 已移除的功能：仓库整理任务
