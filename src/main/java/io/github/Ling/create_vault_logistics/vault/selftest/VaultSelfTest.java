@@ -69,6 +69,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.ItemStack;
@@ -150,6 +151,9 @@ public final class VaultSelfTest {
                 CreateVaultLogistics.LOGGER.error("[selftest] deployer compat mixin failed", failure);
                 return false;
             }
+        }
+        if (!checkMiningTags()) {
+            return false;
         }
         Block vaultBlock = AllVaults.block(VaultVariants.IRON_ANDESITE);
         BlockPos pos = findAir(level, level.getSharedSpawnPos());
@@ -435,6 +439,32 @@ public final class VaultSelfTest {
         // ---- 28. 收尾：不污染世界
         level.removeBlock(pos, false);
         itemsNear(level, pos, stack -> true).forEach(ItemEntity::discard);
+        return true;
+    }
+
+    /**
+     * A broken {@code minecraft:mineable/pickaxe} tag makes every pickaxe lose the ability
+     * to mine blocks. The air vaults are registered only when Create: Crafted Beginning
+     * is installed, so their tag entries must be optional; otherwise the whole tag fails
+     * to load in packs without CCB.
+     */
+    private static boolean checkMiningTags() {
+        ItemStack pickaxe = new ItemStack(Items.DIAMOND_PICKAXE);
+        if (!pickaxe.isCorrectToolForDrops(Blocks.STONE.defaultBlockState())
+            || !Blocks.STONE.defaultBlockState().is(BlockTags.MINEABLE_WITH_PICKAXE)) {
+            return fail("minecraft:mineable/pickaxe failed to load; pickaxes cannot mine stone");
+        }
+        Block vaultBlock = AllVaults.block(VaultVariants.IRON_ANDESITE);
+        if (!pickaxe.isCorrectToolForDrops(vaultBlock.defaultBlockState())) {
+            return fail("our vault block is not mineable with a pickaxe");
+        }
+        if (VaultVariants.airEnabled()) {
+            VaultVariant air = VaultVariants.byId("iron_air_vault").orElseThrow();
+            if (!pickaxe.isCorrectToolForDrops(AllVaults.block(air).defaultBlockState())) {
+                return fail("the air vault lost its pickaxe tag while CCB is installed");
+            }
+        }
+        CreateVaultLogistics.LOGGER.info("[selftest] mining tags: pickaxe can mine stone and vaults");
         return true;
     }
 
