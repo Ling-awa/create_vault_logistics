@@ -357,6 +357,16 @@ public final class VaultSelfTest {
             return false;
         }
 
+        // ---- 15b. 同位置换成另一座保险库：旧内容仍要掉落，旧记录不能留成孤儿
+        if (!checkReplacementByDifferentVault(level, pos)) {
+            return false;
+        }
+
+        // ---- 15c. 记录已被搬到另一坐标：旧坐标的延迟结算不能误删新位置的内容
+        if (!checkMovedRecordIsNotDroppedAtOldPosition(level, pos)) {
+            return false;
+        }
+
         // ---- 16. /vaultlogistics records：列表 + 清理孤儿（§10.16）
         if (!checkRecordsCommand(level, pos)) {
             return false;
@@ -2370,6 +2380,7 @@ public final class VaultSelfTest {
         if (!(placed.storage() instanceof CopperStorage stillThere) || stillThere.usedUnits() != 1_000) {
             return fail("deferred drop processed a vault that had already been replaced");
         }
+        itemsNear(level, pos, stack -> true).forEach(ItemEntity::discard);
         clearRegion(level, pos.offset(-3, -2, -3), pos.offset(3, 3, 3));
         return true;
     }
@@ -2405,6 +2416,7 @@ public final class VaultSelfTest {
         }
 
         CreateVaultLogistics.LOGGER.info("[selftest] non-player destruction drops contents like a normal container");
+        itemsNear(level, pos, stack -> true).forEach(ItemEntity::discard);
         clearRegion(level, pos.offset(-3, -2, -3), pos.offset(3, 3, 3));
         return true;
     }
@@ -2412,6 +2424,120 @@ public final class VaultSelfTest {
     /**
      * {@code /vaultlogistics records}（§10.16）：造一条孤儿记录，list 能跑，gc force 能删。
      */
+    /**
+     * Non-player removal followed by another vault at the same position is not a
+     * reclaim. The old UUID's contents must drop and the old record must be deleted,
+     * while the replacement vault's own record stays intact.
+     */
+    private static boolean checkReplacementByDifferentVault(ServerLevel level, BlockPos origin) {
+        BlockPos pos = origin.offset(24, 3, 12);
+        clearRegion(level, pos.offset(-3, -2, -3), pos.offset(3, 3, 3));
+
+        VaultVariant variant = VaultVariants.byId("iron_andesite_vault").orElseThrow();
+        BlockState state = AllVaults.block(variant).defaultBlockState();
+        level.setBlockAndUpdate(pos, state);
+        if (!(level.getBlockEntity(pos) instanceof VaultBlockEntity vault)) {
+            return fail("no vault block entity for the replacement check");
+        }
+        vault.ensureContents();
+        vault.storage().insertItem(0, new ItemStack(Items.DIAMOND, 7), false);
+        UUID oldId = vault.getVaultId();
+
+        level.destroyBlock(pos, false);
+        level.setBlockAndUpdate(pos, state);
+        if (!(level.getBlockEntity(pos) instanceof VaultBlockEntity replacement)) {
+            return fail("no replacement vault block entity");
+        }
+        replacement.ensureContents();
+        UUID newId = replacement.getVaultId();
+        if (newId == null || newId.equals(oldId)) {
+            return fail("replacement vault reused the old vault record");
+        }
+
+        VaultDrops.process();
+        if (VaultDataStores.of(level).get(oldId).isPresent()) {
+            return fail("replacement vault kept the old side-car record");
+        }
+        if (VaultDataStores.of(level).get(newId).isEmpty()) {
+            return fail("replacement vault lost its own record");
+        }
+        if (replacement.storage().usedUnits() != 0) {
+            return fail("replacement vault was filled with the old contents");
+        }
+        int dropped = itemsNear(level, pos, stack -> stack.is(Items.DIAMOND)).stream()
+            .mapToInt(entity -> entity.getItem().getCount()).sum();
+        if (dropped != 7) {
+            return fail("replacement break dropped " + dropped + " diamonds, expected 7");
+        }
+
+        level.destroyBlock(pos, false);
+        VaultDrops.process();
+        itemsNear(level, pos, stack -> true).forEach(ItemEntity::discard);
+        clearRegion(level, pos.offset(-3, -2, -3), pos.offset(3, 3, 3));
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] replacement vault: old contents drop, old record deleted, replacement keeps its own record");
+        return true;
+    }
+
+    /**
+     * A record claimed at another position is not destroyed just because the old
+     * position's delayed cleanup fires. That cleanup must not drop or delete the
+     * moved record.
+     */
+    private static boolean checkMovedRecordIsNotDroppedAtOldPosition(ServerLevel level, BlockPos origin) {
+        BlockPos oldPos = origin.offset(24, 3, 20);
+        BlockPos newPos = oldPos.offset(4, 0, 0);
+        clearRegion(level, oldPos.offset(-3, -2, -3), newPos.offset(3, 3, 3));
+
+        VaultVariant variant = VaultVariants.byId("iron_andesite_vault").orElseThrow();
+        BlockState state = AllVaults.block(variant).defaultBlockState();
+        level.setBlockAndUpdate(oldPos, state);
+        if (!(level.getBlockEntity(oldPos) instanceof VaultBlockEntity vault)) {
+            return fail("no vault block entity for the moved-record check");
+        }
+        vault.ensureContents();
+        vault.storage().insertItem(0, new ItemStack(Items.DIAMOND, 5), false);
+        UUID id = vault.getVaultId();
+
+        level.destroyBlock(oldPos, false);
+        level.setBlockAndUpdate(newPos, state);
+        if (!(level.getBlockEntity(newPos) instanceof VaultBlockEntity moved)) {
+            return fail("no vault block entity at the moved position");
+        }
+        CompoundTag tag = new CompoundTag();
+        tag.putUUID(VaultBlockEntity.NBT_VAULT_ID, id);
+        moved.loadWithComponents(tag, level.registryAccess());
+        moved.ensureContents();
+        if (!moved.storage().getStackInSlot(0).is(Items.DIAMOND)
+            || moved.storage().getStackInSlot(0).getCount() != 5) {
+            return fail("moved vault did not claim the old record");
+        }
+
+        VaultDrops.process();
+        VaultRecord record = VaultDataStores.of(level).get(id).orElse(null);
+        if (record == null) {
+            return fail("delayed drop deleted a record claimed at another position");
+        }
+        if (!moved.storage().getStackInSlot(0).is(Items.DIAMOND)
+            || moved.storage().getStackInSlot(0).getCount() != 5) {
+            return fail("delayed drop removed contents of a moved vault");
+        }
+        int misplaced = itemsNear(level, oldPos, stack -> stack.is(Items.DIAMOND)).stream()
+            .mapToInt(entity -> entity.getItem().getCount()).sum();
+        if (misplaced != 0) {
+            return fail("old position dropped " + misplaced + " diamonds from a moved vault");
+        }
+
+        level.destroyBlock(newPos, false);
+        VaultDrops.process();
+        itemsNear(level, oldPos, stack -> true).forEach(ItemEntity::discard);
+        itemsNear(level, newPos, stack -> true).forEach(ItemEntity::discard);
+        clearRegion(level, oldPos.offset(-3, -2, -3), newPos.offset(3, 3, 3));
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] moved record: old-position cleanup keeps contents and does not delete the record");
+        return true;
+    }
+
     private static boolean checkRecordsCommand(ServerLevel level, BlockPos origin) {
         BlockPos pos = origin.offset(-16, 3, 16);
         clearRegion(level, pos.offset(-3, -2, -3), pos.offset(3, 3, 3));
