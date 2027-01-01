@@ -6,8 +6,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import com.mojang.authlib.GameProfile;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllDataComponents;
+import com.simibubi.create.AllItems;
 import com.simibubi.create.api.contraption.ContraptionMovementSetting;
 import com.simibubi.create.api.contraption.storage.fluid.MountedFluidStorage;
 import com.simibubi.create.api.contraption.storage.item.MountedItemStorage;
@@ -70,11 +72,13 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Block;
@@ -86,7 +90,10 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
@@ -436,7 +443,14 @@ public final class VaultSelfTest {
             return false;
         }
 
-        // ---- 28. 收尾：不污染世界
+        // ---- 28. Shift-wrenching a vault must behave like a player break: contents
+        // and record settle immediately, and the empty vault block item arrives in the
+        // player's inventory instead of being deferred or lost.
+        if (!checkWrenchDismantle(level, pos)) {
+            return false;
+        }
+
+        // ---- 29. 收尾：不污染世界
         level.removeBlock(pos, false);
         itemsNear(level, pos, stack -> true).forEach(ItemEntity::discard);
         return true;
@@ -465,6 +479,81 @@ public final class VaultSelfTest {
             }
         }
         CreateVaultLogistics.LOGGER.info("[selftest] mining tags: pickaxe can mine stone and vaults");
+        return true;
+    }
+
+    /**
+     * Create's wrench calls {@code onSneakWrenched} and then destroys the block
+     * without a player-aware {@code playerWillDestroy} pass. The vault must mark
+     * itself player-broken before that destruction, and hand the empty block item
+     * to the player like Create's own wrench pickup.
+     */
+    private static boolean checkWrenchDismantle(ServerLevel level, BlockPos origin) {
+        BlockPos wrenchPos = origin.offset(4, 0, 4);
+        clearRegion(level, wrenchPos.offset(-2, -2, -2), wrenchPos.offset(2, 2, 2));
+
+        VaultVariant variant = VaultVariants.IRON_ANDESITE;
+        Block vaultBlock = AllVaults.block(variant);
+        level.setBlockAndUpdate(wrenchPos, vaultBlock.defaultBlockState());
+        if (!(level.getBlockEntity(wrenchPos) instanceof VaultBlockEntity vault)) {
+            return fail("no vault block entity for the wrench dismantle check");
+        }
+        vault.ensureContents();
+        ItemStack leftover = vault.getInventoryOfBlock()
+            .insertItem(0, new ItemStack(Items.DIAMOND, 5), false);
+        if (!leftover.isEmpty()) {
+            return fail("could not prefill the vault for the wrench dismantle check");
+        }
+        UUID vaultId = vault.getVaultId();
+
+        var player = FakePlayerFactory.get(level,
+            new GameProfile(UUID.randomUUID(), "vault_wrench"));
+        player.getInventory().clearContent();
+        player.getAbilities().mayBuild = true;
+        player.setShiftKeyDown(true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(AllItems.WRENCH.get()));
+        UseOnContext context = new UseOnContext(player, InteractionHand.MAIN_HAND,
+            new BlockHitResult(Vec3.atCenterOf(wrenchPos), Direction.UP, wrenchPos, false));
+        var result = player.getItemInHand(InteractionHand.MAIN_HAND).useOn(context);
+        player.setShiftKeyDown(false);
+        if (!result.consumesAction()) {
+            return fail("wrench use did not dismantle the vault");
+        }
+        if (!level.getBlockState(wrenchPos).isAir()) {
+            return fail("shift-wrench did not remove the vault block");
+        }
+        if (vaultId == null || !VaultDataStores.of(level).get(vaultId).isEmpty()) {
+            return fail("shift-wrench left the vault record behind");
+        }
+
+        int heldVaultItems = 0;
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (stack.is(vaultBlock.asItem())) {
+                heldVaultItems += stack.getCount();
+            }
+        }
+        int groundVaultItems = itemsNear(level, wrenchPos,
+            stack -> stack.is(vaultBlock.asItem())).stream()
+            .mapToInt(entity -> entity.getItem().getCount()).sum();
+        int droppedDiamonds = itemsNear(level, wrenchPos,
+            stack -> stack.is(Items.DIAMOND)).stream()
+            .mapToInt(entity -> entity.getItem().getCount()).sum();
+        if (heldVaultItems != 1 || groundVaultItems != 0) {
+            return fail("shift-wrench vault item result: inventory=" + heldVaultItems
+                + " ground=" + groundVaultItems + ", expected inventory=1 ground=0");
+        }
+        if (droppedDiamonds != 5) {
+            return fail("shift-wrench dropped " + droppedDiamonds
+                + " diamonds, expected 5");
+        }
+
+        player.getInventory().clearContent();
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        itemsNear(level, wrenchPos, stack -> true).forEach(ItemEntity::discard);
+        clearRegion(level, wrenchPos.offset(-2, -2, -2), wrenchPos.offset(2, 2, 2));
+        CreateVaultLogistics.LOGGER.info(
+            "[selftest] shift-wrench: contents settle immediately and the vault block goes to the player");
         return true;
     }
 

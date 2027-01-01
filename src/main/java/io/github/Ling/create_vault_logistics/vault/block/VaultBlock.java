@@ -1,6 +1,10 @@
 package io.github.Ling.create_vault_logistics.vault.block;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.simibubi.create.api.connectivity.ConnectivityHandler;
+import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import com.simibubi.create.content.logistics.vault.ItemVaultBlock;
 import com.simibubi.create.content.logistics.vault.ItemVaultBlockEntity;
 
@@ -10,14 +14,19 @@ import io.github.Ling.create_vault_logistics.vault.registry.AllVaults;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.BlockEvent;
 
 /**
  * 保险库方块：继承 Create 的 {@link ItemVaultBlock}，只改"它认哪些方块是自己人"。
@@ -164,6 +173,55 @@ public class VaultBlock extends ItemVaultBlock {
             }
         }
         return super.onWrenched(state, context);
+    }
+
+    /**
+     * Create's sneak-wrench path calls {@code Block.getDrops} and then
+     * {@code destroyBlock(pos, false)} without a player-aware
+     * {@code playerWillDestroy} pass. Mark the vault as player-broken before that
+     * destruction, and hand the empty vault block to the player the same way
+     * Create's wrench pickup does. Without this the drop is treated as a
+     * non-player removal: the record survives, the contents are deferred and the
+     * vault block item is lost.
+     */
+    @Override
+    public InteractionResult onSneakWrenched(BlockState state, UseOnContext context) {
+        Level level = context.getLevel();
+        BlockPos pos = context.getClickedPos();
+        Player player = context.getPlayer();
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return InteractionResult.SUCCESS;
+        }
+
+        BlockEvent.BreakEvent event = new BlockEvent.BreakEvent(
+            level, pos, level.getBlockState(pos), player);
+        NeoForge.EVENT_BUS.post(event);
+        if (event.isCanceled()) {
+            return InteractionResult.SUCCESS;
+        }
+
+        if (level.getBlockEntity(pos) instanceof VaultBlockEntity vault) {
+            vault.markPlayerBroke();
+            // Survival players receive the block item below, exactly like Create's
+            // wrench. Only a null player falls back to the normal onRemove pop.
+            vault.setDropBlockItem(player == null);
+        }
+
+        if (player != null && !player.isCreative()) {
+            List<ItemStack> drops = new ArrayList<>(Block.getDrops(
+                state, serverLevel, pos, level.getBlockEntity(pos), player, context.getItemInHand()));
+            if (drops.stream().noneMatch(stack -> stack.is(this.asItem()))) {
+                drops.add(new ItemStack(this));
+            }
+            for (ItemStack stack : drops) {
+                player.getInventory().placeItemBackInInventory(stack);
+            }
+        }
+
+        state.spawnAfterBreak(serverLevel, pos, ItemStack.EMPTY, true);
+        level.destroyBlock(pos, false);
+        IWrenchable.playRemoveSound(level, pos);
+        return InteractionResult.SUCCESS;
     }
 
     /**
