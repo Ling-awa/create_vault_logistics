@@ -1,8 +1,5 @@
 package io.github.Ling.create_vault_logistics.vault.block;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import com.simibubi.create.api.connectivity.ConnectivityHandler;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import com.simibubi.create.content.logistics.vault.ItemVaultBlock;
@@ -126,14 +123,13 @@ public class VaultBlock extends ItemVaultBlock {
     }
 
     /**
-     * 创造模式拆方块不掉方块本身（和原版行为一致：创造玩家不缺方块），但内容物照掉。
-     * 破坏流程里 {@code playerWillDestroy} 一定先于 {@code onRemove} 被调用，所以在这里把意图记到方块实体上。
+     * 记录玩家破坏，供 {@code onRemove} 判断内容物是否按玩家破坏立即结算。
+     * 方块物品本身由战利品表和原版掉落流程处理，创造模式则按原版规则不生成本方块物品。
      */
     @Override
     public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof VaultBlockEntity vault) {
             vault.markPlayerBroke();
-            vault.setDropBlockItem(!player.isCreative());
         }
         return super.playerWillDestroy(level, pos, state, player);
     }
@@ -176,13 +172,11 @@ public class VaultBlock extends ItemVaultBlock {
     }
 
     /**
-     * Create's sneak-wrench path calls {@code Block.getDrops} and then
-     * {@code destroyBlock(pos, false)} without a player-aware
-     * {@code playerWillDestroy} pass. Mark the vault as player-broken before that
-     * destruction, and hand the empty vault block to the player the same way
-     * Create's wrench pickup does. Without this the drop is treated as a
-     * non-player removal: the record survives, the contents are deferred and the
-     * vault block item is lost.
+     * Create's sneak-wrench path bypasses {@code playerWillDestroy} and destroys
+     * the block without a player-aware pass. Mark the vault player-broken before
+     * that destruction so contents settle immediately and the record is deleted;
+     * the empty vault block itself comes from the block's loot table, handed to
+     * the player the same way Create's wrench pickup does.
      */
     @Override
     public InteractionResult onSneakWrenched(BlockState state, UseOnContext context) {
@@ -202,18 +196,11 @@ public class VaultBlock extends ItemVaultBlock {
 
         if (level.getBlockEntity(pos) instanceof VaultBlockEntity vault) {
             vault.markPlayerBroke();
-            // Survival players receive the block item below, exactly like Create's
-            // wrench. Only a null player falls back to the normal onRemove pop.
-            vault.setDropBlockItem(player == null);
         }
 
         if (player != null && !player.isCreative()) {
-            List<ItemStack> drops = new ArrayList<>(Block.getDrops(
-                state, serverLevel, pos, level.getBlockEntity(pos), player, context.getItemInHand()));
-            if (drops.stream().noneMatch(stack -> stack.is(this.asItem()))) {
-                drops.add(new ItemStack(this));
-            }
-            for (ItemStack stack : drops) {
+            for (ItemStack stack : Block.getDrops(
+                state, serverLevel, pos, level.getBlockEntity(pos), player, context.getItemInHand())) {
                 player.getInventory().placeItemBackInInventory(stack);
             }
         }
@@ -225,7 +212,8 @@ public class VaultBlock extends ItemVaultBlock {
     }
 
     /**
-     * 拆方块：内容物逐格掉出来、删掉侧车记录、拆开多方块；掉落的只是一个空的保险库方块物品。
+     * 拆方块：内容物逐格掉出来、删掉侧车记录、拆开多方块。空的保险库方块物品
+     * 本身由战利品表掉落，不在这里处理。
      *
      * <p>不能用父类实现——它走的是 {@code ItemVaultBlockEntity.inventory}（我们那边是 0 格占位），
      * 而且不会删记录。
@@ -253,15 +241,11 @@ public class VaultBlock extends ItemVaultBlock {
             return;
         }
 
-        boolean dropItem = vault.shouldDropBlockItem();
         io.github.Ling.create_vault_logistics.CreateVaultLogistics.LOGGER.debug(
-            "[vv] onRemove pos={} uuid={} mounted={} dropItem={} new={}",
-            pos, vault.getVaultId(), vault.isMounted(), dropItem, newState.getBlock());
+            "[vv] onRemove pos={} uuid={} mounted={} new={}",
+            pos, vault.getVaultId(), vault.isMounted(), newState.getBlock());
         vault.dropOnBreak();
         level.removeBlockEntity(pos);
         ConnectivityHandler.splitMulti(vault);
-        if (dropItem) {
-            Block.popResource(level, pos, new ItemStack(this));
-        }
     }
 }

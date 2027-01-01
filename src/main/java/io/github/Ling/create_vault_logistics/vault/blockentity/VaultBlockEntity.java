@@ -98,8 +98,6 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
     private UUID templateTableId;
     private boolean pendingSnapshot;
 
-    /** 拆方块时是否掉落方块物品本身。创造模式破坏不掉（与原版一致），只掉内容物。 */
-    private boolean dropBlockItem = false;
     /** 只有玩家真正破坏时才为真；装置/活塞/命令替换方块时内容必须留在侧车记录里（§10.14）。 */
     private boolean playerBroke;
 
@@ -212,22 +210,13 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
         return capacitySlots;
     }
 
-    /** 由 {@code VaultBlock#playerWillDestroy} 调用：创造模式破坏时设为 false。 */
-    public void setDropBlockItem(boolean drop) {
-        this.dropBlockItem = drop;
-    }
-
-    /** 由 {@link VaultBlock#playerWillDestroy} 调用：标记这是玩家破坏，才允许掉内容。 */
+    /** 由 VaultBlock 的玩家破坏/扳手拆除路径调用：标记这是玩家破坏，才允许掉内容。 */
     public void markPlayerBroke() {
         this.playerBroke = true;
     }
 
     public boolean isPlayerBroke() {
         return playerBroke;
-    }
-
-    public boolean shouldDropBlockItem() {
-        return dropBlockItem;
     }
 
     // ------------------------------------------------------------------ 内容加载 / 落盘
@@ -399,8 +388,8 @@ public class VaultBlockEntity extends ItemVaultBlockEntity
     // ------------------------------------------------------------------ 掉落 / 中键
 
     /**
-     * 拆方块（PLAN §4.8.3，用户 2026-12-04 定）：**内容物原地掉出来**，记录删除，
-     * 掉落的只是一个空的保险库方块物品。
+     * 拆方块（PLAN §4.8.3，用户 2026-12-04 定）：**内容物原地掉出来**，记录删除。
+     * 空的保险库方块物品本身由方块战利品表掉落。
      *
      * <p>所以"拆下来的保险库"不再携带内容——想搬走内容就用创造中键（那条路会存快照）。
      */

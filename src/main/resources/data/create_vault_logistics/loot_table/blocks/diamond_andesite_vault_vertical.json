@@ -1,4 +1,21 @@
 {
   "type": "minecraft:block",
-  "pools": []
+  "pools": [
+    {
+      "bonus_rolls": 0.0,
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "create_vault_logistics:diamond_andesite_vault_vertical"
+        }
+      ],
+      "rolls": 1.0
+    }
+  ],
+  "random_sequence": "create_vault_logistics:blocks/diamond_andesite_vault_vertical"
 }

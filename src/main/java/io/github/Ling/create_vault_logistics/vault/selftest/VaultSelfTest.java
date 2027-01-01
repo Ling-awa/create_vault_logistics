@@ -223,7 +223,6 @@ public final class VaultSelfTest {
         creativeBreak.getInventoryOfBlock().insertItem(0, new ItemStack(Items.DIAMOND, DIAMONDS), false);
         VaultDataStores.flushAll();
         creativeBreak.markPlayerBroke();
-        creativeBreak.setDropBlockItem(false); // playerWillDestroy 在创造模式里会这样设
         level.destroyBlock(pos, false);
         List<ItemEntity> creativeDrops = itemsNear(level, pos, stack -> true);
         int creativeDiamonds = 0;
@@ -2315,11 +2314,16 @@ public final class VaultSelfTest {
             .orElse(ItemStack.EMPTY);
     }
 
-    /** 模拟玩家用工具拆掉一个保险库（只有玩家破坏才允许掉内容，§10.14）。 */
+    /** 模拟玩家用工具拆掉一个保险库：内容物按玩家破坏结算，方块物品走战利品表。 */
     private static void breakVault(ServerLevel level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
         if (level.getBlockEntity(pos) instanceof VaultBlockEntity vault) {
             vault.markPlayerBroke();
-            vault.setDropBlockItem(true);
+            // Normal player harvesting rolls the block's loot table through
+            // Block.playerDestroy. This helper replaces that call so the block item
+            // still comes from the loot table while the contents drop via onRemove.
+            Block.getDrops(state, level, pos, vault, null, ItemStack.EMPTY)
+                .forEach(stack -> Block.popResource(level, pos, stack));
         }
         level.destroyBlock(pos, false);
     }
